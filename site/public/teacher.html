@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=57">
-<link rel="stylesheet" href="teacher.css?v=44">
+<link rel="stylesheet" href="teacher.css?v=45">
 <link rel="stylesheet" href="aerolab.css?v=6">
 </head>
 <body>
@@ -218,7 +218,6 @@
         <span class="t-ctl-group" id="lvCtlMain"></span>
         <span class="t-ctl-note aero-muted" id="lvUnlockNote"></span>
       </div>
-      <div class="aero-panel t-sq" id="lvSimProg" hidden></div>
     </div>
     <aside class="t-rside" id="lvRSide" hidden>
       <div class="t-tabs" id="lvTabs" role="tablist">
@@ -228,6 +227,7 @@
       <div class="aero-panel t-navpane" id="lvNav"></div>
       <div class="t-resp" id="lvRespTab" hidden>
         <div class="aero-panel t-ask" id="lvAnswers"></div>
+        <div class="aero-panel t-sq" id="lvSimProg" hidden></div>
         <div class="aero-panel t-sq" id="lvSq" hidden></div>
         <div class="aero-panel t-sq" id="lvAct" hidden></div>
         <div class="aero-panel t-hint" id="lvRespEmpty">Questions from students and who left the window show up here.</div>
@@ -297,7 +297,8 @@ async function route() {
   if (m) return openEditor(m[1]);
   if (h === "#/lessons") return showHome();
   if (h === "#/students") return showStudents();
-  if (h === "#/progress") return showProgress();
+  const gm = h.match(/^#\/progress(?:\/([^/]*)(?:\/([^/]*))?)?$/);
+  if (gm) { if (gm[1]) prog.sim = decodeURIComponent(gm[1]); if (gm[2] !== undefined) prog.cls = decodeURIComponent(gm[2]); return showProgress(); }
   if (h === "#/videos") return showVideos();
   const cm = h.match(/^#\/calendar(?:\/(day|week|month)\/(\d{4}-\d{2}-\d{2}))?$/);
   if (cm) return showCalendar(cm[1], cm[2]);
@@ -1689,14 +1690,14 @@ window.addEventListener("message", (e) => { if (e.origin === location.origin && 
 let simProgAsked = false;
 // "level2Done" -> "Level 2 done"
 const evLabel = (n) => { const w = n.replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/([0-9])([A-Za-z])/g, "$1 $2").toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
-function simProgTable(events, got, codes) {
+function simProgTable(events, got, codes, title) {
   const named = Object.keys(names).length > 0;
   const who = (c) => (named ? shortName(names[c]) || c : c);
   const sortKey = (c) => (named && names[c] ? lastFirst(names[c]) : c);
   const rows = [...new Set([...codes, ...Object.keys(got)])].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
   const all = rows.filter((c) => events.every((e) => got[c] && got[c][e.name])).length;
   return [
-    el("h3", { style: "margin:0 0 6px", text: "Sim progress · " + all + " of " + rows.length + " finished everything" }),
+    el("h3", { style: "margin:0 0 6px;flex:1", text: (title || "Sim progress") + " · " + all + " of " + rows.length + " finished everything" }),
     el("table", { class: "t-act t-simprog" },
       el("tr", {}, el("th", { text: "Student" }), ...events.map((e) => el("th", { text: evLabel(e.name), title: e.says || e.name }))),
       ...rows.map((c) => el("tr", {}, el("td", { text: who(c) }),
@@ -1713,11 +1714,17 @@ function renderSimProg(page) {
   for (const v of Object.values(got)) for (const n of Object.keys(v)) if (!events.some((x) => x.name === n)) events.push({ name: n, says: "" });
   if (!events.length) { box.hidden = true; return; }
   const codes = blockStudents().map((x) => x.code);
-  const key = JSON.stringify([page.id, events.map((e) => e.name), got, codes, Object.keys(names).length]);
+  const title = ids.map((i) => tSimName("/sim/" + i)).join(", ");
+  const key = JSON.stringify([page.id, events.map((e) => e.name), got, codes, Object.keys(names).length, title]);
   box.hidden = false;
+  $("lvRespEmpty").hidden = true;
   if (box._key === key) return;
   box._key = key;
-  box.replaceChildren(...simProgTable(events, got, codes));
+  const [h, table] = simProgTable(events, got, codes, title);
+  const slug = String(ids.length ? tSimName("/sim/" + ids[0]) : "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  const pid = (tstate && tstate.live && tstate.live.periodId) || "";
+  box.replaceChildren(el("div", { class: "t-row" }, h,
+    el("button", { class: "t-small", text: "Open in new window", onclick: () => window.open(location.pathname + "#/progress/" + encodeURIComponent(slug) + "/" + encodeURIComponent(pid), "_blank") })), table);
 }
 function renderAct() {
   const box = $("lvAct");
@@ -1847,7 +1854,7 @@ function renderBadge() {
   b.hidden = !n; b.textContent = n;
   if (n > badgeN) { b.classList.remove("flash"); void b.offsetWidth; b.classList.add("flash"); }
   badgeN = n;
-  $("lvRespEmpty").hidden = !$("lvSq").hidden || !$("lvAct").hidden;
+  $("lvRespEmpty").hidden = !$("lvSq").hidden || !$("lvAct").hidden || !$("lvSimProg").hidden;
 }
 // Navigation: a preview of every page, and of each state under it (indented); the current state has a red outline
 let navKey = "", lvLastAsk = null;

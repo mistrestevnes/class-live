@@ -245,7 +245,7 @@ html.teacher #liveView .t-cols.idle > aside { display: none; }
 .t-simprog td, .t-simprog th { padding: 3px 12px; text-align: left; }
 .t-simprog td.yes { text-align: center; font-size: 16px; }
 .t-simprog th:not(:first-child) { text-align: center; }
-#lvSimProg { margin-top: 10px; flex: 0 0 auto; max-height: 40%; overflow: auto; }
+#lvSimProg { margin-top: 10px; }
 #liveView #lvPage { flex: 1 1 0; min-height: 220px; }
 .t-qstrip { flex: 0 0 auto; }
 
@@ -368,7 +368,7 @@ html.teacher #liveView .t-ctl .t-stbtn[aria-pressed="true"] { background: var(--
 .t-ctl-note:empty { display: none; }
 html.teacher #liveView .t-ctl button { font-size: 18px !important; min-height: 38px !important; padding: 3px 14px !important; }
 html.teacher #liveView .t-ctl { gap: 8px 24px; padding: 8px 12px; }
-html.teacher #liveView #lvQctl, html.teacher #liveView #lvSimProg { flex: none; max-height: 96px; overflow-y: auto; }
+html.teacher #liveView #lvQctl { flex: none; max-height: 96px; overflow-y: auto; }
 .t-sthumb, .t-sthumb-p { width: 204px; }
 
 /* Start a class: colored block buttons, the lessons under them, a lesson's pages under it */
