@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=57">
-<link rel="stylesheet" href="teacher.css?v=45">
+<link rel="stylesheet" href="teacher.css?v=46">
 <link rel="stylesheet" href="aerolab.css?v=6">
 </head>
 <body>
@@ -18,6 +18,7 @@
   <button role="tab" id="videosBtn">Videos</button>
   <button role="tab" id="studentsBtn">Students</button>
   <button role="tab" id="progBtn">Progress</button>
+  <button role="tab" id="btBtn">Best times</button>
   <button role="tab" id="calBtn">Calendar</button>
   <button role="tab" id="pastBtn">Past lessons</button>
   <button role="tab" id="recBtn">Record a replay</button>
@@ -69,6 +70,19 @@
     <button class="t-small" id="pgRefresh">Refresh</button>
   </header>
   <div class="t-home" id="pgBody"></div>
+</section>
+
+<!-- best times: a sim's leaderboard, with the real names -->
+<section id="btView" class="t-wrap" hidden>
+  <header class="cl-top aero-header">
+    <h1 class="cl-title">Best times</h1>
+    <span class="cl-grow"></span>
+    <label class="t-hint">Sim <select id="btSim"></select></label>
+    <label class="t-hint">Class <select id="btClass"></select></label>
+    <button class="t-small" id="btRefresh">Refresh</button>
+    <button class="t-small" id="btClear">Clear times</button>
+  </header>
+  <div class="t-home" id="btBody"></div>
 </section>
 
 <!-- past lessons: what each class did, with every answer -->
@@ -272,8 +286,8 @@ const tapi = (path, opts = {}) => api(path, { ...opts, headers: authHeaders(opts
   throw e;
 });
 
-const VIEWS = ["loginView", "homeView", "editView", "liveView", "studentsView", "progView", "pastView", "videosView", "calView"];
-const NAV = { liveView: "navLive", homeView: "navLessons", editView: "navLessons", studentsView: "studentsBtn", progView: "progBtn", pastView: "pastBtn", videosView: "videosBtn", calView: "calBtn" };
+const VIEWS = ["loginView", "homeView", "editView", "liveView", "studentsView", "progView", "btView", "pastView", "videosView", "calView"];
+const NAV = { liveView: "navLive", homeView: "navLessons", editView: "navLessons", studentsView: "studentsBtn", progView: "progBtn", btView: "btBtn", pastView: "pastBtn", videosView: "videosBtn", calView: "calBtn" };
 function show(v) {
   for (const id of VIEWS) $(id).hidden = id !== v;
   if (v !== "liveView") document.body.classList.remove("t-inlesson");
@@ -286,6 +300,7 @@ $("navLessons").onclick = () => (location.hash = "#/lessons");
 $("recBtn").onclick = () => { location.href = "/recorder"; };
 $("pastBtn").onclick = () => (location.hash = "#/past");
 $("progBtn").onclick = () => (location.hash = "#/progress");
+$("btBtn").onclick = () => (location.hash = "#/besttimes");
 $("paBack").onclick = () => (location.hash = "#/past");
 
 // ---------------------------------------------------------------- routing
@@ -297,6 +312,7 @@ async function route() {
   if (m) return openEditor(m[1]);
   if (h === "#/lessons") return showHome();
   if (h === "#/students") return showStudents();
+  if (h === "#/besttimes") return showBestTimes();
   const gm = h.match(/^#\/progress(?:\/([^/]*)(?:\/([^/]*))?)?$/);
   if (gm) { if (gm[1]) prog.sim = decodeURIComponent(gm[1]); if (gm[2] !== undefined) prog.cls = decodeURIComponent(gm[2]); return showProgress(); }
   if (h === "#/videos") return showVideos();
@@ -2955,6 +2971,63 @@ function drawProgress() {
         ...stuRows)));
 }
 $("pgRefresh").onclick = () => showProgress();
+
+// ---------------------------------------------------------------- best times
+// A sim's leaderboard (best-time events, see docs/sim-events.md). The server keeps codes and gamer tags only; real names come from the name file on this computer.
+let bt = { sims: [], sim: store("cl_btSim") || "", cls: store("cl_btClass") || "", data: null, periods: [] };
+const btFmt = (t) => (t == null ? "" : t >= 60 ? Math.floor(t / 60) + ":" + ((t % 60) < 10 ? "0" : "") + (t % 60).toFixed(2) : t.toFixed(2) + " s");
+async function showBestTimes() {
+  show("btView");
+  $("btBody").replaceChildren(el("p", { class: "t-hint", text: "Loading…" }));
+  try {
+    const [r, ro] = await Promise.all([tapi("/api/besttimes?sim=" + encodeURIComponent(bt.sim)), tapi("/api/roster")]);
+    bt.periods = ro.periods || [];
+    bt.sims = r.sims;
+    if (!r.sim && r.sims.length) { bt.sim = r.sims[0].id; return showBestTimes(); }
+    bt.data = r;
+  } catch (e) { return $("btBody").replaceChildren(el("p", { class: "t-hint", text: e.message })); }
+  drawBestTimes();
+}
+function drawBestTimes() {
+  const sims = el("select", { id: "btSim", "aria-label": "Sim", onchange: (e) => { bt.sim = e.target.value; store("cl_btSim", bt.sim); showBestTimes(); } },
+    ...bt.sims.map((x) => el("option", { value: x.id, text: x.name })));
+  sims.value = bt.sim;
+  $("btSim").replaceWith(sims);
+  const cls = el("select", { id: "btClass", "aria-label": "Class", onchange: (e) => { bt.cls = e.target.value; store("cl_btClass", bt.cls); drawBestTimes(); } },
+    el("option", { value: "", text: "All classes" }), ...bt.periods.map((x) => el("option", { value: x.id, text: x.name })));
+  cls.value = bt.periods.some((x) => x.id === bt.cls) ? bt.cls : "";
+  $("btClass").replaceWith(cls);
+  const B = $("btBody"), d = bt.data, simName = d && d.sim ? d.sim.name : "";
+  const clsName = cls.value ? (bt.periods.find((x) => x.id === cls.value) || {}).name : "all classes";
+  $("btClear").textContent = "Clear times (" + clsName + ")";
+  $("btClear").disabled = !d || !d.sim;
+  $("btClear").onclick = async () => {
+    if (!confirm("Clear every best time on " + simName + " for " + clsName + "? Gamer tags stay. This can't be undone.")) return;
+    try { await tapi("/api/besttimes/clear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sim: bt.sim, periodId: cls.value || null }) }); } catch (e) { return alert(e.message); }
+    showBestTimes();
+  };
+  if (!d || !d.sim) return B.replaceChildren(el("div", { class: "aero-panel" }, el("p", { class: "t-hint", text: "No best times yet. They appear here once students finish a race in a sim that reports them, during a class." })));
+  const periodOf = Object.fromEntries(bt.periods.flatMap((x) => x.students.map((s) => [s.code, x.name])));
+  const codes = new Set(bt.periods.filter((x) => !cls.value || x.id === cls.value).flatMap((x) => x.students.map((s) => s.code)));
+  const rows = d.rows.filter((r) => r.best !== null && (!cls.value || codes.has(r.code))).sort((a, b) => a.best - b.best || (a.at || 0) - (b.at || 0));
+  B.replaceChildren(el("div", { class: "aero-panel" },
+    el("h3", { style: "margin:0 0 6px", text: simName + " · " + rows.length + " student" + (rows.length === 1 ? "" : "s") + " with a time" }),
+    rows.length ? el("table", { class: "t-act t-simprog" },
+      el("tr", {}, ...["#", "Gamer tag", "Name", "Class", "Best time", "Runs", ""].map((t) => el("th", { text: t }))),
+      ...rows.map((r, i) => el("tr", {},
+        el("td", { text: String(i + 1) }),
+        el("td", { text: r.tag || "no tag yet" }),
+        el("td", { text: names[r.code] ? lastFirst(names[r.code]) : r.code }),
+        el("td", { text: periodOf[r.code] || "" }),
+        el("td", { text: btFmt(r.best) }),
+        el("td", { text: String(r.runs) }),
+        el("td", {}, el("button", { class: "t-small", text: "Remove", onclick: async () => {
+          if (!confirm("Remove " + (names[r.code] ? lastFirst(names[r.code]) : r.code) + "'s time on " + simName + " and their gamer tag" + (r.tag ? " (" + r.tag + ")" : "") + "? They will pick a new tag on their next finish.")) return;
+          try { await tapi("/api/besttimes/remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sim: bt.sim, code: r.code }) }); } catch (e) { return alert(e.message); }
+          showBestTimes();
+        } }))))) : el("p", { class: "t-hint", text: "No times for this class yet." })));
+}
+$("btRefresh").onclick = () => showBestTimes();
 
 route(); // last, so everything above is defined before the first page draws
 </script>

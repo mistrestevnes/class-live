@@ -36,3 +36,14 @@ Two event names carry a `data` object and are kept per student, per sim, for the
 - `question-done`: `data: { sim, question, total, clean, shown }`. `clean` is true when the question had no mistakes at any step; `shown` is true when the answers were shown. When a question number comes round again (or the last run was finished) a new run starts, so a student's runs can be compared. Up to 20 runs are kept.
 
 The student page forwards only these fields. The server (`saveSimReport`, storage key `sp:<sim slug>:<login code>`, index `spidx`) keeps codes only; names are matched on the teacher's computer from the name file. The teacher reads it from `GET /api/simprogress` (teacher token).
+
+## Leaderboard (best times)
+
+A sim with a race can keep a leaderboard through two events. The student page sends them to `POST /api/board` (student token) and posts the reply back to the sim that sent them:
+
+- `best-time`: `data: { sim, time?, tag? }`. `time` is seconds (kept only between 0.5 and 3600, and one per student per sim every 3 seconds; the lowest is kept). `tag` is the gamer tag: chosen once per student for every sim and device, 3 to 14 characters (letters, numbers, space, `_`, `.`, `-`), and no two students can share one (not case sensitive). A message with only `tag` sets the tag.
+- `get-board`: `data: { sim }`.
+
+Both get `{ classlive: "board", rows: [{ tag, best, me }], you: { rank, best, tag } | null, tag, total }` back (`error: true` on a failure). `rows` is the top 10 across all classes, fastest first, by tag only; a student with no tag is not on the board (`you` is null).
+
+Stored as `bt:<sim slug>:<login code>` (best, runs, period), `gtag:<login code>`, `gtagidx` (lowercase tag to code) and `btidx`. The teacher's Best times tab reads `GET /api/besttimes`, and uses `POST /api/besttimes/remove` (one student's time on that sim, and their tag) and `POST /api/besttimes/clear` (a class or everyone; tags stay).

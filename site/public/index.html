@@ -736,6 +736,13 @@ window.addEventListener("message", (e) => {
       const x = d.data;
       link.send({ t: "simRep", kind: name, data: { sim: x.sim, question: x.question, total: x.total, clean: x.clean, shown: x.shown, step: x.step, attempt: x.attempt, choice: x.choice, concept: x.concept, misconception: x.misconception } });
     }
+    // a sim's leaderboard: its best-time and get-board events go to the server, and the board comes back to the sim that asked
+    if (!PREVIEW && stoken && (name === "best-time" || name === "get-board") && d.data && typeof d.data === "object") {
+      const x = d.data, win = fr.contentWindow;
+      const reply = (m) => { try { win.postMessage(m, "*"); } catch {} };
+      fetch("/api/board", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stoken, kind: name, data: { sim: x.sim, time: x.time, tag: x.tag } }) })
+        .then((r) => (r.ok ? r.json() : { classlive: "board", error: true })).then(reply).catch(() => reply({ classlive: "board", error: true }));
+    }
   }
   renderSp();
 });

@@ -295,6 +295,11 @@ function simManifest(html) {
   return out;
 }
 
+// ---- sim leaderboards (best times with gamer tags)
+const simSlug = (name) => String(name || "").replace(/\s+/g, " ").trim().slice(0, 60).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+const TAG_OK = /^[A-Za-z0-9 _.\-]{3,14}$/;
+const BEST_MIN = 0.5, BEST_MAX = 3600, BEST_GAP_MS = 3000; // times outside this are ignored; one submission per student per sim every 3 seconds
+
 export class Classroom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -383,6 +388,12 @@ export class Classroom extends DurableObject {
         const stu = this.studentFrom(url.searchParams.get("stoken"));
         this.notePoller(sid, page, stu);
         return json(this.studentState(sid, stu));
+      }
+      // a sim's leaderboard (Elevator Slime Race): the student page sends the sim's best-time and get-board events here
+      if (p === "/api/board" && m === "POST") {
+        const stu = this.studentFrom(((await request.clone().json()) || {}).stoken);
+        if (!stu) return json({ error: "not signed in" }, 401);
+        return json(await this.boardRequest(await request.json(), stu));
       }
       if (p === "/api/s" && m === "POST") {
         const body = await request.json();
@@ -500,6 +511,9 @@ export class Classroom extends DurableObject {
       if (p === "/api/t" && m === "GET") return json(await this.teacherState());
       if (p === "/api/answers" && m === "GET") return json(await this.loadQA(url.searchParams.get("q")));
       if (p === "/api/simprogress" && m === "GET") return json(await this.simProgress(url.searchParams.get("sim")));
+      if (p === "/api/besttimes" && m === "GET") return json(await this.bestTimes(url.searchParams.get("sim")));
+      if (p === "/api/besttimes/remove" && m === "POST") return json(await this.bestTimesRemove(await request.json()));
+      if (p === "/api/besttimes/clear" && m === "POST") return json(await this.bestTimesClear(await request.json()));
       if (p === "/api/t" && m === "POST") {
         await this.teacherMessage(await request.json());
         return json(await this.teacherState());
@@ -1524,6 +1538,73 @@ export class Classroom extends DurableObject {
     pg[name] = Date.now();
     await this.ctx.storage.put("sev:" + this.live.sessionId, this.sev);
     this.broadcast({ teachersOnly: true });
+  }
+  // Leaderboard: one best (lowest) time per student per sim, one gamer tag per student for every sim. Keys: bt:<sim>:<code>,
+  // gtag:<code>, gtagidx (lowercase tag -> code, so a tag belongs to one student), btidx (sim slug -> name).
+  async boardRequest(body, stu) {
+    const kind = body.kind, d = body.data && typeof body.data === "object" ? body.data : {};
+    const name = String(d.sim || "").replace(/\s+/g, " ").trim().slice(0, 60), slug = simSlug(name);
+    if (!slug || (kind !== "best-time" && kind !== "get-board")) return { classlive: "board", error: true };
+    const st = this.ctx.storage, code = stu.name, key = "bt:" + slug + ":" + code;
+    let tag = (await st.get("gtag:" + code)) || "";
+    if (kind === "best-time") {
+      // a gamer tag is chosen once, and no two students share one
+      const want = typeof d.tag === "string" ? d.tag.replace(/\s+/g, " ").trim() : "";
+      if (want && !tag && TAG_OK.test(want)) {
+        const idx = (await st.get("gtagidx")) || {};
+        if (!idx[want.toLowerCase()]) { idx[want.toLowerCase()] = code; tag = want; await st.put("gtagidx", idx); await st.put("gtag:" + code, tag); }
+      }
+      const t = Number(d.time), now = Date.now();
+      this.btLast ||= {};
+      const lk = slug + "|" + code;
+      if (Number.isFinite(t) && t >= BEST_MIN && t <= BEST_MAX && now - (this.btLast[lk] || 0) >= BEST_GAP_MS) {
+        this.btLast[lk] = now;
+        const rec = (await st.get(key)) || { code, best: null, runs: 0 };
+        rec.runs++; rec.at = now; rec.periodId = stu.periodId || null;
+        if (rec.best === null || t < rec.best) rec.best = Math.round(t * 100) / 100;
+        await st.put(key, rec);
+        const bi = (await st.get("btidx")) || {};
+        if (bi[slug] !== name && Object.keys(bi).length < 100) { bi[slug] = name; await st.put("btidx", bi); }
+      }
+    }
+    // the board: students with a tag and a time, fastest first, shown by tag only
+    const tags = new Map([...(await st.list({ prefix: "gtag:" })).entries()].map(([k, v]) => [k.slice(5), v]));
+    const all = [...(await st.list({ prefix: "bt:" + slug + ":" })).values()].filter((r) => r.best !== null && tags.has(r.code))
+      .sort((a, b) => a.best - b.best || (a.at || 0) - (b.at || 0));
+    const rows = all.slice(0, 10).map((r) => ({ tag: tags.get(r.code), best: r.best, me: r.code === code }));
+    const at = all.findIndex((r) => r.code === code);
+    return { classlive: "board", rows, you: at >= 0 ? { rank: at + 1, best: all[at].best, tag } : null, tag, total: all.length };
+  }
+  // teacher: the sims with times, or one sim's students (gamer tag, best time, number of runs)
+  async bestTimes(slug) {
+    const st = this.ctx.storage, idx = (await st.get("btidx")) || {};
+    const sims = Object.entries(idx).map(([id, name]) => ({ id, name }));
+    if (!slug || !idx[slug]) return { sims, sim: null, rows: [] };
+    const tags = new Map([...(await st.list({ prefix: "gtag:" })).entries()].map(([k, v]) => [k.slice(5), v]));
+    const rows = [...(await st.list({ prefix: "bt:" + slug + ":" })).values()].map((r) => ({ code: r.code, tag: tags.get(r.code) || "", best: r.best, runs: r.runs, at: r.at, periodId: r.periodId }));
+    return { sims, sim: { id: slug, name: idx[slug] }, rows };
+  }
+  // teacher: take one student's time on a sim and their gamer tag away, so they pick a new tag
+  async bestTimesRemove(b) {
+    const st = this.ctx.storage, slug = simSlug(b.sim), code = String(b.code || "").slice(0, 40);
+    if (!slug || !code) return { ok: false };
+    await st.delete("bt:" + slug + ":" + code);
+    const tag = await st.get("gtag:" + code);
+    if (tag) {
+      await st.delete("gtag:" + code);
+      const idx = (await st.get("gtagidx")) || {};
+      if (idx[tag.toLowerCase()] === code) { delete idx[tag.toLowerCase()]; await st.put("gtagidx", idx); }
+    }
+    return { ok: true };
+  }
+  // teacher: clear a sim's times for one class (periodId) or everyone (no periodId); gamer tags stay
+  async bestTimesClear(b) {
+    const st = this.ctx.storage, slug = simSlug(b.sim);
+    if (!slug) return { ok: false, n: 0 };
+    const gone = [];
+    for (const [k, r] of await st.list({ prefix: "bt:" + slug + ":" })) if (!b.periodId || r.periodId === b.periodId) gone.push(k);
+    for (let i = 0; i < gone.length; i += 100) await st.delete(gone.slice(i, i + 100));
+    return { ok: true, n: gone.length };
   }
   // A sim reported a wrong answer or a finished question. Kept per student, per sim, across classes, so the teacher can see
   // progress and what is missed. Only the login code is stored (see docs/sim-events.md).
