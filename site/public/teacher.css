@@ -590,3 +590,12 @@ html.teacher .t-pollbar > span { display: block; height: 100%; background: #1F7A
 /* Navigation: a red ? on the thumbnail of a page with a question */
 .t-nvthw { position: relative; }
 .t-nvqbadge { position: absolute; top: 4px; right: 4px; z-index: 2; width: 26px; height: 26px; border-radius: 50%; background: #D32F2F; color: #FFFFFF; font: 800 17px/26px Helvetica, Arial, sans-serif; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.4); pointer-events: none; }
+
+/* progress tab: 12px bold type like the rest of the teacher page */
+#progView header label { color: #E6F2EA; font-size: 12px; font-weight: 800; }
+#pgBody .t-simprog, #pgBody .t-simprog td, #pgBody .t-simprog th { font-size: 12px; font-weight: 700; }
+#pgBody .t-simprog { width: 100%; }
+#pgBody .t-simprog th { text-align: left; }
+#pgBody .t-simprog td, #pgBody .t-simprog th { padding: 3px 10px; }
+#pgBody h3 { font-size: 13px; font-weight: 800; }
+#pgBody .aero-panel { margin-bottom: 10px; }

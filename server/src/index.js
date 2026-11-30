@@ -499,6 +499,7 @@ export class Classroom extends DurableObject {
       if (p === "/api/account" && m === "POST") return this.changeAccount(await request.json());
       if (p === "/api/t" && m === "GET") return json(await this.teacherState());
       if (p === "/api/answers" && m === "GET") return json(await this.loadQA(url.searchParams.get("q")));
+      if (p === "/api/simprogress" && m === "GET") return json(await this.simProgress(url.searchParams.get("sim")));
       if (p === "/api/t" && m === "POST") {
         await this.teacherMessage(await request.json());
         return json(await this.teacherState());
@@ -1524,6 +1525,50 @@ export class Classroom extends DurableObject {
     await this.ctx.storage.put("sev:" + this.live.sessionId, this.sev);
     this.broadcast({ teachersOnly: true });
   }
+  // A sim reported a wrong answer or a finished question. Kept per student, per sim, across classes, so the teacher can see
+  // progress and what is missed. Only the login code is stored (see docs/sim-events.md).
+  async saveSimReport(msg, stu) {
+    if (!stu || (msg.kind !== "wrong-answer" && msg.kind !== "question-done")) return;
+    const d = msg.data && typeof msg.data === "object" ? msg.data : {};
+    const simName = String(d.sim || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    const slug = simName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+    const q = Math.floor(Number(d.question));
+    if (!slug || !(q >= 1 && q <= 99)) return;
+    const txt = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n);
+    const key = "sp:" + slug + ":" + stu.name;
+    const now = Date.now();
+    const rec = (await this.ctx.storage.get(key)) || { code: stu.name, runs: [], concepts: {}, mis: {}, qWrong: {}, qDone: {}, recent: [] };
+    rec.periodId = stu.periodId || null;
+    rec.last = now;
+    if (msg.kind === "wrong-answer") {
+      const concept = txt(d.concept, 80) || "Other", mis = txt(d.misconception, 200) || "Other";
+      const bump = (o, k, max) => { if (o[k] || Object.keys(o).length < max) o[k] = (o[k] || 0) + 1; };
+      bump(rec.concepts, concept, 20); bump(rec.mis, mis, 40); bump(rec.qWrong, String(q), 99);
+      rec.recent.unshift({ at: now, q, step: Math.min(9, Math.max(1, Math.floor(Number(d.step)) || 1)), attempt: Math.min(9, Math.max(1, Math.floor(Number(d.attempt)) || 1)), choice: txt(d.choice, 120), concept, mis });
+      rec.recent.length = Math.min(rec.recent.length, 50);
+    } else {
+      const total = Math.min(99, Math.max(q, Math.floor(Number(d.total)) || q));
+      let cur = rec.runs[rec.runs.length - 1];
+      // a new run starts when this question is already in the current run, or the current run is finished
+      if (!cur || cur.fin || cur.q[q] !== undefined) { cur = { at: now, q: {}, total }; rec.runs.push(cur); if (rec.runs.length > 20) rec.runs.shift(); }
+      cur.total = total; cur.upd = now;
+      cur.q[q] = d.clean === true ? 1 : d.shown === true ? 2 : 0; // 1 clean, 0 a mistake, 2 a mistake and the answers were shown
+      if (Object.keys(cur.q).length >= total) cur.fin = 1;
+      const qd = (rec.qDone[q] ||= { n: 0, c: 0 });
+      qd.n++; if (d.clean === true) qd.c++;
+    }
+    await this.ctx.storage.put(key, rec);
+    const idx = (await this.ctx.storage.get("spidx")) || {};
+    if (idx[slug] !== simName && Object.keys(idx).length < 100) { idx[slug] = simName; await this.ctx.storage.put("spidx", idx); }
+  }
+  // teacher: the sims that have reports, or one sim's records
+  async simProgress(slug) {
+    const idx = (await this.ctx.storage.get("spidx")) || {};
+    const sims = Object.entries(idx).map(([id, name]) => ({ id, name }));
+    if (!slug || !idx[slug]) return { sims, sim: null, students: [] };
+    const all = await this.ctx.storage.list({ prefix: "sp:" + slug + ":" });
+    return { sims, sim: { id: slug, name: idx[slug] }, students: [...all.values()] };
+  }
   spCounts() {
     const out = {};
     for (const { pg, q } of this.spQuestions()) {
@@ -1728,6 +1773,7 @@ export class Classroom extends DurableObject {
     if (msg.t === "work") return this.saveWork(msg, stu);
     if (msg.t === "spStart") return this.noteSpStart(msg, stu);
     if (msg.t === "simEv") return this.noteSimEvent(msg, stu);
+    if (msg.t === "simRep") return this.saveSimReport(msg, stu);
     if (msg.t === "askAnswer") return this.saveAsk(msg, stu);
     if (msg.t === "askSubmit") return this.saveAsk({ ...msg, submit: true }, stu);
     if (msg.t === "sqSend") return this.saveSq(msg, stu);

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=57">
-<link rel="stylesheet" href="teacher.css?v=43">
+<link rel="stylesheet" href="teacher.css?v=44">
 <link rel="stylesheet" href="aerolab.css?v=6">
 </head>
 <body>
@@ -17,6 +17,7 @@
   <button role="tab" id="navLessons">Lessons</button>
   <button role="tab" id="videosBtn">Videos</button>
   <button role="tab" id="studentsBtn">Students</button>
+  <button role="tab" id="progBtn">Progress</button>
   <button role="tab" id="calBtn">Calendar</button>
   <button role="tab" id="pastBtn">Past lessons</button>
   <button role="tab" id="recBtn">Record a replay</button>
@@ -56,6 +57,18 @@
     <button id="calToday">Today</button>
     <button id="calNext">▶</button>
   </div>
+</section>
+
+<!-- progress: sims that report wrong answers and finished questions -->
+<section id="progView" class="t-wrap" hidden>
+  <header class="cl-top aero-header">
+    <h1 class="cl-title">Progress</h1>
+    <span class="cl-grow"></span>
+    <label class="t-hint">Sim <select id="pgSim"></select></label>
+    <label class="t-hint">Class <select id="pgClass"></select></label>
+    <button class="t-small" id="pgRefresh">Refresh</button>
+  </header>
+  <div class="t-home" id="pgBody"></div>
 </section>
 
 <!-- past lessons: what each class did, with every answer -->
@@ -259,8 +272,8 @@ const tapi = (path, opts = {}) => api(path, { ...opts, headers: authHeaders(opts
   throw e;
 });
 
-const VIEWS = ["loginView", "homeView", "editView", "liveView", "studentsView", "pastView", "videosView", "calView"];
-const NAV = { liveView: "navLive", homeView: "navLessons", editView: "navLessons", studentsView: "studentsBtn", pastView: "pastBtn", videosView: "videosBtn", calView: "calBtn" };
+const VIEWS = ["loginView", "homeView", "editView", "liveView", "studentsView", "progView", "pastView", "videosView", "calView"];
+const NAV = { liveView: "navLive", homeView: "navLessons", editView: "navLessons", studentsView: "studentsBtn", progView: "progBtn", pastView: "pastBtn", videosView: "videosBtn", calView: "calBtn" };
 function show(v) {
   for (const id of VIEWS) $(id).hidden = id !== v;
   if (v !== "liveView") document.body.classList.remove("t-inlesson");
@@ -272,6 +285,7 @@ $("navLessons").onclick = () => (location.hash = "#/lessons");
 
 $("recBtn").onclick = () => { location.href = "/recorder"; };
 $("pastBtn").onclick = () => (location.hash = "#/past");
+$("progBtn").onclick = () => (location.hash = "#/progress");
 $("paBack").onclick = () => (location.hash = "#/past");
 
 // ---------------------------------------------------------------- routing
@@ -283,6 +297,7 @@ async function route() {
   if (m) return openEditor(m[1]);
   if (h === "#/lessons") return showHome();
   if (h === "#/students") return showStudents();
+  if (h === "#/progress") return showProgress();
   if (h === "#/videos") return showVideos();
   const cm = h.match(/^#\/calendar(?:\/(day|week|month)\/(\d{4}-\d{2}-\d{2}))?$/);
   if (cm) return showCalendar(cm[1], cm[2]);
@@ -2845,6 +2860,94 @@ $("stForget").onclick = () => {
   names = {}; try { localStorage.removeItem("cl_names"); } catch {}
   drawNamesNote(); stMsg("Names removed from this computer.");
 };
+
+// ---------------------------------------------------------------- progress
+// Sims that report "wrong-answer" and "question-done" (docs/sim-events.md) are kept on the server per login code.
+// Names come from the file on this computer (see Students) and are never sent anywhere.
+let prog = { sims: [], sim: store("cl_pgSim") || "", cls: store("cl_pgClass") || "", data: null, periods: [], open: new Set() };
+const pgWho = (c) => (shortName(names[c]) || c);
+const pgSort = (c) => (names[c] ? lastFirst(names[c]) : c);
+const pgWhen = (t) => (t ? new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
+const pgClean = (r) => Object.values(r.q).filter((v) => v === 1).length;
+async function showProgress() {
+  show("progView");
+  $("pgBody").replaceChildren(el("p", { class: "t-hint", text: "Loading…" }));
+  try {
+    const [r, ro] = await Promise.all([tapi("/api/simprogress?sim=" + encodeURIComponent(prog.sim)), tapi("/api/roster")]);
+    prog.periods = ro.periods || [];
+    prog.sims = r.sims;
+    if (!r.sim && r.sims.length) { prog.sim = r.sims[0].id; return showProgress(); }
+    prog.data = r;
+  } catch (e) { return $("pgBody").replaceChildren(el("p", { class: "t-hint", text: e.message })); }
+  drawProgress();
+}
+function drawProgress() {
+  const sims = el("select", { id: "pgSim", "aria-label": "Sim", onchange: (e) => { prog.sim = e.target.value; store("cl_pgSim", prog.sim); showProgress(); } },
+    ...prog.sims.map((x) => el("option", { value: x.id, text: x.name })));
+  sims.value = prog.sim;
+  $("pgSim").replaceWith(sims);
+  const cls = el("select", { id: "pgClass", "aria-label": "Class", onchange: (e) => { prog.cls = e.target.value; store("cl_pgClass", prog.cls); drawProgress(); } },
+    el("option", { value: "", text: "All classes" }), ...prog.periods.map((x) => el("option", { value: x.id, text: x.name })));
+  cls.value = prog.periods.some((x) => x.id === prog.cls) ? prog.cls : "";
+  $("pgClass").replaceWith(cls);
+  const B = $("pgBody");
+  if (!prog.data || !prog.data.sim) return B.replaceChildren(el("div", { class: "aero-panel" }, el("p", { class: "t-hint", text: "No sim has reported anything yet. Students' wrong answers and finished questions appear here once they use a sim that reports them, during a class." })));
+  const scope = prog.periods.filter((x) => !cls.value || x.id === cls.value);
+  const roll = [...new Set(scope.flatMap((x) => x.students.map((s) => s.code || "").filter(Boolean)))];
+  const recs = prog.data.students.filter((r) => roll.includes(r.code) || (!roll.length && !cls.value));
+  const byCode = Object.fromEntries(recs.map((r) => [r.code, r]));
+  const rows = [...new Set([...roll, ...recs.map((r) => r.code)])].sort((a, b) => pgSort(a).localeCompare(pgSort(b)));
+  const total = Math.max(0, ...recs.flatMap((r) => r.runs.map((x) => x.total || 0)));
+  const finished = recs.filter((r) => r.runs.some((x) => x.fin)).length;
+  const sum = (key) => {
+    const m = {};
+    for (const r of recs) for (const [k, n] of Object.entries(r[key] || {})) { const o = (m[k] ||= { n: 0, who: 0 }); o.n += n; o.who++; }
+    return Object.entries(m).sort((a, b) => b[1].n - a[1].n);
+  };
+  const top = (title, list, label) => el("div", { class: "aero-panel" }, el("h3", { style: "margin:0 0 6px", text: title }),
+    list.length ? el("table", { class: "t-act t-simprog" },
+      el("tr", {}, el("th", { text: label }), el("th", { text: "Mistakes" }), el("th", { text: "Students" })),
+      ...list.slice(0, 8).map(([k, v]) => el("tr", {}, el("td", { text: k }), el("td", { text: String(v.n) }), el("td", { text: String(v.who) })))) : el("p", { class: "t-hint", text: "No mistakes yet." }));
+  const perQ = {};
+  for (const r of recs) for (const [q, d] of Object.entries(r.qDone || {})) { const o = (perQ[q] ||= { n: 0, c: 0, who: 0, w: 0 }); o.n += d.n; o.c += d.c; o.who++; }
+  for (const r of recs) for (const [q, n] of Object.entries(r.qWrong || {})) (perQ[q] ||= { n: 0, c: 0, who: 0, w: 0 }).w += n;
+  const qRows = Object.entries(perQ).sort((a, b) => a[0] - b[0]);
+  const stuRows = rows.flatMap((c) => {
+    const r = byCode[c];
+    if (!r) return [el("tr", {}, el("td", { text: pgWho(c) }), el("td", { colspan: "6", class: "t-hint", text: "Not started" }))];
+    const last = r.runs[r.runs.length - 1] || { q: {}, total: total };
+    const open = prog.open.has(c);
+    const miss = Object.values(r.mis || {}).reduce((a, b) => a + b, 0);
+    const main = el("tr", {}, el("td", { text: pgWho(c) }),
+      el("td", { text: Object.keys(last.q).length + " of " + (last.total || total) + (last.fin ? " (finished)" : "") }),
+      el("td", { text: String(pgClean(last)) }),
+      el("td", { text: r.runs.map((x) => pgClean(x) + "/" + x.total).join(", ") || "none" }),
+      el("td", { text: String(miss) }),
+      el("td", { text: pgWhen(r.last) }),
+      el("td", {}, el("button", { class: "t-small", text: open ? "Hide" : "Misses", onclick: () => { open ? prog.open.delete(c) : prog.open.add(c); drawProgress(); } })));
+    if (!open) return [main];
+    const cons = Object.entries(r.concepts || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => k + " (" + n + ")").join("; ");
+    const det = el("tr", {}, el("td", { colspan: "7" },
+      el("div", { class: "t-hint", text: "Most missed: " + (cons || "nothing") + ". Latest mistakes, newest first:" }),
+      el("table", { class: "t-act t-simprog" },
+        el("tr", {}, el("th", { text: "When" }), el("th", { text: "Question" }), el("th", { text: "Step" }), el("th", { text: "Try" }), el("th", { text: "Chose" }), el("th", { text: "What it shows" })),
+        ...(r.recent || []).map((m) => el("tr", {}, el("td", { text: pgWhen(m.at) }), el("td", { text: String(m.q) }), el("td", { text: String(m.step) }), el("td", { text: String(m.attempt) }), el("td", { text: m.choice }), el("td", { text: m.mis }))))));
+    return [main, det];
+  });
+  B.replaceChildren(
+    el("div", { class: "aero-panel" }, el("h3", { style: "margin:0", text: prog.data.sim.name + " · " + recs.length + " of " + rows.length + " students started · " + finished + " finished all " + (total || "") + " questions" })),
+    top("Most missed ideas", sum("concepts"), "Idea"),
+    top("Most common misconceptions", sum("mis"), "What the mistake shows"),
+    el("div", { class: "aero-panel" }, el("h3", { style: "margin:0 0 6px", text: "By question" }),
+      qRows.length ? el("table", { class: "t-act t-simprog" },
+        el("tr", {}, el("th", { text: "Question" }), el("th", { text: "Students who finished it" }), el("th", { text: "Right with no mistakes" }), el("th", { text: "Mistakes" })),
+        ...qRows.map(([q, d]) => el("tr", {}, el("td", { text: q }), el("td", { text: String(d.who) }), el("td", { text: d.n ? Math.round((100 * d.c) / d.n) + "%" : "" }), el("td", { text: String(d.w) })))) : el("p", { class: "t-hint", text: "No finished questions yet." })),
+    el("div", { class: "aero-panel" }, el("h3", { style: "margin:0 0 6px", text: "Each student" }),
+      el("table", { class: "t-act t-simprog" },
+        el("tr", {}, el("th", { text: "Student" }), el("th", { text: "This run" }), el("th", { text: "No mistakes" }), el("th", { text: "All runs (no mistakes)" }), el("th", { text: "Mistakes" }), el("th", { text: "Last active" }), el("th", { text: "" })),
+        ...stuRows)));
+}
+$("pgRefresh").onclick = () => showProgress();
 
 route(); // last, so everything above is defined before the first page draws
 </script>

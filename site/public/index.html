@@ -731,6 +731,11 @@ window.addEventListener("message", (e) => {
   else {
     (simEvents[pg.id] ||= {})[name.slice(0, 40)] = true;
     if (!PREVIEW && state.live) link.send({ t: "simEv", pageId: pg.id, name: name.slice(0, 40) }); // for the teacher's progress table
+    // a sim's wrong answers and finished questions are kept per student, for the teacher's Progress tab
+    if (!PREVIEW && (name === "wrong-answer" || name === "question-done") && d.data && typeof d.data === "object") {
+      const x = d.data;
+      link.send({ t: "simRep", kind: name, data: { sim: x.sim, question: x.question, total: x.total, clean: x.clean, shown: x.shown, step: x.step, attempt: x.attempt, choice: x.choice, concept: x.concept, misconception: x.misconception } });
+    }
   }
   renderSp();
 });
