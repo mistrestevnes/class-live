@@ -128,7 +128,7 @@ textarea { resize: vertical; line-height: 1.45; }
 /* questions that start on their own: a column beside the page, so the sim stays usable */
 .cl-mid { flex: 1; min-height: 0; display: flex; }
 .cl-mid .cl-main { flex: 1; min-width: 0; }
-.cl-sp { flex: none; width: min(400px, 36vw); margin: 4px 12px 4px 0; padding: 16px 18px; overflow: auto; align-self: stretch; }
+.cl-sp { flex: none; padding: 16px 18px; }
 .cl-sp .cl-ask-prompt { font-size: 22px; }
 .cl-sp textarea { width: 100%; }
 .cl-sp .cl-ask-top button { padding: 4px 14px; font-size: 18px; }
@@ -171,10 +171,10 @@ body.sp-lock .cl-mid .cl-main { pointer-events: none; opacity: .45; }
 .cl-text em, .cl-text i { font-style: italic; font-weight: inherit; }
 
 /* questions that start on their own: open over the page like a sent question; the sim stays full size underneath */
-.cl-sp { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 45; margin: 0;
+.cl-sp.over { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 45; margin: 0;
   width: min(900px, calc(100vw - 60px)); max-height: calc(100vh - 60px); padding: 26px 30px;
   box-shadow: 0 0 0 100vmax rgba(6, 30, 22, .82); }
-.cl-sp .cl-ask-prompt { font-size: inherit; }
+.cl-sp.over .cl-ask-prompt { font-size: inherit; }
 
 /* an animation attached to a question: full size behind the question */
 .cl-animstage { position: fixed; inset: 0; z-index: 30; background: var(--aero-page); padding: 12px 12px 12px; }
@@ -423,9 +423,7 @@ body.cl-paged .cl-qbtn { position: fixed; left: 50%; right: auto; bottom: 14px; 
 .cl-canvas .cl-qout { animation: clQout .75s ease both; pointer-events: none; }
 
 /* data tables: a column beside the page, and graph windows students can move, resize and fold away */
-.cl-dt { flex: none; width: min(360px, 36vw); margin: 4px 12px 4px 0; padding: 12px 14px; overflow: auto; align-self: stretch; display: flex; flex-direction: column; gap: 8px; font-size: 20px; }
-.cl-dt.wide { width: min(470px, 42vw); }
-body.cl-paged .cl-dt { margin-top: 44px; margin-bottom: 60px; }
+.cl-dt { flex: none; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 20px; }
 .cl-dt-top { display: flex; align-items: center; gap: 8px; }
 .cl-dt-title { flex: 1; min-width: 0; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
 .cl-dt-top select { flex: 1; min-width: 0; font-size: 20px; min-height: 44px; }
@@ -466,3 +464,20 @@ body.dt-frozen #dtWins { display: none; }
 .cl-dt-table td.x.s button { width: auto; min-width: 76px; padding: 0 12px; }
 .cl-dt-table td.xv { text-align: right; padding-right: 8px; font-size: 22px; font-variant-numeric: tabular-nums; }
 .cl-dt-table thead th { position: sticky; top: 0; z-index: 1; background: #EDE9E0; }
+
+/* the sidebar: questions and the data table stacked in one column */
+.cl-side { flex: none; width: min(400px, 36vw); margin: 4px 12px 4px 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; align-self: stretch; }
+.cl-side.wide { width: min(470px, 42vw); }
+body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
+.cl-side[hidden] { display: none; }
+#sideQ { display: flex; flex-direction: column; gap: 10px; }
+#sideQ:empty { display: none; }
+.cl-side .cl-qblock { position: static; width: auto !important; height: auto !important; min-height: 0; }
+.cl-side .cl-qblock.cl-nostate { display: none !important; }
+.cl-side .cl-qblock .cl-inline { width: auto; max-height: none; overflow: visible; margin: 0; padding: 14px 16px; }
+.cl-side .cl-inline .cl-ask-prompt, .cl-side .cl-inline .cl-option { font-size: 22px; }
+.cl-side .cl-inline .cl-ask-time { font-size: 40px; }
+.cl-side .cl-inline textarea { width: 100%; min-height: 110px; resize: vertical; font-size: 22px; }
+.cl-side .cl-qblock .cl-optimg { width: 84px; height: 54px; max-height: 54px; flex: none; }
+.cl-side .cl-qblock .cl-options.cl-haspics { grid-template-columns: 1fr; }
+.cl-side .cl-sp:not(.over) { width: auto; max-height: none; }

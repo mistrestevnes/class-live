@@ -552,8 +552,16 @@ function renderPage(page, opts = {}) {
   const bg = safeColor(page.bg) || CANVAS_BG;
   const canvas = el("div", { class: "cl-canvas", style: "background:" + bg + ";color:" + autoInk(bg) });
   let qn = 0;
-  for (const b of page.blocks || []) { const n = renderBlock(b, b.type === "question" ? { ...opts, qn: ++qn } : opts); if (n) canvas.append(n); }
-  return el("div", { class: "cl-canvas-fit" + (opts.stretch ? " cl-stretch" : "") }, canvas);
+  const side = []; // questions that belong in the student's sidebar instead of on the page
+  for (const b of page.blocks || []) {
+    const n = renderBlock(b, b.type === "question" ? { ...opts, qn: ++qn } : opts);
+    if (!n) continue;
+    if (opts.sideQ && b.type === "question" && b.kind !== "gc" && n.classList.contains("cl-qblock")) side.push(n);
+    else canvas.append(n);
+  }
+  const fit = el("div", { class: "cl-canvas-fit" + (opts.stretch ? " cl-stretch" : "") }, canvas);
+  fit._side = side;
+  return fit;
 }
 
 // Makes a canvas box the biggest 16:9 that fits inside parent, and tells it how much it is scaled (--s).
@@ -622,9 +630,11 @@ function mountPage(container, page, opts = {}, decoratePoll) {
     container._key = key;
     const fit = renderPage(page, opts);
     container.replaceChildren(fit);
+    if (opts.sideBox) opts.sideBox.replaceChildren(...(fit._side || []));
     if (container._ro) container._ro.disconnect();
     container._ro = fitCanvasBox(fit, container);
   }
+  if (opts.sideBox) applyStates(opts.sideBox, stateOfPage(page, opts.stateId));
   applyStates(container, stateOfPage(page, opts.stateId));
   syncSimStates(container, page, stateOfPage(page, opts.stateId));
   // each poll on the page (one per page of the lesson) gets its own votes: opts.forPoll(block, key) gives its choice, results, etc.

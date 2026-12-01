@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live</title>
-<link rel="stylesheet" href="app.css?v=63">
+<link rel="stylesheet" href="app.css?v=64">
 <link rel="stylesheet" href="aerolab.css?v=6">
 </head>
 <body>
@@ -45,6 +45,9 @@
       <section class="cl-canvasbox" id="pageBox" hidden></section>
     </div>
   </main>
+  <!-- the sidebar: questions and the data table, stacked in one column. It shows only while something in it does. -->
+  <div class="cl-side" id="side" hidden>
+    <div id="sideQ"></div>
   <!-- questions that start on their own: they sit beside the sim, so the sim stays in use -->
   <aside class="aero-panel cl-sp" id="sp" hidden>
     <div class="cl-ask-top"><span class="cl-ask-label" id="spLabel">Question</span><span class="cl-ask-time" id="spTime"></span><button id="spMin">Go back to the sim</button></div>
@@ -60,6 +63,7 @@
     <div class="cl-dt-foot"><button id="dtAdd">Add row</button><span class="cl-grow"></span><button class="aero-btn-primary" id="dtGraph">Graph</button></div>
     <p class="cl-dt-note aero-muted" id="dtNote"></p>
   </aside>
+  </div>
   </div>
   <button class="aero-btn-primary cl-dttab" id="dtTab" hidden>Show the table</button>
   <div id="dtWins"></div>
@@ -158,7 +162,7 @@
     <button class="aero-btn-primary" id="askBackBtn">Back to the question</button>
   </div>
 
-<script src="common.js?v=56"></script>
+<script src="common.js?v=57"></script>
 <script>
 let sid = store("cl_sid");
 if (!sid) { sid = randomId(12); store("cl_sid", sid); }
@@ -317,6 +321,8 @@ function render() {
   const opts = {
     stateId: (state.stateOf || {})[pg.id],
     stretch: true,
+    sideQ: true,               // question blocks go to the sidebar, not onto the page
+    sideBox: $("sideQ"),
     forPoll: (b, key) => ({
       myChoice: state.myVotes[key],
       closed: !!state.closed[key],
@@ -416,6 +422,20 @@ function setMedia(box, a) {
   box.hidden = !box.firstChild;
 }
 
+// ---------- the sidebar: shows only while the table, a question block or a self-starting question is up
+{
+  const side = $("side");
+  const sync = () => {
+    const sp = $("sp"), dt = $("dt");
+    const any = !dt.hidden || (!sp.hidden && !sp.classList.contains("over")) || [...$("sideQ").children].some((n) => !n.hidden && !n.classList.contains("cl-nostate"));
+    const wide = !dt.hidden && dt.classList.contains("wide");
+    if (side.hidden === any) { side.hidden = !any; requestAnimationFrame(() => { if (typeof placeNav === "function") placeNav(); }); }
+    if (side.classList.contains("wide") !== wide) side.classList.toggle("wide", wide);
+  };
+  new MutationObserver(sync).observe(side, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "class"] });
+  sync();
+}
+
 // ---------- question blocks: a question the teacher opens is answered in its own spot on the page
 const askHome = $("askBox").parentElement;
 function blockAskInfo() {
@@ -427,7 +447,8 @@ function blockAskInfo() {
 // put the question box in its block when the student is on that page, else back in the cover
 function placeAsk() {
   const bi = blockAskInfo();
-  const slot = bi && bi.reachable && page === bi.idx && $("pageBox").querySelector('.cl-qblock[data-id="' + bi.a.blockId + '"]');
+  const sel = '.cl-qblock[data-id="' + bi?.a.blockId + '"]';
+  const slot = bi && bi.reachable && page === bi.idx && ($("pageBox").querySelector(sel) || $("sideQ").querySelector(sel));
   const box = $("askBox");
   if (slot) {
     const qb = ((state.pages || [])[bi.idx].blocks || []).find((x) => x.id === bi.a.blockId);
@@ -479,7 +500,7 @@ function growQ(typing) {
   if (typing) { // keep the line being typed on screen
     const ta = $("askText"), pb = $("pageBox");
     const slot = ta.closest(".cl-qblock"); // the bottom of the box, with Submit
-    if (slot && ta.offsetParent) { const r = slot.getBoundingClientRect(), p = pb.getBoundingClientRect(); if (r.bottom > p.bottom) pb.scrollTop += r.bottom - p.bottom + 12; }
+    if (slot && ta.offsetParent && !$("sideQ").contains(slot)) { const r = slot.getBoundingClientRect(), p = pb.getBoundingClientRect(); if (r.bottom > p.bottom) pb.scrollTop += r.bottom - p.bottom + 12; }
   }
 }
 window.addEventListener("resize", () => growQ());
@@ -525,7 +546,7 @@ function fillQBlocks(pg) {
   const stagedId = !runId && state.staged && state.staged.pageId === pg.id && qids.includes(state.staged.blockId) ? state.staged.blockId : null;
   let shownId = runId || stagedId;
   if (!shownId && !PREVIEW) for (const q of qids) if (((state.blockAns || {})[q] || []).length) shownId = q;
-  for (const slot of $("pageBox").querySelectorAll(".cl-qblock:not(.cl-qghost)")) {
+  for (const slot of [...$("pageBox").querySelectorAll(".cl-qblock:not(.cl-qghost)"), ...$("sideQ").querySelectorAll(".cl-qblock")]) {
     const id = slot.dataset.id;
     if (runId === id) { slot._sk = null; slot.style.opacity = ""; continue; } // running: placeAsk fills it
     // the page's sim fills the page until a question opens: only a question that is open or waiting to start shows;
@@ -797,6 +818,7 @@ function renderSp() {
   document.body.classList.toggle("sp-lock", spLock);
   $("spMin").hidden = spLock;
   syncFreeze();
+  $("sp").classList.toggle("over", spLock); // a question that stops the sim covers the page; the rest sit in the sidebar
   $("sp").hidden = !showing || spMinimized;
   $("spTab").hidden = !showing || !spMinimized;
   document.body.classList.toggle("sp-open", showing && !spMinimized);
