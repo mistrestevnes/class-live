@@ -19,7 +19,7 @@
   .b-sheet { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
   .b-stagerow { width: 100%; height: 100%; display: flex; gap: 10px; align-items: stretch; }
   .b-stagecv { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; }
-  .b-sbar { flex: none; width: clamp(180px, 22%, 280px); background: #12251C; border-radius: 10px; padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .b-sbar { flex: none; width: clamp(250px, 27%, 330px); background: #12251C; border-radius: 10px; padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
   .b-sidelabel { color: #CFE8DA; font-size: 12px; font-weight: 700; }
   .b-sidecard { background: #F4F1E9; color: #12251C; border-radius: 8px; padding: 8px 10px; cursor: pointer; border: 2px solid transparent; font-size: 13px; }
   .b-sidecard.sel { border-color: #1E8A5A; box-shadow: 0 0 0 2px #1E8A5A55; }
@@ -29,6 +29,15 @@
   .b-sidetbl th { text-align: left; padding: 3px 4px; background: #E6E1D5; }
   .b-sidetbl th.b-blank { min-width: 40px; border-bottom: 1px dashed #8A877E; }
   .b-sidemeta { margin: 2px 0 0; font-size: 12px; color: #5B6B62; }
+  .b-sidecard .t-qedit { margin: 4px 0 0; padding: 10px 12px; width: auto; height: auto; box-shadow: none; }
+  .b-sidecard .t-qedit, .b-sidecard .t-qedit * { font-size: 16px !important; }
+  .b-sidecard .t-qedit .t-choice { gap: 6px; align-items: center; }
+  .b-sidecard .t-qedit .t-choice .cl-letter { width: 32px; height: 32px; flex: none; }
+  .b-sidecard .t-qedit .t-choice input.t-in { flex: 1 1 120px; min-width: 0; width: auto; }
+  .b-sidecard .t-qedit .t-choice .t-small { padding: 2px 8px; min-height: 0; font-size: 13px !important; }
+  .b-sidecard .t-qedit .cl-options { grid-template-columns: 1fr; gap: 6px; }
+  .b-sidecard .t-qedit .t-rich { min-height: 48px; cursor: text; }
+  .b-sidecard .t-qedit textarea { width: 100%; min-height: 80px; }
   .b-sbar > .b-sidemeta { color: #9FBFAE; }
   .b-win { position: fixed; z-index: 20; display: flex; flex-direction: column; padding: 0; max-height: calc(100vh - 150px); box-shadow: 0 8px 28px rgba(0, 0, 0, .4); }
   .b-win-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; cursor: grab; touch-action: none; user-select: none; font-size: 12px; font-weight: 700; font-family: Helvetica, Arial, sans-serif; }
@@ -537,12 +546,11 @@ function sidebarPreview(page, list) {
       body.push(el("table", { class: "b-sidetbl" }, el("tr", {}, el("th", { text: "#" }), ...cols.map((c) => el("th", { text: c, class: c ? "" : "b-blank" })))));
       body.push(el("p", { class: "b-sidemeta", text: tr ? "Trials in order: " + dtTrialN(b) + " trials" + (dtStateWord(b) ? " · sim state " + dtStateWord(b) : " · no sim state set") : b.entry === "sim" ? "The sim fills it in" : "Students type the rows" }));
     } else {
-      body.push((b.prompt || "").trim() ? el("div", { class: "b-sidenote" }, formatText(b.prompt)) : el("p", { class: "b-sidemeta", text: "No question text yet" }));
-      body.push(el("p", { class: "b-sidemeta", text: (b.kind === "mc" ? "Multiple choice" : "Written answer") + (Number(b.min) ? " · " + b.min + " min" : "") }));
+      body.push(...blockBody(b, true)); // the real question box students see: type the question (and choices) right here
     }
     return el("div", { class: "b-sidecard" + (sel ? " sel" : ""), "data-i": i, role: "button", tabindex: "0", "aria-label": "Edit " + head },
       el("div", { class: "b-sidehead" }, el("span", { text: head }),
-        sel ? el("button", { class: "t-small b-siderm", text: "✕ Remove", onclick: (e) => { e.stopPropagation(); removeBlock(page, b); } }) : null),
+        el("button", { class: "t-small b-siderm", text: "✕ Remove", onclick: (e) => { e.stopPropagation(); removeBlock(page, b); } })),
       ...body);
   });
   return el("aside", { class: "b-sbar", "aria-label": "Student sidebar" },
@@ -845,7 +853,12 @@ $("bCanvas").addEventListener("pointerdown", (e) => {
   if (card) { // a question or table in the sidebar: pick it to edit (they don't move; the sidebar stacks them)
     if (t.closest(".b-siderm")) return;
     const b = ed.pages[edPage].blocks[+card.dataset.i];
-    if (b && b !== edSel) { edSel = b; renderStage(); renderTools(); }
+    if (b && b !== edSel) { // pick it without redrawing the sidebar, so a click into the question text lands there
+      edSel = b;
+      for (const c of document.querySelectorAll(".b-sidecard")) c.classList.toggle("sel", c === card);
+      for (const c of document.querySelectorAll(".t-cb.sel")) c.classList.remove("sel");
+      renderTools();
+    }
     return;
   }
   if (t.closest && t.closest(".b-sbar")) return;
@@ -1149,7 +1162,7 @@ function renderTools() {
         el("input", { type: "text", value: b.url || "", placeholder: "https://…", inputmode: "url", autocapitalize: "off", oninput: (e) => { b.url = e.target.value; changed(); }, onchange: () => renderStage() })),
       el("p", { class: "t-hint", text: "Upload a sim as a single .html file, or paste an address that starts with https://. The sim gets a window the size of its box, so a bigger box shows more of it. Uploaded sims freeze when you pause the class." }));
   }
-  tools.replaceChildren(...parts);
+  tools.replaceChildren(...parts.filter((x) => x != null)); // an empty slot must not show up as the word "null"
 }
 // "Sim states" list and the buttons that send one of them to the sim in the editor, whatever the page state is
 function simShowsField(b) {
