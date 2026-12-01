@@ -47,3 +47,22 @@ A sim with a race can keep a leaderboard through two events. The student page se
 Both get `{ classlive: "board", rows: [{ tag, best, me }], you: { rank, best, tag } | null, tag, total }` back (`error: true` on a failure). `rows` is the top 10 across all classes, fastest first, by tag only; a student with no tag is not on the board (`you` is null).
 
 Stored as `bt:<sim slug>:<login code>` (best, runs, period), `gtag:<login code>`, `gtagidx` (lowercase tag to code) and `btidx`. The teacher's Best times tab reads `GET /api/besttimes`, and uses `POST /api/besttimes/remove` (one student's time on that sim, and their tag) and `POST /api/besttimes/clear` (a class or everyone; tags stay).
+
+## Data tables and graphs
+
+A lesson page can have a **Data table** block. Students get it in a column beside the page, with a Graph button that opens a window they can move, resize and fold away. Each student's table is saved under their login (up to 10 rows, 2 to 4 columns). The teacher chooses per table who fills it in.
+
+**The sim fills it in** (`Who fills in the table: The sim sends the numbers`). The sim sends one event per row, and Class Live checks that the message came from the sim on the page:
+
+- `parent.postMessage({ classliveEvent: "table-row", data: { table: "motion", row: [1.5, 2.25] } }, "*")`: adds a row. `table` is the name typed in the builder (leave it out when the page has only one sim-filled table). Cells beyond the table's columns are ignored; anything that isn't a number is left blank. A table that already has 10 rows ignores the row and tells the student it is full.
+- `parent.postMessage({ classliveEvent: "table-clear", data: { table: "motion" } }, "*")`: empties the table.
+
+These two names are handled by the page and are not recorded as sim events for the Progress tab.
+
+**Trials in order** (`Trials in order: students type the result of each`). Used when a sim has runs that must be done one after another and the student types the result of each. The teacher lists the x value of each trial (for example 10, 20, 30, 40) and names the sim state the table belongs to (for example `mass`). The student types only the result, then presses Save. Nothing is checked: any number is accepted.
+
+- Saving trial *n* opens trial *n+1* and sends the sim `{ classliveCommand: "unlock-next", state: "mass", unlocked: 2 }`. `unlocked` is the number of trials now open in that state (saving trial 1 gives 2). It never goes above the number of trials, and saving the last trial sends nothing more.
+- A student can edit a saved result at any time. Editing never closes a trial, and the open count only goes up.
+- Class Live tells the sim how many trials are open in each state with `{ classlive: "trials", unlocked: { mass: 3, speed: 1 } }`. It sends this when the sim loads, whenever the sim posts `{ classlive: "getState" }`, whenever the page state changes, and whenever a trial opens. A sim should start with only trial 1 open and apply this message when it arrives.
+- The open count is kept on the server per student, so it comes back after a reload or on another Chromebook.
+- The graph for a trials table is points only.

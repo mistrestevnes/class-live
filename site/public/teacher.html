@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
-<link rel="stylesheet" href="app.css?v=57">
-<link rel="stylesheet" href="teacher.css?v=46">
+<link rel="stylesheet" href="app.css?v=63">
+<link rel="stylesheet" href="teacher.css?v=47">
 <link rel="stylesheet" href="aerolab.css?v=6">
 </head>
 <body>
@@ -242,6 +242,7 @@
       <div class="t-resp" id="lvRespTab" hidden>
         <div class="aero-panel t-ask" id="lvAnswers"></div>
         <div class="aero-panel t-sq" id="lvSimProg" hidden></div>
+        <div class="aero-panel t-sq" id="lvTables" hidden></div>
         <div class="aero-panel t-sq" id="lvSq" hidden></div>
         <div class="aero-panel t-sq" id="lvAct" hidden></div>
         <div class="aero-panel t-hint" id="lvRespEmpty">Questions from students and who left the window show up here.</div>
@@ -267,7 +268,7 @@
 </section>
 
 <div class="aero-panel t-gcov" id="gcOv" hidden></div>
-<script src="common.js?v=55"></script>
+<script src="common.js?v=56"></script>
 <script src="trivia-starter.js?v=1"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -1763,6 +1764,7 @@ function renderAsk() {
   renderSq();
   renderAct();
   renderAnswers();
+  if (lvTab === "resp") { if (tblData) renderTables(); else tblRefresh(); } // the tables of the page on screen
   renderBadge();
   if (viewQ && a && viewQ.id === a.id) viewQ = null; // the running question shows live
   if (!a && !askDraft) { box.hidden = true; box._key = null; renderTimeUp(null); return; }
@@ -1858,7 +1860,7 @@ function setTab(t) {
   $("lvRespTab").hidden = lvTab !== "resp";
   $("tabNav").setAttribute("aria-selected", String(lvTab === "nav"));
   $("tabResp").setAttribute("aria-selected", String(lvTab === "resp"));
-  if (lvTab === "resp") { $("lvAnswers")._key = null; renderAsk(); }
+  if (lvTab === "resp") { $("lvAnswers")._key = null; renderAsk(); tblRefresh(); }
 }
 $("tabNav").onclick = () => setTab("nav");
 $("tabResp").onclick = () => setTab("resp");
@@ -1870,7 +1872,7 @@ function renderBadge() {
   b.hidden = !n; b.textContent = n;
   if (n > badgeN) { b.classList.remove("flash"); void b.offsetWidth; b.classList.add("flash"); }
   badgeN = n;
-  $("lvRespEmpty").hidden = !$("lvSq").hidden || !$("lvAct").hidden || !$("lvSimProg").hidden;
+  $("lvRespEmpty").hidden = !$("lvSq").hidden || !$("lvAct").hidden || !$("lvSimProg").hidden || !$("lvTables").hidden;
 }
 // Navigation: a preview of every page, and of each state under it (indented); the current state has a red outline
 let navKey = "", lvLastAsk = null;
@@ -2217,6 +2219,67 @@ function renderAnswers() {
   box.style.minHeight = "";
 }
 
+// ---------- data tables: every student's table and graph (the Responses tab, and Past lessons)
+// One card for each student: their graph (with the best-fit line when they switched it on) and their numbers underneath.
+function tableCards(t, who) {
+  const cols = dtCols({ cols: t.cols });
+  const list = Object.entries(t.students || {})
+    .map(([code, m]) => ({ name: who(code), m }))
+    .filter((x) => x.m.rows.some((r) => r.some((c) => c)))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (!list.length) return [el("p", { class: "t-hint", text: "Nobody has entered numbers yet." })];
+  return [el("div", { class: "t-tblgrid" }, ...list.map(({ name, m }) => {
+    const host = el("div", { class: "t-tblplot" });
+    const xl = t.axes === "student" ? (m.ax || {}).x : cols[0], yl = t.axes === "student" ? (m.ax || {}).y : cols[1];
+    const pts = dtPoints(m.rows, 0, 1), fit = m.line ? dtFit(pts) : null;
+    dtDraw(host, { pts, xLabel: xl || "", yLabel: yl || "", line: !!m.line, w: 330, h: 230, fs: 13 });
+    return el("div", { class: "t-tblcard" },
+      el("div", { class: "t-who-name", text: name + " · " + m.rows.length + (m.rows.length === 1 ? " row" : " rows") }),
+      host,
+      fit ? el("div", { class: "t-hint", text: "Best fit: " + dtEquation(fit) }) : null,
+      el("details", {}, el("summary", { text: "Numbers" }),
+        el("table", { class: "t-tbl" },
+          el("thead", {}, el("tr", {}, ...cols.map((c) => el("th", { text: c })))),
+          el("tbody", {}, ...m.rows.map((r) => el("tr", {}, ...cols.map((_, i) => el("td", { text: r[i] || "" }))))))));
+  }))];
+}
+function tableHead(t) {
+  return el("h3", { style: "margin:0 0 6px", text: (t.title || "Data table") + " · page " + t.page + " · " + Object.values(t.students || {}).filter((m) => m.rows.some((r) => r.some((c) => c))).length + " students" });
+}
+function downloadTable(t, who) {
+  const c = (v) => '"' + String(v).replace(/"/g, '""') + '"';
+  const cols = dtCols({ cols: t.cols });
+  const rows = [["Name", "Code", "Row", ...cols].map(c).join(",")];
+  for (const [code, m] of Object.entries(t.students || {})) m.rows.forEach((r, i) => { if (r.some((x) => x)) rows.push([names[code] || "", code, i + 1, ...cols.map((_, k) => r[k] || "")].map(c).join(",")); });
+  const u = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" }));
+  el("a", { href: u, download: "table-" + (t.title || "data").replace(/[^A-Za-z0-9]+/g, "-") + ".csv" }).click();
+  setTimeout(() => URL.revokeObjectURL(u), 5000);
+}
+let tblBusy = false, tblData = null;
+async function tblRefresh() {
+  if (tblBusy || !tstate || !tstate.live || lvTab !== "resp") { if (!tstate || !tstate.live) { $("lvTables").hidden = true; renderBadge(); } return; }
+  tblBusy = true;
+  try { tblData = (await tapi("/api/tables")).tables || []; } catch { tblBusy = false; return; }
+  tblBusy = false;
+  renderTables();
+}
+function renderTables() {
+  const box = $("lvTables"), lsn = tstate && tstate.lesson, live = tstate && tstate.live;
+  const pg = lsn && live ? lsn.pages[Math.min(lvSelected, lsn.pages.length - 1)] : null;
+  const list = (tblData || []).filter((t) => pg && t.pageId === pg.id);
+  box.hidden = !list.length;
+  renderBadge();
+  if (!list.length) { box._key = ""; return; }
+  const named = Object.keys(names).length > 0, who = (code) => (named ? shortName(names[code]) || code : code);
+  const key = JSON.stringify([list, named]);
+  if (box._key === key) return;
+  box._key = key;
+  box.replaceChildren(...list.flatMap((t) => [
+    el("div", { class: "t-row" }, el("div", { style: "flex:1" }, tableHead(t)), named ? el("button", { class: "t-small", text: "Download", onclick: () => downloadTable(t, who) }) : null),
+    ...tableCards(t, who)]));
+}
+setInterval(() => { if (!document.hidden && lvTab === "resp" && tstate && tstate.live) tblRefresh(); }, 8000);
+
 // the Questions list: every question asked, newest first; click to see its answers again
 function renderQs() {
   const qs = (tstate && tstate.qs) || [];
@@ -2444,6 +2507,7 @@ async function showPast(id) {
         p.question ? el("div", { class: "t-ask-prompt" }, formatText(p.question)) : null,
         ...p.options.map((o, i) => el("div", { style: "font-size:inherit;padding:3px 0" }, el("strong", { text: (p.counts[i] || 0) + "  " }), optText(o) + (optImg(o) ? " (picture)" : "")))));
     }
+    for (const t of r.tables || []) parts.push(el("div", { class: "aero-panel", style: "margin-bottom:12px" }, el("div", { class: "t-row" }, el("div", { style: "flex:1" }, tableHead(t)), named ? el("button", { class: "t-small", text: "Download", onclick: () => downloadTable(t, who) }) : null), ...tableCards(t, who)));
     for (const g of r.gc || []) {
       const gs = [...new Set(Object.values(g.groups || {}))].sort((x, y) => x - y);
       parts.push(el("div", { class: "aero-panel", style: "margin-bottom:12px" },
@@ -2472,7 +2536,7 @@ async function showPast(id) {
         q.text ? el("div", { style: "font-weight:700", text: q.text }) : null,
         q.imageId ? el("a", { href: "/img/" + q.imageId, target: "_blank", rel: "noopener" }, el("img", { class: "t-sqimg", src: "/img/" + q.imageId, alt: "Picture of the student's sim" })) : null,
         q.reply ? el("div", { class: "t-sqreply", text: "You: " + q.reply }) : null))));
-    if (!r.questions.length && !(r.polls || []).length && !(r.sq || []).length && !(r.gc || []).length) parts.push(el("div", { class: "aero-panel" }, el("p", { text: "No questions, polls or student questions in this class." })));
+    if (!r.questions.length && !(r.polls || []).length && !(r.sq || []).length && !(r.gc || []).length && !(r.tables || []).length) parts.push(el("div", { class: "aero-panel" }, el("p", { text: "No questions, polls or student questions in this class." })));
     parts.push(el("div", { class: "t-row" }, el("span", { class: "cl-grow" }),
       r.loose ? null : el("button", { text: "Delete this record", onclick: async () => {
         if (!confirm("Delete this past lesson record? The answers stay in your Questions list.")) return;

@@ -600,3 +600,11 @@ html.teacher .t-pollbar > span { display: block; height: 100%; background: #1F7A
 #pgBody h3, #btBody h3 { font-size: 13px; font-weight: 800; }
 #pgBody .aero-panel { margin-bottom: 10px; }
 #btBody .aero-panel { margin-bottom: 10px; }
+
+/* students' data tables: a card for each student, with their graph */
+.t-tblgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.t-tblcard { border: 1px solid var(--aero-line-strong); border-radius: 8px; padding: 8px; background: var(--aero-well); min-width: 0; }
+.t-tblplot { margin: 4px 0; line-height: 0; border: 1px solid var(--aero-line); border-radius: 6px; overflow: hidden; max-width: 100%; }
+.t-tblplot svg { max-width: 100%; height: auto; }
+.t-tbl { border-collapse: collapse; margin-top: 4px; font-size: 16px; }
+.t-tbl th, .t-tbl td { border: 1px solid var(--aero-line); padding: 2px 8px; text-align: right; }

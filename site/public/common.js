@@ -294,7 +294,7 @@ function formatText(src) {
 const CANVAS_W = 1366, CANVAS_H = 599, CANVAS_BG = "#F7F4EE", MIN_FONT = 1, HEAD_SIZE = 55, TEXT_SIZE = 31;
 const OLD_W = 1600, OLD_HEAD = 64, OLD_TEXT = 36;
 // width, height (and place) a new block starts at: a sim is 1020 x 599 at the left, the question fills the rest on the right
-const BLOCK_START = { heading: [1025, 94], text: [854, 239], image: [546, 342], sim: [1020, 599, 0, 0], video: [820, 461], poll: [939, 478], question: [346, 599, 1020, 0] };
+const BLOCK_START = { heading: [1025, 94], text: [854, 239], image: [546, 342], sim: [1020, 599, 0, 0], video: [820, 461], poll: [939, 478], question: [346, 599, 1020, 0], table: [346, 110] };
 
 const safeColor = (c) => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c || "") ? c : "");
 // dark ink on a light page, white on a dark one
@@ -467,6 +467,8 @@ function blockInner(b, opts = {}) {
   }
   if (b.type === "poll") return [renderPoll(b, opts)];
   if (b.type === "question") return opts.edit ? [questionCard(b, opts.qn)] : null;
+  // a data table is not drawn on the page: students get it in the column beside the page (see index.html)
+  if (b.type === "table") return opts.edit ? ph("Data table", (b.title || "Untitled") + " · shows beside the page") : null;
   return null;
 }
 // ---- page states: a page can have several, the teacher moves the class from one to the next.
@@ -835,4 +837,127 @@ function renderPoll(b, opts) {
   markPics(list, options);
   box.append(list);
   return box;
+}
+
+
+// ---------------------------------------------------------------- data tables and graphs
+// A "table" block is a data table students fill in (or a sim fills in) with a graph that opens in a window.
+// b = { id, title, cols: ["Time (s)", "Position (m)"], entry: "student" | "sim", axes: "auto" | "student", simKey }.
+// A student's table is { rows: [["1", "2.5"], ...], ax: { x, y } (the labels they typed), line: true/false (best-fit line on) }.
+const DT_MAX_ROWS = 10, DT_MAX_COLS = 4, DT_CELL = 12, DT_NAME = 30;
+const DT_STARTER = ["Time (s)", "Position (m)"];
+// a "trials in order" table (entry "trials"): the teacher's fixed x values (b.trialX); the student types only the result, one trial at a time
+const dtTrialX = (b) => (Array.isArray(b && b.trialX) ? b.trialX : []).slice(0, DT_MAX_ROWS).map((v) => String(v == null ? "" : v).replace(/[^0-9eE.+-]/g, "").slice(0, DT_CELL)).filter((v) => v !== "");
+const dtStateWord = (b) => String((b && b.trialState) || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
+// a typed cell as a number, or null when it isn't one
+function dtNum(s) {
+  const t = String(s == null ? "" : s).trim();
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t)) return null;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : null;
+}
+// the column names of a table block (two to four; a blank name becomes "Column 1")
+function dtCols(b) {
+  const c = (Array.isArray(b && b.cols) ? b.cols : DT_STARTER).slice(0, b && b.entry === "trials" ? 2 : DT_MAX_COLS).map((x) => String(x == null ? "" : x).trim().slice(0, DT_NAME));
+  while (c.length < 2) c.push("");
+  return c.map((n, i) => n || "Column " + (i + 1));
+}
+// keep only what a table may hold: up to 10 rows of up to 4 short text cells
+function dtCleanRows(rows, ncols) {
+  const n = Math.max(2, Math.min(DT_MAX_COLS, ncols || DT_MAX_COLS));
+  return (Array.isArray(rows) ? rows : []).slice(0, DT_MAX_ROWS).map((r) => {
+    const row = Array.isArray(r) ? r : [];
+    return Array.from({ length: n }, (_, i) => String(row[i] == null ? "" : row[i]).replace(/[^0-9eE.+-]/g, "").slice(0, DT_CELL));
+  });
+}
+const dtBlank = (b) => ({ rows: [], ax: { x: "", y: "" }, line: false });
+// the points of a table for a graph: rows where both chosen columns are numbers
+function dtPoints(rows, xi, yi) {
+  const out = [];
+  for (const r of rows || []) { const x = dtNum((r || [])[xi]), y = dtNum((r || [])[yi]); if (x !== null && y !== null) out.push({ x, y }); }
+  return out;
+}
+// least squares straight line through the points: { m, b, r2 }, or null with fewer than two different x values
+function dtFit(pts) {
+  const n = pts.length;
+  if (n < 2) return null;
+  const mx = pts.reduce((a, p) => a + p.x, 0) / n, my = pts.reduce((a, p) => a + p.y, 0) / n;
+  let sxx = 0, sxy = 0, syy = 0;
+  for (const p of pts) { sxx += (p.x - mx) ** 2; sxy += (p.x - mx) * (p.y - my); syy += (p.y - my) ** 2; }
+  if (sxx === 0) return null;
+  const m = sxy / sxx;
+  return { m, b: my - m * mx, r2: syy === 0 ? 1 : (sxy * sxy) / (sxx * syy) };
+}
+// an axis from lo to hi with round tick values; a range that starts near zero is started at zero
+function dtAxis(lo, hi, approx) {
+  if (lo > 0 && lo < hi * 0.6) lo = 0;
+  if (hi < 0 && hi > lo * 0.6) hi = 0;
+  if (lo === hi) { const d = Math.abs(lo) || 1; lo -= d / 2; hi += d / 2; }
+  const raw = (hi - lo) / Math.max(2, approx), mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * mag;
+  const a = Math.floor(lo / step + 1e-9) * step, z = Math.ceil(hi / step - 1e-9) * step, ticks = [];
+  for (let v = a; v <= z + step / 2; v += step) ticks.push(+v.toFixed(12));
+  return { lo: a, hi: z, step, ticks };
+}
+function dtFmt(v, step) {
+  if (v === 0) return "0";
+  if (Math.abs(v) >= 1e6 || Math.abs(v) < 1e-3) return v.toExponential(1).replace("e+", "e");
+  const dec = Math.max(0, Math.min(6, -Math.floor(Math.log10(step) + 1e-9)));
+  return v.toFixed(dec);
+}
+const dtSig = (v) => (v === 0 ? "0" : Math.abs(v) >= 1e5 || Math.abs(v) < 1e-3 ? v.toExponential(2).replace("e+", "e") : String(+v.toPrecision(3)));
+// "y = 2.05x + 0.1" for the best-fit line
+function dtEquation(f) {
+  if (!f) return "";
+  const b = dtSig(Math.abs(f.b));
+  return "y = " + dtSig(f.m) + "x " + (f.b < 0 ? "− " : "+ ") + b + "   (R² = " + (+f.r2.toFixed(3)) + ")";
+}
+// Draws the scatter plot into host at its real pixel size (so the text is never smaller than o.fs).
+// o = { pts, xLabel, yLabel, line (draw the best-fit line), w, h, fs }
+function dtDraw(host, o) {
+  const NS = "http://www.w3.org/2000/svg", fs = o.fs || 18;
+  const w = Math.max(160, Math.round(o.w)), h = Math.max(120, Math.round(o.h));
+  const node = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, String(v)); if (text != null) n.textContent = text; return n; };
+  const svg = node("svg", { width: w, height: h, viewBox: "0 0 " + w + " " + h, role: "img", "aria-label": "Scatter graph of " + (o.yLabel || "y") + " against " + (o.xLabel || "x") + ", " + o.pts.length + " points" });
+  svg.append(node("rect", { x: 0, y: 0, width: w, height: h, fill: "#FFFFFF" }));
+  const pts = o.pts || [];
+  if (!pts.length) {
+    svg.append(node("text", { x: w / 2, y: h / 2, "text-anchor": "middle", "font-size": fs, "font-family": "Helvetica, Arial, sans-serif", fill: "#35564A" }, "Type numbers in the table to see the graph"));
+    host.replaceChildren(svg);
+    return;
+  }
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  // a little room around the data so no point sits on the frame (an edge at zero stays at zero)
+  const room = (lo, hi) => { const d = (hi - lo) * 0.04 || Math.abs(hi) * 0.04; return [lo === 0 ? 0 : lo - d, hi === 0 ? 0 : hi + d]; };
+  const ml0 = Math.round(fs * 3.4);
+  const ax0 = dtAxis(...room(Math.min(...xs), Math.max(...xs)), Math.max(3, Math.floor((w - ml0) / (fs * 4.5))));
+  const ay0 = dtAxis(...room(Math.min(...ys), Math.max(...ys)), Math.max(3, Math.floor((h - fs * 4) / (fs * 2.4))));
+  const widest = Math.max(...ay0.ticks.map((v) => dtFmt(v, ay0.step).length));
+  const ml = Math.round(fs * 1.9 + widest * fs * 0.62 + 6), mr = Math.round(fs * 0.8), mt = Math.round(fs * 0.8), mb = Math.round(fs * 3.1);
+  const pw = w - ml - mr, ph = h - mt - mb;
+  const X = (v) => ml + ((v - ax0.lo) / (ax0.hi - ax0.lo)) * pw, Y = (v) => mt + ph - ((v - ay0.lo) / (ay0.hi - ay0.lo)) * ph;
+  const ink = "#0B2A1F", grid = "#D3E2DA", font = "Helvetica, Arial, sans-serif";
+  for (const v of ax0.ticks) {
+    svg.append(node("line", { x1: X(v), y1: mt, x2: X(v), y2: mt + ph, stroke: grid, "stroke-width": 1 }));
+    svg.append(node("text", { x: X(v), y: mt + ph + fs * 1.15, "text-anchor": "middle", "font-size": fs, "font-family": font, fill: ink }, dtFmt(v, ax0.step)));
+  }
+  for (const v of ay0.ticks) {
+    svg.append(node("line", { x1: ml, y1: Y(v), x2: ml + pw, y2: Y(v), stroke: grid, "stroke-width": 1 }));
+    svg.append(node("text", { x: ml - 6, y: Y(v) + fs * 0.35, "text-anchor": "end", "font-size": fs, "font-family": font, fill: ink }, dtFmt(v, ay0.step)));
+  }
+  svg.append(node("rect", { x: ml, y: mt, width: pw, height: ph, fill: "none", stroke: ink, "stroke-width": 2 }));
+  svg.append(node("text", { x: ml + pw / 2, y: h - 6, "text-anchor": "middle", "font-size": fs, "font-weight": 700, "font-family": font, fill: ink }, o.xLabel || ""));
+  svg.append(node("text", { x: fs * 0.85, y: mt + ph / 2, "text-anchor": "middle", "font-size": fs, "font-weight": 700, "font-family": font, fill: ink, transform: "rotate(-90 " + fs * 0.85 + " " + (mt + ph / 2) + ")" }, o.yLabel || ""));
+  const fit = o.line ? dtFit(pts) : null;
+  if (fit) { // dashed, so it never depends on its color alone
+    const x1 = ax0.lo, x2 = ax0.hi, clip = "dtclip" + Math.random().toString(36).slice(2, 8);
+    const cp = node("clipPath", { id: clip }); cp.append(node("rect", { x: ml, y: mt, width: pw, height: ph })); svg.append(cp);
+    svg.append(node("line", { x1: X(x1), y1: Y(fit.m * x1 + fit.b), x2: X(x2), y2: Y(fit.m * x2 + fit.b), stroke: "#B3411B", "stroke-width": 3, "stroke-dasharray": "10 6", "clip-path": "url(#" + clip + ")" }));
+  }
+  for (const p of pts) {
+    const c = node("circle", { cx: X(p.x), cy: Y(p.y), r: Math.max(5, fs * 0.33), fill: "#0F6B4B", stroke: "#FFFFFF", "stroke-width": 1.5 });
+    c.append(node("title", {}, "(" + p.x + ", " + p.y + ")"));
+    svg.append(c);
+  }
+  host.replaceChildren(svg);
 }

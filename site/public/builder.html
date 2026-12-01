@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Lesson builder</title>
-<link rel="stylesheet" href="app.css?v=57">
+<link rel="stylesheet" href="app.css?v=63">
 <link rel="stylesheet" href="teacher.css?v=16">
 <link rel="stylesheet" href="aerolab.css?v=6">
 <style>
@@ -173,7 +173,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=55"></script>
+<script src="common.js?v=56"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -186,8 +186,8 @@ const tapi = (path, opts = {}) => api(path, { ...opts, headers: { "x-token": tok
 });
 
 let ed = null, edPage = 0, edSel = null, edSaveTimer = null;
-const BLOCK_NAMES = { heading: "Heading", text: "Text", image: "Picture", poll: "Poll", sim: "Sim", video: "Video", question: "Question" };
-const PALETTE = [["heading", "Heading"], ["text", "Text"], ["image", "Picture"], ["sim", "Sim"], ["video", "Video"], ["poll", "Poll"], ["question", "Question"]];
+const BLOCK_NAMES = { heading: "Heading", text: "Text", image: "Picture", poll: "Poll", sim: "Sim", video: "Video", question: "Question", table: "Data table" };
+const PALETTE = [["heading", "Heading"], ["text", "Text"], ["image", "Picture"], ["sim", "Sim"], ["video", "Video"], ["poll", "Poll"], ["question", "Question"], ["table", "Data table"]];
 const newId = () => Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, "x");
 const grow = (t) => { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; };
 const mb = (n) => (n / 1e6 >= 10 ? Math.round(n / 1e6) : (n / 1e6).toFixed(1)) + " MB";
@@ -201,6 +201,7 @@ function newBlock(type) {
   if (type === "sim") return { ...base, url: "" };
   if (type === "video") return { ...base, videoId: "", caption: "" };
   if (type === "question") return { ...base, id: newId(), prompt: "", min: 3, kind: "text", options: ["", ""] };
+  if (type === "table") return { ...base, id: newId(), title: "", cols: DT_STARTER.slice(), entry: "student", axes: "auto", simKey: "" };
   return { ...base, text: "", size: type === "heading" ? HEAD_SIZE : TEXT_SIZE, color: "" };
 }
 function pageLabel(p, i) {
@@ -393,7 +394,7 @@ function addState(copy) {
     c.states = [st.id];
     if (Array.isArray(b.lock) && b.lock.includes(from)) c.lock = [st.id]; else delete c.lock;
     if (b.simStates && b.simStates[from]) c.simStates = { [st.id]: b.simStates[from] }; else delete c.simStates;
-    if (c.type === "question" || c.type === "poll") { c.id = newId(); } // a copied poll is a new poll with its own votes
+    if (c.type === "question" || c.type === "poll" || c.type === "table") { c.id = newId(); } // a copied poll or table is a new one with its own votes and rows
     copies.push(c);
   }
   pg.blocks.push(...copies);
@@ -962,6 +963,40 @@ function renderTools() {
           el("span", { style: "display:inline;margin:0", text: "By itself when this page opens" })),
         el("p", { class: "t-hint", text: "Students see it right away but can't answer until you press Start timer in the Control room." })),
       el("p", { class: "t-hint", text: b.kind === "gc" ? "A group chat takes over the students' whole screen when you press Start group chat in the Control room. Everyone first writes an answer, then talks about it in a small group under made-up names. This box is not shown to students." : "Students don't see this question until you press Open question in the Control room. It appears in this box on their page, so make the box big enough to write in. After it closes they still see their answer, and you can reopen it so they answer again after discussion." }));
+  } else if (b.type === "table") {
+    b.cols = (Array.isArray(b.cols) ? b.cols : DT_STARTER.slice()).slice(0, DT_MAX_COLS).map((c) => String(c == null ? "" : c)); // two to four columns (a blank one shows as "Column 3" to students)
+    while (b.cols.length < 2) b.cols.push("");
+    const setCol = (i, v) => { b.cols[i] = String(v).slice(0, DT_NAME); changed(); };
+    const colRow = (name, i) => el("div", { class: "t-row", style: "margin-bottom:6px" },
+      el("input", { type: "text", value: name, maxlength: DT_NAME, placeholder: "Column " + (i + 1), "aria-label": "Name of column " + (i + 1), style: "flex:1;min-width:0",
+        oninput: (e) => setCol(i, e.target.value), onchange: () => { changed(); renderTools(); } }),
+      b.cols.length > 2 ? el("button", { class: "t-small", text: "Remove", "aria-label": "Remove column " + (i + 1), onclick: () => { b.cols.splice(i, 1); changed(); renderTools(); } }) : null);
+    parts.push(
+      el("label", { class: "cl-field" }, el("span", { text: "Title (shown on the graph window)" }),
+        el("input", { type: "text", value: b.title || "", maxlength: 60, placeholder: "Motion of the cart", oninput: (e) => { b.title = e.target.value; changed(); renderStage(); } })),
+      el("div", { class: "cl-field" }, el("span", { text: "Columns: the first is the x axis, the second is the y axis" }),
+        ...b.cols.map(colRow),
+        b.cols.length < DT_MAX_COLS && b.entry !== "trials" ? el("button", { class: "t-small", text: "Add a column", onclick: () => { b.cols.push(""); changed(); renderTools(); } }) : null,
+        b.cols.length > 2 && b.entry !== "trials" ? el("p", { class: "t-hint", text: "With more than two columns students choose which two to graph." }) : null),
+      el("label", { class: "cl-field" }, el("span", { text: "Who fills in the table" }),
+        el("select", { onchange: (e) => { b.entry = e.target.value; changed(); renderTools(); renderStage(); } },
+          el("option", { value: "student", text: "Students type their own numbers", selected: b.entry !== "sim" }),
+          el("option", { value: "sim", text: "The sim sends the numbers", selected: b.entry === "sim" }),
+          el("option", { value: "trials", text: "Trials in order: students type the result of each", selected: b.entry === "trials" }))),
+      b.entry === "trials" ? el("label", { class: "cl-field" }, el("span", { text: "The x value of each trial, in order (the first column; up to " + DT_MAX_ROWS + ")" }),
+        el("input", { type: "text", value: (b.trialX || []).join(", "), placeholder: "10, 20, 30, 40", "aria-label": "Trial x values",
+          onchange: (e) => { b.trialX = e.target.value.split(/[,\s]+/).map((v) => v.replace(/[^0-9eE.+-]/g, "").slice(0, DT_CELL)).filter((v) => dtNum(v) !== null).slice(0, DT_MAX_ROWS); e.target.value = b.trialX.join(", "); changed(); } })) : null,
+      b.entry === "trials" ? el("label", { class: "cl-field" }, el("span", { text: "Name of the sim's state this table belongs to (like mass)" }),
+        el("input", { type: "text", value: b.trialState || "", maxlength: 40, placeholder: "mass", "aria-label": "Sim state name",
+          oninput: (e) => { const v = e.target.value.replace(/[^A-Za-z0-9_-]/g, ""); if (v !== e.target.value) e.target.value = v; b.trialState = v; changed(); } })) : null,
+      b.entry === "trials" ? el("p", { class: "t-hint", text: "Each trial opens when the one before it is saved. Saving sends the sim { classliveCommand: \"unlock-next\", state, unlocked }, and the sim is told how many trials are open with { classlive: \"trials\", unlocked: { state: count } }. Nothing is checked: any number is accepted. Students can edit a saved result, and that never closes a trial." }) : null,
+      b.entry === "sim" ? el("label", { class: "cl-field" }, el("span", { text: "Name the sim uses for this table (leave blank if the page has only one)" }),
+        el("input", { type: "text", value: b.simKey || "", maxlength: 40, placeholder: "motion", oninput: (e) => { const v = e.target.value.replace(/[^A-Za-z0-9_-]/g, ""); if (v !== e.target.value) e.target.value = v; b.simKey = v; changed(); } })) : null,
+      el("label", { class: "cl-field" }, el("span", { text: "Axis labels" }),
+        el("select", { onchange: (e) => { b.axes = e.target.value; changed(); } },
+          el("option", { value: "auto", text: "Automatic: the column names", selected: b.axes !== "student" }),
+          el("option", { value: "student", text: "Students write their own", selected: b.axes === "student" }))),
+      el("p", { class: "t-hint", text: "The table appears by itself in a column beside the page, up to " + DT_MAX_ROWS + " rows. A Graph button opens a window students can move, resize and fold away. They can switch a best-fit line on or off. This box only shows you where the table is in the lesson; students don't see it on the page. Everything students enter is saved under their login and shows in the Responses tab and Past lessons." + (b.entry === "sim" ? " The sim sends each row with a table-row event (see docs/sim-events.md)." : "")}));
   } else if (b.type === "image") {
     const status = el("span", { class: "aero-muted" });
     const file = el("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
@@ -1225,7 +1260,7 @@ function splitShared(pg) {
       c.states = [sid];
       if (lock.includes(sid)) c.lock = [sid]; else delete c.lock;
       if (words && words[sid]) c.simStates = { [sid]: words[sid] }; else delete c.simStates;
-      if (k && c.type === "question") c.id = newId();
+      if (k && (c.type === "question" || c.type === "table")) c.id = newId();
       out.push(c);
     });
   }

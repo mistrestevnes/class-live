@@ -154,6 +154,9 @@ const MAX_VIDEO_BYTES = 90_000_000; // one uploaded video (the site passes reque
 const VIDEO_TYPES = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
 const LATE_MS = 4000;        // a student's last save may arrive this long after the timer hits zero
 const MAX_ANSWER = 3000;     // characters
+const DT_MAX_ROWS = 10, DT_MAX_COLS = 4, DT_CELL = 12, DT_NAME = 30; // data tables: rows, columns, characters in a cell, characters in a name
+// the fixed x values of a "trials in order" table (the teacher's list), as short number strings
+const dtTrialX = (b) => (Array.isArray(b && b.trialX) ? b.trialX : []).slice(0, DT_MAX_ROWS).map((v) => String(v == null ? "" : v).replace(/[^0-9eE.+-]/g, "").slice(0, DT_CELL)).filter((v) => v !== "");
 const MAX_STUDENT_TOKENS = 600;
 const CODE_RE = /^\d{3}[a-z]{4,5}$/; // a student login, like 504cloud
 
@@ -315,6 +318,7 @@ export class Classroom extends DurableObject {
       if (this.live && this.live.show) await this.loadQA(this.live.show.qid);
       this.sq = this.live ? (await ctx.storage.get("sq:" + this.live.sessionId)) || [] : [];
       this.act = this.live ? (await ctx.storage.get("act:" + this.live.sessionId)) || {} : {};
+      this.tbl = this.live ? (await ctx.storage.get("tbl:" + this.live.sessionId)) || {} : {};   // block id -> code -> { rows, ax, line, at }: students' data tables this lesson
       this.sev = this.live ? (await ctx.storage.get("sev:" + this.live.sessionId)) || {} : {}; // code -> pageId -> event name -> first time the sim reported it   // code -> { n, away, since, log }   // questions students sent the teacher this class: { id, code, text, at, reply, replyAt }
       if (this.live) for (const q of this.qs) if (q.sessionId === this.live.sessionId) await this.loadQA(q.id);
       this.liveLesson = this.live ? withPlan((await ctx.storage.get("lesson:" + this.live.lessonId)) || null) : null;
@@ -510,6 +514,7 @@ export class Classroom extends DurableObject {
       if (p === "/api/account" && m === "POST") return this.changeAccount(await request.json());
       if (p === "/api/t" && m === "GET") return json(await this.teacherState());
       if (p === "/api/answers" && m === "GET") return json(await this.loadQA(url.searchParams.get("q")));
+      if (p === "/api/tables" && m === "GET") return json({ tables: this.tablesList(false) });
       if (p === "/api/simprogress" && m === "GET") return json(await this.simProgress(url.searchParams.get("sim")));
       if (p === "/api/besttimes" && m === "GET") return json(await this.bestTimes(url.searchParams.get("sim")));
       if (p === "/api/besttimes/remove" && m === "POST") return json(await this.bestTimesRemove(await request.json()));
@@ -935,9 +940,10 @@ export class Classroom extends DurableObject {
       if (l) await this.saveLesson(this.live.lessonId, { ...withPlan(l), plan: this.live.plan, pages: withPlan(l).pages, live: undefined });
     }
     await this.archiveClass();
-    await this.ctx.storage.delete(["votes:" + this.live.sessionId, "watch:" + this.live.sessionId, "sev:" + this.live.sessionId]);
+    await this.ctx.storage.delete(["votes:" + this.live.sessionId, "watch:" + this.live.sessionId, "sev:" + this.live.sessionId, "tbl:" + this.live.sessionId]);
     this.watch = {};
     this.sev = {};
+    this.tbl = {};
     this.liveLesson = null;
     this.votes = {};
   }
@@ -950,7 +956,7 @@ export class Classroom extends DurableObject {
         const pd = this.roster.periods.find((x) => x.id === msg.periodId) || null;
         if (this.roster.periods.length && !pd) return;
         this.live = this.newLive(pd, null, 0, null);
-        this.sq = []; this.act = {}; this.sev = {};
+        this.sq = []; this.act = {}; this.sev = {}; this.tbl = {};
         await this.ctx.storage.put("live", this.live);
         await this.setAlarms();
         break;
@@ -973,7 +979,7 @@ export class Classroom extends DurableObject {
         this.liveLesson = lesson;
         this.autoStage(lesson.pages[from], this.stateNow(lesson.pages[from])); // the first page's question set to appear by itself
         if (!keep) { this.sq = []; this.act = {}; }
-        this.sev = {};
+        this.sev = {}; this.tbl = {};
         await this.ctx.storage.put("live", this.live);
         // questions from students and who left the window carry on through the class
         await this.ctx.storage.put("sq:" + this.live.sessionId, this.sq);
@@ -1527,6 +1533,63 @@ export class Classroom extends DurableObject {
     await this.ctx.storage.put("live", this.live);
     this.broadcast({ teachersOnly: true });
   }
+  // ---- data tables: a "table" block on a lesson page, filled in by each student (typed, or sent by the sim) and graphed on their screen
+  // every table block of the running lesson: { pg, i (page number from 0), b, cols }
+  tableBlocks() {
+    const out = [];
+    this.pages().forEach((pg, i) => { for (const b of (pg && pg.blocks) || []) if (b && b.type === "table" && /^[A-Za-z0-9_-]{1,40}$/.test(b.id || "")) out.push({ pg, i, b, cols: b.entry === "trials" ? 2 : Math.max(2, Math.min(DT_MAX_COLS, Array.isArray(b.cols) ? b.cols.length : 2)) }); });
+    return out;
+  }
+  // one student's table, saved as they type: at most 10 rows of 2 to 4 short number cells, and the labels they typed for the axes
+  async saveTable(msg, stu) {
+    if (!stu || !this.live || !this.liveLesson || !this.inBlock(stu)) return;
+    const hit = this.tableBlocks().find((x) => x.pg.id === msg.pageId && x.b.id === msg.id && x.i <= this.live.unlocked);
+    if (!hit) return;
+    const cell = (v) => String(v == null ? "" : v).replace(/[^0-9eE.+-]/g, "").slice(0, DT_CELL);
+    let rows = (Array.isArray(msg.rows) ? msg.rows : []).slice(0, DT_MAX_ROWS).map((r) => {
+      const row = Array.isArray(r) ? r : [];
+      return Array.from({ length: hit.cols }, (_, k) => cell(row[k]));
+    });
+    const prev = (this.tbl && this.tbl[hit.b.id] && this.tbl[hit.b.id][stu.name]) || {};
+    const extra = {};
+    if (hit.b.entry === "trials") {
+      // trials in order: the teacher's x values are fixed, the student types only the result. A trial opens when the one before it is saved
+      // (a Save of trial i needs trials 0..i filled in). The open count only goes up: editing a saved entry never closes anything.
+      const X = dtTrialX(hit.b), n = X.length;
+      if (!n) return;
+      const ys = X.map((_, i) => (rows[i] ? rows[i][1] : ""));
+      let u = Math.max(1, Math.min(n, Number(prev.u) || 1)), done = !!prev.done;
+      const si = Number.isInteger(msg.save) ? msg.save : -1;
+      if (si >= 0 && si < n && ys.slice(0, si + 1).every((v) => v !== "")) { if (si === n - 1) done = true; u = Math.max(u, Math.min(n, si + 2)); }
+      for (let i = u; i < n; i++) ys[i] = ""; // a trial that isn't open holds nothing
+      rows = X.map((x, i) => [x, ys[i]]);
+      extra.u = u; extra.done = done;
+    }
+    const ax = msg.ax && typeof msg.ax === "object" ? msg.ax : {};
+    const label = (v) => String(v == null ? "" : v).replace(/\s+/g, " ").slice(0, DT_NAME);
+    ((this.tbl ||= {})[hit.b.id] ||= {})[stu.name] = { rows, ax: { x: label(ax.x), y: label(ax.y) }, line: !!msg.line, at: Date.now(), ...extra };
+    await this.ctx.storage.put("tbl:" + this.live.sessionId, this.tbl);
+  }
+  // this student's tables: block id -> { rows, ax, line }
+  tblMine(stu) {
+    const out = {};
+    if (!stu || !this.live) return out;
+    for (const [id, byCode] of Object.entries(this.tbl || {})) { const m = byCode[stu.name]; if (m) out[id] = { rows: m.rows, ax: m.ax, line: !!m.line, ...(m.u ? { u: m.u, done: !!m.done } : {}) }; }
+    return out;
+  }
+  // every table of the running lesson with every student's rows (teacher only). onlyFilled: leave out tables nobody touched.
+  tablesList(onlyFilled) {
+    if (!this.live || !this.liveLesson) return [];
+    const out = [];
+    for (const { pg, i, b } of this.tableBlocks()) {
+      if (i > this.live.unlocked) continue;
+      const students = this.tbl && this.tbl[b.id] ? this.tbl[b.id] : {};
+      if (onlyFilled && !Object.values(students).some((m) => m.rows.some((r) => r.some((c) => c)))) continue;
+      out.push({ pageId: pg.id, page: i + 1, id: b.id, title: String(b.title || "").slice(0, 80), cols: (Array.isArray(b.cols) ? b.cols : []).slice(0, DT_MAX_COLS).map((c) => String(c || "").slice(0, DT_NAME)),
+        entry: b.entry === "sim" ? "sim" : b.entry === "trials" ? "trials" : "student", axes: b.axes === "student" ? "student" : "auto", students });
+    }
+    return out;
+  }
   // a sim on a lesson page reported an event (e.g. "level2Done"): remember it for the teacher's progress table
   async noteSimEvent(msg, stu) {
     if (!stu || !this.live || !this.inBlock(stu)) return;
@@ -1703,6 +1766,8 @@ export class Classroom extends DurableObject {
       if (!evs.length) return;
       rec.sims.push({ page: i + 1, sim: ids.map((id) => (sims.find((x) => x.id === id) || {}).name || "").filter(Boolean).join(", "), events: evs, got });
     });
+    const tables = this.tablesList(true); // students' data tables, with their rows (only the tables somebody filled in)
+    if (tables.length) rec.tables = tables;
     await this.ctx.storage.put("past:" + rec.id, rec);
     const idx = ((await this.ctx.storage.get("pastIndex")) || []).filter((x) => x.id !== rec.id);
     idx.unshift({ id: rec.id, title: rec.title, block: rec.block, startedAt: rec.startedAt, endedAt: rec.endedAt });
@@ -1863,6 +1928,7 @@ export class Classroom extends DurableObject {
     if (msg.t === "gcMsg") return this.saveGcMsg(msg, stu);
     if (msg.t === "gcConf") return this.saveGcConf(msg, stu);
     if (msg.t === "act") return this.saveAct(msg, stu);
+    if (msg.t === "tbl") return this.saveTable(msg, stu);
     if (msg.t === "spAnswer") return this.saveSp(msg, stu, false, sid);
     if (msg.t === "spSubmit") return this.saveSp(msg, stu, true, sid);
     if (msg.t === "away") {
@@ -1923,6 +1989,7 @@ export class Classroom extends DurableObject {
     return { ...this.lessonState(sid, inb), now: Date.now(), ...sh, sky: this.sky, signedIn: !!stu, me: stu ? stu.name : null, q: this.studentQuestion(stu), zodiac: this.zodiac,
       gc: inb ? this.gcFor(stu) : null,
       spMine: inb ? this.spMine(stu) : {},
+      tblMine: inb ? this.tblMine(stu) : {},
       blockAns,
       spExtra: inb && this.live ? this.live.spExtra || {} : {},
       myFb: inb && stu && this.live ? this.myFeedback(stu) : [],

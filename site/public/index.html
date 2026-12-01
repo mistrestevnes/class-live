@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live</title>
-<link rel="stylesheet" href="app.css?v=61">
+<link rel="stylesheet" href="app.css?v=63">
 <link rel="stylesheet" href="aerolab.css?v=6">
 </head>
 <body>
@@ -53,7 +53,16 @@
     <textarea id="spText" rows="6" aria-label="Your answer"></textarea>
     <div class="cl-ask-foot"><span id="spNote" class="aero-muted"></span><button class="aero-btn-primary" id="spSubmit">Submit</button></div>
   </aside>
+  <!-- a data table the lesson page asks for: a column beside the page, one table at a time -->
+  <aside class="aero-panel cl-dt" id="dt" hidden aria-label="Data table">
+    <div class="cl-dt-top"><span class="cl-dt-title" id="dtTitle"></span><select id="dtPick" hidden aria-label="Which table"></select><button id="dtHide">Hide</button></div>
+    <div><table class="cl-dt-table" id="dtTable"></table></div>
+    <div class="cl-dt-foot"><button id="dtAdd">Add row</button><span class="cl-grow"></span><button class="aero-btn-primary" id="dtGraph">Graph</button></div>
+    <p class="cl-dt-note aero-muted" id="dtNote"></p>
+  </aside>
   </div>
+  <button class="aero-btn-primary cl-dttab" id="dtTab" hidden>Show the table</button>
+  <div id="dtWins"></div>
 
   <footer class="cl-bottom aero-bar" id="nav" hidden>
     <button id="back">◀ Back</button>
@@ -149,7 +158,7 @@
     <button class="aero-btn-primary" id="askBackBtn">Back to the question</button>
   </div>
 
-<script src="common.js?v=55"></script>
+<script src="common.js?v=56"></script>
 <script>
 let sid = store("cl_sid");
 if (!sid) { sid = randomId(12); store("cl_sid", sid); }
@@ -206,6 +215,7 @@ function apply(s) {
     sessionId = s.sessionId;
     page = s.unlocked;
     pulse = false;
+    dtReset();
     reportPage();
   } else if (s.unlocked > prevUnlocked && prevUnlocked >= 0 && page === prevUnlocked) {
     page = s.unlocked; // teacher just unlocked the next page: students on the newest page move along with it
@@ -297,6 +307,7 @@ function render() {
   $("pageNum").hidden = !live;
   $("title").textContent = live ? state.title : "Class Live";
   document.title = live ? state.title : "Class Live";
+  dtRender();
   if (!live) return;
 
   const pg = state.pages[page];
@@ -591,6 +602,7 @@ function applyCover() {
   }
   if (frozen && document.fullscreenElement) { try { document.exitFullscreen(); } catch {} }
   coverFrozen = frozen;
+  document.body.classList.toggle("dt-frozen", frozen); // graph windows go away while the pause screen or a sent question covers the page
   syncFreeze();
   if (!a) {
     if (askId && askDirty) saveAsk(); // paused or closed while typing: keep what they wrote
@@ -727,6 +739,7 @@ window.addEventListener("message", (e) => {
   if (!fr) return; // only the sim on this page counts
   const pg = state.pages[page];
   if (!pg) return;
+  if (name === "table-row" || name === "table-clear") { dtFromSim(name, d.data); return; } // a sim fills in (or empties) a data table
   if (name === "ready") { for (const k of [...cmdSent]) if (k.startsWith(pg.id + ".")) cmdSent.delete(k); }
   else {
     (simEvents[pg.id] ||= {})[name.slice(0, 40)] = true;
@@ -1081,6 +1094,318 @@ $("gcConfSend").onclick = () => {
   $("gcConfText").value = ""; $("gcConfBox").hidden = true;
   showToast("Sent. Only your teacher knows it was you.", 4000);
 };
+
+// ---------- data tables: a column beside the page (one table at a time) and graph windows
+// A "table" block on the page gives each student a table of up to 10 rows (typed by them, or sent by the sim) and a Graph button.
+// Everything is saved under the student's login as they go, so a refresh or another Chromebook brings it back.
+const dtLocal = {};          // block id -> { rows, ax: {x, y}, line, dirty, editedAt, seen }
+const dtPageOf = {};         // block id -> id of the page it is on (the server wants it with every save)
+const dtWin = {};            // block id -> the graph window: { el, plot, ro, x, y, w, h, mini, xi, yi }
+let dtActive = null, dtHidden = false, dtZ = 0, dtSaveT = null;
+const dtBlock = (id) => dtTables().find((b) => b.id === id) || null;
+function dtTables() { // the tables on the page (and page state) this student is looking at
+  const pg = state.live && state.pages && state.pages[page];
+  if (!pg) return [];
+  const sid = stateOfPage(pg, (state.stateOf || {})[pg.id]);
+  const out = (pg.blocks || []).filter((b) => b && b.type === "table" && b.id && blockShowsIn(b, sid));
+  for (const b of out) dtPageOf[b.id] = pg.id;
+  return out;
+}
+function dtData(b) {
+  const n = dtCols(b).length;
+  const d = dtLocal[b.id] || (dtLocal[b.id] = { rows: [], ax: { x: "", y: "" }, line: false, dirty: false, editedAt: 0, seen: "", u: 1, done: false, save: -1 });
+  const m = (state.tblMine || {})[b.id];
+  const tr = b.entry === "trials", X = tr ? dtTrialX(b) : [];
+  if (m && tr) { d.u = Math.max(d.u, Number(m.u) || 1); d.done = d.done || !!m.done; } // trials only ever open, never close
+  if (tr) d.u = Math.max(1, Math.min(X.length || 1, d.u));
+  // take what the server holds (first load, or another Chromebook) unless this student changed something moments ago
+  if (m && !d.dirty && Date.now() - d.editedAt > 8000) {
+    const sig = JSON.stringify(m);
+    if (d.seen !== sig) { d.seen = sig; d.rows = dtCleanRows(m.rows, n); d.ax = { x: String((m.ax || {}).x || ""), y: String((m.ax || {}).y || "") }; d.line = !!m.line; }
+  }
+  if (tr) d.rows = X.map((x, i) => [x, ((d.rows[i] || [])[1]) || ""]); // the x values are the teacher's
+  return d;
+}
+function dtReset() { // a new lesson starts: nothing carries over
+  dtFlush();
+  for (const id of Object.keys(dtWin)) dtClose(id);
+  for (const k of Object.keys(dtLocal)) delete dtLocal[k];
+  dtActive = null; dtHidden = false;
+}
+function dtTouch(id) {
+  const d = dtLocal[id]; if (!d) return;
+  d.dirty = true; d.editedAt = Date.now();
+  clearTimeout(dtSaveT); dtSaveT = setTimeout(dtFlush, 600);
+  dtDraw1(id);
+}
+function dtFlush() {
+  clearTimeout(dtSaveT); dtSaveT = null;
+  for (const [id, d] of Object.entries(dtLocal)) {
+    if (!d.dirty || !dtPageOf[id]) continue;
+    d.dirty = false;
+    link.send({ t: "tbl", pageId: dtPageOf[id], id, rows: d.rows, ax: d.ax, line: d.line, ...(d.save >= 0 ? { save: d.save } : {}) });
+    d.save = -1;
+  }
+}
+addEventListener("pagehide", dtFlush);
+// a sim sends { classliveEvent: "table-row", data: { table: "motion", row: [1.5, 2.25] } } (or "table-clear")
+function dtFromSim(name, data) {
+  data = data && typeof data === "object" ? data : {};
+  const sims = dtTables().filter((b) => b.entry === "sim");
+  const key = String(data.table || "").replace(/[^A-Za-z0-9_-]/g, "");
+  const b = key ? sims.find((x) => (x.simKey || "") === key) : sims.length === 1 ? sims[0] : null;
+  if (!b) return;
+  const d = dtData(b);
+  if (name === "table-clear") { d.rows = []; dtTouch(b.id); dtRender(); return; }
+  if (!Array.isArray(data.row)) return;
+  if (d.rows.length >= DT_MAX_ROWS) { showToast("The table is full (" + DT_MAX_ROWS + " rows). Delete a row to make room.", 4000); return; }
+  const n = dtCols(b).length;
+  const row = Array.from({ length: n }, (_, i) => { const v = Number(data.row[i]); return Number.isFinite(v) ? String(+v.toPrecision(6)).slice(0, DT_CELL) : ""; });
+  d.rows.push(row);
+  dtTouch(b.id); dtRender();
+}
+// ---- trials in order: a trial opens when the one before it is saved, and the sim is told
+const dtSavedCount = (b, d) => (d.done ? dtTrialX(b).length : d.u - 1); // trials whose result has been saved
+function dtSims(msg, source) {
+  for (const f of document.querySelectorAll(".cl-sim iframe")) { if (source && f.contentWindow !== source) continue; try { f.contentWindow.postMessage(msg, "*"); } catch {} }
+}
+// how many trials are open in each of the sim's states: { mass: 2, speed: 1 }
+function dtTrialsMsg() {
+  const pg = state.live && state.pages && state.pages[page], unlocked = {};
+  for (const b of (pg && pg.blocks) || []) {
+    if (!b || b.type !== "table" || b.entry !== "trials" || !b.id || !dtStateWord(b)) continue;
+    dtPageOf[b.id] = pg.id;
+    unlocked[dtStateWord(b)] = Math.max(unlocked[dtStateWord(b)] || 1, dtData(b).u);
+  }
+  return Object.keys(unlocked).length ? { classlive: "trials", unlocked } : null;
+}
+// sent when the sim loads or asks (getState), when the page state changes, and whenever a trial opens
+let dtTrialsSig = "";
+function dtSendTrials(force, source) {
+  const m = dtTrialsMsg();
+  if (!m) return;
+  const sig = JSON.stringify([m, state.stateOf]);
+  if (!force && sig === dtTrialsSig) return;
+  dtTrialsSig = sig;
+  dtSims(m, source);
+}
+window.addEventListener("message", (e) => { if (e.data && e.data.classlive === "getState") dtSendTrials(true, e.source); });
+document.addEventListener("load", (e) => { const f = e.target; if (f && f.tagName === "IFRAME" && f.closest(".cl-sim")) setTimeout(() => dtSendTrials(true, f.contentWindow), 100); }, true);
+function dtSaveTrial(id, r) {
+  const b = dtBlock(id); if (!b) return;
+  const d = dtData(b), X = dtTrialX(b);
+  if (r > dtSavedCount(b, d) || !(d.rows[r] || [])[1]) return; // only the open trial, and only with something typed
+  const before = d.u;
+  if (r === X.length - 1) d.done = true;
+  d.u = Math.max(d.u, Math.min(X.length, r + 2));
+  d.save = r;
+  dtTouch(id); dtFlush();
+  if (d.u > before) dtSims({ classliveCommand: "unlock-next", state: dtStateWord(b), unlocked: d.u }, null);
+  dtSendTrials(true, null);
+  dtRender();
+}
+function dtRender() {
+  const list = dtTables();
+  if (list.some((b) => b.entry === "trials")) dtSendTrials(false, null);
+  for (const id of Object.keys(dtWin)) if (!list.some((b) => b.id === id)) dtClose(id); // the page changed: its graphs go
+  const on = list.length > 0;
+  document.body.classList.toggle("dt-open", on && !dtHidden);
+  const shown = on && !dtHidden;
+  if (dtRender._shown !== shown) { dtRender._shown = shown; requestAnimationFrame(placeNav); } // the page gets narrower or wider
+  if (!on) { $("dt").hidden = true; $("dtTab").hidden = true; dtActive = null; return; }
+  if (!list.some((b) => b.id === dtActive)) dtActive = list[0].id;
+  const b = list.find((x) => x.id === dtActive), d = dtData(b), cols = dtCols(b), auto = b.entry === "sim";
+  if (!auto && !d.rows.length) d.rows.push(Array.from({ length: cols.length }, () => "")); // a new table starts with one empty row
+  $("dt").hidden = dtHidden; $("dtTab").hidden = !dtHidden;
+  for (const id of Object.keys(dtWin)) dtDraw1(id);
+  $("dt").classList.toggle("wide", cols.length > 2);
+  $("dtTitle").textContent = b.title || "Data table"; $("dtTitle").hidden = list.length > 1;
+  const pick = $("dtPick");
+  pick.hidden = list.length < 2;
+  const pk = list.map((x) => x.id + ":" + (x.title || "")).join("|");
+  if (pick._key !== pk) { pick._key = pk; pick.replaceChildren(...list.map((x, i) => el("option", { value: x.id, text: x.title || "Table " + (i + 1) }))); }
+  pick.value = b.id;
+  if (dtHidden) return;
+  const tr = b.entry === "trials", saved = tr ? dtSavedCount(b, d) : 0;
+  const tbl = $("dtTable"), key = [b.id, cols.join("\u0001"), d.rows.length, auto, tr, d.u, d.done].join("|");
+  if (tbl._key !== key && tr) {
+    tbl._key = key;
+    tbl.replaceChildren(
+      el("thead", {}, el("tr", {}, el("th", { text: "#" }), ...cols.map((c) => el("th", { text: c })), el("th", { "aria-label": "Save" }))),
+      el("tbody", {}, ...d.rows.map((row, r) => {
+        const open = r <= saved, cur = r === saved && !d.done;
+        return el("tr", {},
+          el("td", { class: "n", text: String(r + 1) }),
+          el("td", { class: "xv", text: row[0] }),
+          el("td", {}, el("input", { type: "text", maxLength: DT_CELL, autocomplete: "off", spellcheck: false, disabled: !open,
+            placeholder: open ? "" : "locked", "aria-label": "Trial " + (r + 1) + ", " + cols[1] + (open ? "" : ", locked until the trial before it is saved"),
+            "data-r": r, "data-c": 1, value: row[1] || "", oninput: (e) => dtType(b.id, e.target), onkeydown: (e) => dtKey(e, b.id) })),
+          el("td", { class: "x s" }, cur ? el("button", { class: "aero-btn-primary", text: "Save", "aria-label": "Save trial " + (r + 1), onclick: () => dtSaveTrial(b.id, r) }) : r < saved || d.done ? el("span", { text: "✓", "aria-label": "Saved" }) : null));
+      })));
+  } else if (tbl._key !== key) {
+    tbl._key = key;
+    tbl.replaceChildren(
+      el("thead", {}, el("tr", {}, el("th", { text: "#" }), ...cols.map((c) => el("th", { text: c })), el("th", { "aria-label": "Delete row" }))),
+      el("tbody", {}, ...d.rows.map((row, r) => el("tr", {},
+        el("td", { class: "n", text: String(r + 1) }),
+        ...cols.map((c, ci) => el("td", {}, el("input", { type: "text", maxLength: DT_CELL, autocomplete: "off", spellcheck: false, readOnly: auto,
+          "aria-label": "Row " + (r + 1) + ", " + c, "data-r": r, "data-c": ci, value: row[ci] || "",
+          oninput: (e) => dtType(b.id, e.target), onkeydown: (e) => dtKey(e, b.id) }))),
+        el("td", { class: "x" }, el("button", { text: "✕", "aria-label": "Delete row " + (r + 1), title: "Delete this row", onclick: () => dtDelRow(b.id, r) })))))
+    );
+  }
+  for (const inp of tbl.querySelectorAll("input")) {
+    if (inp === document.activeElement) continue;
+    const v = (d.rows[+inp.dataset.r] || [])[+inp.dataset.c] || "";
+    if (inp.value !== v) inp.value = v;
+    inp.classList.toggle("bad", !!v.trim() && dtNum(v) === null);
+  }
+  $("dtAdd").hidden = auto || tr;
+  $("dtAdd").disabled = d.rows.length >= DT_MAX_ROWS;
+  $("dtGraph").textContent = dtWin[b.id] ? "Show the graph" : "Graph";
+  $("dtNote").textContent = tr ? (d.done ? "All " + d.rows.length + " trials saved. You can still change a result." : "Do trial " + (saved + 1) + " in the sim, type the result, then press Save to open the next trial.") : d.rows.length >= DT_MAX_ROWS ? "The table is full (" + DT_MAX_ROWS + " rows). Delete a row to add another."
+    : auto ? "The sim fills in this table. Rows: " + d.rows.length + " of " + DT_MAX_ROWS + "." : d.rows.length + " of " + DT_MAX_ROWS + " rows";
+}
+function dtType(id, input) {
+  const b = dtBlock(id); if (!b) return;
+  const clean = input.value.replace(/[^0-9eE.+-]/g, "");
+  if (clean !== input.value) input.value = clean;
+  const d = dtData(b), r = +input.dataset.r, c = +input.dataset.c;
+  if (b.entry === "trials" && (c !== 1 || r > dtSavedCount(b, d))) return;
+  while (d.rows.length <= r) d.rows.push([]);
+  d.rows[r][c] = clean;
+  input.classList.toggle("bad", !!clean && dtNum(clean) === null);
+  dtTouch(id);
+}
+function dtFocusCell(r, c) { const i = $("dtTable").querySelector('input[data-r="' + r + '"][data-c="' + c + '"]'); if (i) { i.focus(); i.select(); } }
+function dtKey(e, id) {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const b = dtBlock(id); if (!b) return;
+  const r = +e.target.dataset.r, c = +e.target.dataset.c, d = dtData(b);
+  if (b.entry === "trials") { if (r === dtSavedCount(b, d) && !d.done) dtSaveTrial(id, r); return; }
+  if (r + 1 < d.rows.length) return dtFocusCell(r + 1, c);
+  if (b.entry !== "sim" && d.rows.length < DT_MAX_ROWS) { dtAddRow(id); dtFocusCell(r + 1, c); }
+}
+function dtAddRow(id) {
+  const b = dtBlock(id); if (!b) return;
+  const d = dtData(b);
+  if (d.rows.length >= DT_MAX_ROWS) return;
+  d.rows.push(Array.from({ length: dtCols(b).length }, () => ""));
+  dtTouch(id); dtRender();
+}
+function dtDelRow(id, r) {
+  const b = dtBlock(id); if (!b) return;
+  const d = dtData(b);
+  d.rows.splice(r, 1);
+  dtTouch(id); dtRender();
+}
+$("dtAdd").onclick = () => { if (!dtActive) return; dtAddRow(dtActive); const d = dtLocal[dtActive]; if (d) dtFocusCell(d.rows.length - 1, 0); };
+$("dtHide").onclick = () => { dtHidden = true; dtRender(); };
+$("dtTab").onclick = () => { dtHidden = false; dtRender(); };
+$("dtPick").onchange = (e) => { dtActive = e.target.value; dtRender(); };
+$("dtGraph").onclick = () => { if (dtActive) dtOpen(dtActive); };
+
+// ---- the graph window: drag it by the top bar, resize from the corner, fold it away, or close it. Several can be open at once.
+function dtClamp(w) {
+  const vw = innerWidth, vh = innerHeight;
+  w.w = Math.max(300, Math.min(w.w, vw - 20)); w.h = Math.max(260, Math.min(w.h, vh - 20));
+  w.x = Math.max(10, Math.min(w.x, vw - w.w - 10)); w.y = Math.max(10, Math.min(w.y, vh - (w.mini ? 60 : w.h) - 10));
+}
+function dtGeom(id) {
+  const w = dtWin[id]; if (!w) return;
+  dtClamp(w);
+  const n = w.el.style;
+  n.left = w.x + "px"; n.top = w.y + "px"; n.width = w.w + "px"; n.height = w.mini ? "" : w.h + "px";
+  w.el.classList.toggle("min", w.mini);
+  w.minBtn.textContent = w.mini ? "Unfold" : "Fold away";
+  w.minBtn.setAttribute("aria-label", w.mini ? "Open the graph window again" : "Fold the graph window away so you can use the page");
+}
+function dtFront(id) {
+  const w = dtWin[id]; if (!w) return;
+  w.el.style.zIndex = String(++dtZ);
+  for (const [k, x] of Object.entries(dtWin)) x.el.classList.toggle("front", k === id);
+  if (dtActive !== id) { dtActive = id; dtRender(); } // the table beside the page follows the graph that was clicked
+}
+function dtOpen(id) {
+  let w = dtWin[id];
+  if (!w) {
+    const n = Object.keys(dtWin).length, W = Math.min(560, innerWidth - 20), H = Math.min(470, innerHeight - 20);
+    w = dtWin[id] = { x: 90 + n * 34, y: 64 + n * 34, w: W, h: H, mini: false, xi: 0, yi: 1 };
+    const bar = el("div", { class: "cl-dtwin-bar" });
+    w.titleEl = el("span", { class: "t" });
+    w.minBtn = el("button", { text: "Fold away" });
+    const closeBtn = el("button", { text: "Close", "aria-label": "Close the graph window" });
+    bar.append(w.titleEl, w.minBtn, closeBtn);
+    w.plot = el("div", { class: "cl-dtwin-plot" });
+    w.ctl = el("div", { class: "cl-dtwin-ctl" });
+    const grip = el("div", { class: "cl-dtwin-grip", "aria-label": "Resize the graph window" });
+    w.el = el("section", { class: "aero-panel cl-dtwin", "aria-label": "Graph" }, bar, el("div", { class: "cl-dtwin-body" }, w.plot, w.ctl), grip);
+    $("dtWins").append(w.el);
+    let drag = null;
+    const down = (e, mode) => { if (e.target.closest("button")) return; drag = { mode, sx: e.clientX, sy: e.clientY, x: w.x, y: w.y, w: w.w, h: w.h }; e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); };
+    const move = (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      if (drag.mode === "move") { w.x = drag.x + dx; w.y = drag.y + dy; } else { w.w = drag.w + dx; w.h = drag.h + dy; }
+      dtGeom(id);
+    };
+    const up = () => { drag = null; };
+    for (const [n, mode] of [[bar, "move"], [grip, "size"]]) { n.addEventListener("pointerdown", (e) => down(e, mode)); n.addEventListener("pointermove", move); n.addEventListener("pointerup", up); n.addEventListener("pointercancel", up); }
+    w.el.addEventListener("pointerdown", () => dtFront(id), true);
+    w.minBtn.onclick = () => { w.mini = !w.mini; dtGeom(id); if (!w.mini) dtDraw1(id); };
+    closeBtn.onclick = () => dtClose(id);
+    w.ro = new ResizeObserver(() => dtDraw1(id)); w.ro.observe(w.plot);
+    w.ctlKey = "";
+  }
+  w.mini = false;
+  dtActive = id;
+  dtGeom(id);
+  dtFront(id);
+  dtDraw1(id);
+  dtRender();
+}
+function dtClose(id) {
+  const w = dtWin[id]; if (!w) return;
+  w.ro.disconnect(); w.el.remove(); delete dtWin[id];
+  if (dtTables().some((b) => b.id === id)) dtRender();
+}
+function dtDraw1(id) {
+  const w = dtWin[id], b = dtBlock(id);
+  if (!w || !b) return;
+  const d = dtData(b), cols = dtCols(b), xi = Math.min(w.xi, cols.length - 1), yi = Math.min(w.yi, cols.length - 1);
+  w.titleEl.textContent = (b.title || "Graph");
+  // the controls under the graph: which columns (more than two), the axis labels (when students write them), the best-fit line
+  const ck = [cols.join("\u0001"), b.axes === "student", xi, yi].join("|");
+  if (w.ctlKey !== ck) {
+    w.ctlKey = ck;
+    const kids = [];
+    if (cols.length > 2) {
+      const sel = (lab, cur, set) => el("label", {}, lab, el("select", { "aria-label": lab, onchange: (e) => { set(+e.target.value); dtDraw1(id); } }, ...cols.map((c, i) => el("option", { value: i, text: c, selected: i === cur }))));
+      kids.push(sel("x axis shows", xi, (v) => (w.xi = v)), sel("y axis shows", yi, (v) => (w.yi = v)));
+    }
+    if (b.axes === "student") {
+      const lab = (txt, k) => el("label", {}, txt, el("input", { type: "text", maxLength: DT_NAME, value: d.ax[k] || "", placeholder: "label with units", "aria-label": txt + " label", autocomplete: "off",
+        oninput: (e) => { d.ax[k] = e.target.value; dtTouch(id); } }));
+      kids.push(lab("x label", "x"), lab("y label", "y"));
+    }
+    w.eq = el("span", { class: "eq" });
+    w.lineBox = null;
+    if (b.entry !== "trials") { // trials graphs are points only
+      w.lineBox = el("input", { type: "checkbox", checked: !!d.line, onchange: (e) => { d.line = e.target.checked; dtTouch(id); } });
+      kids.push(el("label", {}, w.lineBox, "Best-fit line"), w.eq);
+    }
+    w.ctl.replaceChildren(...kids);
+  }
+  if (w.lineBox && w.lineBox !== document.activeElement) w.lineBox.checked = !!d.line;
+  if (w.mini) return;
+  const pts = dtPoints(d.rows, xi, yi);
+  const xl = b.axes === "student" ? d.ax.x : cols[xi], yl = b.axes === "student" ? d.ax.y : cols[yi];
+  const fit = d.line && b.entry !== "trials" ? dtFit(pts) : null;
+  w.eq.textContent = b.entry === "trials" ? "" : d.line ? (fit ? dtEquation(fit) : "Needs two points with different x values") : "";
+  const W = w.plot.clientWidth, H = w.plot.clientHeight;
+  if (W > 0 && H > 0) dtDraw(w.plot, { pts, xLabel: xl, yLabel: yl, line: !!d.line && b.entry !== "trials", w: W, h: H, fs: 18 });
+}
 
 // ---------- no pasting into any box: here or in the sims on the page
 function noPaste(doc) {

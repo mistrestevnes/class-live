@@ -421,3 +421,48 @@ body.cl-paged .cl-qbtn { position: fixed; left: 50%; right: auto; bottom: 14px; 
 @keyframes clQout { from { transform: translateX(0); } to { transform: translateX(var(--qdx, 1366px)); } }
 .cl-canvas .cl-qin { animation: clQin .75s ease both; }
 .cl-canvas .cl-qout { animation: clQout .75s ease both; pointer-events: none; }
+
+/* data tables: a column beside the page, and graph windows students can move, resize and fold away */
+.cl-dt { flex: none; width: min(360px, 36vw); margin: 4px 12px 4px 0; padding: 12px 14px; overflow: auto; align-self: stretch; display: flex; flex-direction: column; gap: 8px; font-size: 20px; }
+.cl-dt.wide { width: min(470px, 42vw); }
+body.cl-paged .cl-dt { margin-top: 44px; margin-bottom: 60px; }
+.cl-dt-top { display: flex; align-items: center; gap: 8px; }
+.cl-dt-title { flex: 1; min-width: 0; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
+.cl-dt-top select { flex: 1; min-width: 0; font-size: 20px; min-height: 44px; }
+.cl-dt button { min-height: 44px; padding: 4px 14px; font-size: 20px; }
+.cl-dt-table { border-collapse: collapse; width: 100%; font-size: 20px; }
+.cl-dt-table th { font-size: 18px; font-weight: 700; text-align: center; padding: 2px 4px 6px; overflow-wrap: anywhere; vertical-align: bottom; }
+.cl-dt-table td { padding: 3px; }
+.cl-dt-table td.n { width: 28px; text-align: center; color: var(--aero-ink-muted); font-size: 18px; }
+.cl-dt-table td.x { width: 48px; }
+.cl-dt-table td.x button { min-height: 44px; width: 44px; padding: 0; }
+.cl-dt-table input { width: 100%; min-width: 0; box-sizing: border-box; font-size: 22px; padding: 6px 6px; min-height: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+.cl-dt-table input.bad { border-color: #B00020; outline: 2px solid #B00020; }
+.cl-dt-table input[readonly] { background: var(--aero-disabled); color: var(--aero-ink); }
+.cl-dt-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cl-dt-foot .cl-grow { flex: 1; }
+.cl-dt-note { margin: 0; font-size: 18px; }
+.cl-dttab { position: fixed; right: 12px; top: 44px; z-index: 40; min-height: 44px; padding: 4px 16px; font-size: 20px; }
+
+#dtWins { position: fixed; inset: 0; z-index: 56; pointer-events: none; font-size: 20px; }
+body.dt-frozen #dtWins { display: none; }
+.cl-dtwin { position: absolute; pointer-events: auto; display: flex; flex-direction: column; min-width: 300px; padding: 0; overflow: hidden; box-shadow: 0 10px 34px rgba(0, 0, 0, .5); }
+.cl-dtwin.front { box-shadow: 0 12px 40px rgba(0, 0, 0, .65), 0 0 0 3px var(--aero-emerald); }
+.cl-dtwin-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 10px; min-height: 48px; cursor: move; touch-action: none; user-select: none; border-bottom: 1px solid var(--aero-line); }
+.cl-dtwin-bar .t { flex: 1; min-width: 0; font-size: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl-dtwin-bar button { min-height: 40px; padding: 2px 12px; font-size: 18px; white-space: nowrap; }
+.cl-dtwin-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px 8px 10px; gap: 6px; }
+.cl-dtwin.min .cl-dtwin-body, .cl-dtwin.min .cl-dtwin-grip { display: none; }
+.cl-dtwin.min .cl-dtwin-bar { border-bottom: 0; }
+.cl-dtwin-plot { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #FFFFFF; border: 1px solid var(--aero-line-strong); border-radius: 6px; }
+.cl-dtwin-plot svg { position: absolute; left: 0; top: 0; display: block; }
+.cl-dtwin-ctl { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 18px; }
+.cl-dtwin-ctl label { display: inline-flex; align-items: center; gap: 6px; }
+.cl-dtwin-ctl input[type=text], .cl-dtwin-ctl select { font-size: 18px; min-height: 40px; width: 150px; }
+.cl-dtwin-ctl select { width: auto; }
+.cl-dtwin-ctl .eq { font-family: var(--aero-font-code); font-size: 18px; }
+.cl-dtwin-grip { position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--aero-line-strong) 50%); }
+.cl-dt-table td.x.s { width: 84px; }
+.cl-dt-table td.x.s button { width: auto; min-width: 76px; padding: 0 12px; }
+.cl-dt-table td.xv { text-align: right; padding-right: 8px; font-size: 22px; font-variant-numeric: tabular-nums; }
+.cl-dt-table thead th { position: sticky; top: 0; z-index: 1; background: #EDE9E0; }
