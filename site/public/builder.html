@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Lesson builder</title>
-<link rel="stylesheet" href="app.css?v=65">
+<link rel="stylesheet" href="app.css?v=66">
 <link rel="stylesheet" href="teacher.css?v=16">
 <link rel="stylesheet" href="aerolab.css?v=6">
 <style>
@@ -173,7 +173,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=58"></script>
+<script src="common.js?v=59"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -802,10 +802,13 @@ $("bCanvas").addEventListener("pointerdown", (e) => {
 });
 
 // ---- adding blocks: drag one from the Tools window onto the page, or click it
+// a page with a question or a data table always has the student sidebar (they only appear there)
+const pageNeedsSide = (page) => (page.blocks || []).some((x) => x && (x.type === "table" || (x.type === "question" && x.kind !== "gc")));
 function addBlock(type, cx, cy) {
   const page = ed.pages[edPage], n = page.blocks.length;
   if (type === "poll" && pollIn(page, curSid())) return; // one poll on each page of the lesson
   const b = newBlock(type);
+  if (type === "question" || type === "table") page.sidebar = true; // these only show in the sidebar
   const fixed = BLOCK_START[type].length > 2; // a sim and a question have a place of their own when added with a click
   if (!fixed || cx != null) {
     b.x = cx == null ? 100 + ((n * 40) % 400) : cx - b.w / 2;
@@ -875,6 +878,7 @@ function renderTools() {
     $("winToolsTitle").textContent = "Add";
     $("winTools").classList.add("b-adding");
     const hasPoll = !!pollIn(page, curSid()); // a page of the lesson that already shows a poll
+    const locked = pageNeedsSide(page);
     const bgBox = el("div", { hidden: !bgOpen }, colorField("Page background", page.bg, (c) => { page.bg = c; changed(); renderStage(); }, BG_SWATCHES));
     tools.replaceChildren(
       el("div", { class: "b-pal" }, ...PALETTE.map(([type, label]) => {
@@ -882,7 +886,11 @@ function renderTools() {
         return el("button", { class: "t-pal", text: label, disabled: off, title: off ? "One poll per page" : "Drag onto the page, or click to add",
           onpointerdown: (e) => { if (!off) startPalette(e, type, label); } });
       }), el("button", { text: "Background", "aria-pressed": String(bgOpen), onclick: () => { bgOpen = !bgOpen; renderTools(); } })),
-      bgBox);
+      bgBox,
+      el("label", { title: locked ? "This page has a question or data table, which only show in the sidebar" : "" },
+        el("input", { type: "checkbox", checked: locked || !!page.sidebar, disabled: locked, onchange: (e) => { if (e.target.checked) page.sidebar = true; else delete page.sidebar; changed(); } }),
+        " Show sidebar"),
+      locked ? el("p", { class: "t-hint", text: "On, because this page has a question or data table." }) : el("p", { class: "t-hint", text: "Off: the sim fills the whole student page." }));
     return;
   }
   const b = edSel;

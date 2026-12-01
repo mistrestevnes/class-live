@@ -492,3 +492,7 @@ body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
 .cl-side .cl-dt button, .cl-side .cl-sp .cl-ask-foot button, .cl-side .cl-inline .cl-ask-foot button { min-height: 40px; padding: 4px 12px; }
 .cl-side .cl-dt-table th { overflow-wrap: normal; }
 .cl-side .cl-dt-table td.x.s button { min-width: 0; padding: 0 8px; }
+
+/* the question clock sits under the question in the sidebar (2026-12-01) */
+.cl-side > .cl-sidetime { font-size: 40px !important; line-height: 1; color: #FFD166; font-weight: 700; font-variant-numeric: tabular-nums; background: #0B1A14; padding: 6px 18px; border-radius: 10px; text-align: center; align-self: center; }
+.cl-side > .cl-sidetime[hidden] { display: none; }
