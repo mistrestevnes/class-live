@@ -155,8 +155,8 @@ const VIDEO_TYPES = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime
 const LATE_MS = 4000;        // a student's last save may arrive this long after the timer hits zero
 const MAX_ANSWER = 3000;     // characters
 const DT_MAX_ROWS = 10, DT_MAX_COLS = 4, DT_CELL = 12, DT_NAME = 30; // data tables: rows, columns, characters in a cell, characters in a name
-// the fixed x values of a "trials in order" table (the teacher's list), as short number strings
-const dtTrialX = (b) => (Array.isArray(b && b.trialX) ? b.trialX : []).slice(0, DT_MAX_ROWS).map((v) => String(v == null ? "" : v).replace(/[^0-9eE.+-]/g, "").slice(0, DT_CELL)).filter((v) => v !== "");
+// how many trials a "trials in order" table has (the teacher's number; blank means all 10 rows)
+const dtTrialN = (b) => { const n = parseInt(b && b.trialCount, 10); return n >= 1 && n <= DT_MAX_ROWS ? n : DT_MAX_ROWS; };
 const MAX_STUDENT_TOKENS = 600;
 const CODE_RE = /^\d{3}[a-z]{4,5}$/; // a student login, like 504cloud
 
@@ -1553,16 +1553,14 @@ export class Classroom extends DurableObject {
     const prev = (this.tbl && this.tbl[hit.b.id] && this.tbl[hit.b.id][stu.name]) || {};
     const extra = {};
     if (hit.b.entry === "trials") {
-      // trials in order: the teacher's x values are fixed, the student types only the result. A trial opens when the one before it is saved
+      // trials in order: the student types every cell of a trial. A trial opens when the one before it is saved
       // (a Save of trial i needs trials 0..i filled in). The open count only goes up: editing a saved entry never closes anything.
-      const X = dtTrialX(hit.b), n = X.length;
-      if (!n) return;
-      const ys = X.map((_, i) => (rows[i] ? rows[i][1] : ""));
+      const n = dtTrialN(hit.b);
+      rows = Array.from({ length: n }, (_, i) => rows[i] || Array.from({ length: hit.cols }, () => ""));
       let u = Math.max(1, Math.min(n, Number(prev.u) || 1)), done = !!prev.done;
       const si = Number.isInteger(msg.save) ? msg.save : -1;
-      if (si >= 0 && si < n && ys.slice(0, si + 1).every((v) => v !== "")) { if (si === n - 1) done = true; u = Math.max(u, Math.min(n, si + 2)); }
-      for (let i = u; i < n; i++) ys[i] = ""; // a trial that isn't open holds nothing
-      rows = X.map((x, i) => [x, ys[i]]);
+      if (si >= 0 && si < n && rows.slice(0, si + 1).every((r) => r.every((v) => v !== ""))) { if (si === n - 1) done = true; u = Math.max(u, Math.min(n, si + 2)); }
+      for (let i = u; i < n; i++) rows[i] = rows[i].map(() => ""); // a trial that isn't open holds nothing
       extra.u = u; extra.done = done;
     }
     const ax = msg.ax && typeof msg.ax === "object" ? msg.ax : {};

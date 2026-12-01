@@ -862,8 +862,8 @@ function renderPoll(b, opts) {
 // A student's table is { rows: [["1", "2.5"], ...], ax: { x, y } (the labels they typed), line: true/false (best-fit line on) }.
 const DT_MAX_ROWS = 10, DT_MAX_COLS = 4, DT_CELL = 12, DT_NAME = 30;
 const DT_STARTER = ["", ""]; // a new table starts with two blank column names
-// a "trials in order" table (entry "trials"): the teacher's fixed x values (b.trialX); the student types only the result, one trial at a time
-const dtTrialX = (b) => (Array.isArray(b && b.trialX) ? b.trialX : []).slice(0, DT_MAX_ROWS).map((v) => String(v == null ? "" : v).replace(/[^0-9eE.+-]/g, "").slice(0, DT_CELL)).filter((v) => v !== "");
+// a "trials in order" table (entry "trials"): the student types every cell, one trial at a time. b.trialCount = how many trials (blank: all 10 rows)
+const dtTrialN = (b) => { const n = parseInt(b && b.trialCount, 10); return n >= 1 && n <= DT_MAX_ROWS ? n : DT_MAX_ROWS; };
 const dtStateWord = (b) => String((b && b.trialState) || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
 // a typed cell as a number, or null when it isn't one
 function dtNum(s) {

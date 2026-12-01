@@ -1142,15 +1142,15 @@ function dtData(b) {
   const n = dtCols(b).length;
   const d = dtLocal[b.id] || (dtLocal[b.id] = { rows: [], ax: { x: "", y: "" }, line: false, dirty: false, editedAt: 0, seen: "", u: 1, done: false, save: -1 });
   const m = (state.tblMine || {})[b.id];
-  const tr = b.entry === "trials", X = tr ? dtTrialX(b) : [];
+  const tr = b.entry === "trials", N = tr ? dtTrialN(b) : 0;
   if (m && tr) { d.u = Math.max(d.u, Number(m.u) || 1); d.done = d.done || !!m.done; } // trials only ever open, never close
-  if (tr) d.u = Math.max(1, Math.min(X.length || 1, d.u));
+  if (tr) d.u = Math.max(1, Math.min(N, d.u));
   // take what the server holds (first load, or another Chromebook) unless this student changed something moments ago
   if (m && !d.dirty && Date.now() - d.editedAt > 8000) {
     const sig = JSON.stringify(m);
     if (d.seen !== sig) { d.seen = sig; d.rows = dtCleanRows(m.rows, n); d.ax = { x: String((m.ax || {}).x || ""), y: String((m.ax || {}).y || "") }; d.line = !!m.line; }
   }
-  if (tr) d.rows = X.map((x, i) => [x, ((d.rows[i] || [])[1]) || ""]); // the x values are the teacher's
+  if (tr) d.rows = Array.from({ length: N }, (_, i) => [((d.rows[i] || [])[0]) || "", ((d.rows[i] || [])[1]) || ""]); // one row per trial, all typed by the student
   return d;
 }
 function dtReset() { // a new lesson starts: nothing carries over
@@ -1192,7 +1192,7 @@ function dtFromSim(name, data) {
   dtTouch(b.id); dtRender();
 }
 // ---- trials in order: a trial opens when the one before it is saved, and the sim is told
-const dtSavedCount = (b, d) => (d.done ? dtTrialX(b).length : d.u - 1); // trials whose result has been saved
+const dtSavedCount = (b, d) => (d.done ? dtTrialN(b) : d.u - 1); // trials whose result has been saved
 function dtSims(msg, source) {
   for (const f of document.querySelectorAll(".cl-sim iframe")) { if (source && f.contentWindow !== source) continue; try { f.contentWindow.postMessage(msg, "*"); } catch {} }
 }
@@ -1220,11 +1220,11 @@ window.addEventListener("message", (e) => { if (e.data && e.data.classlive === "
 document.addEventListener("load", (e) => { const f = e.target; if (f && f.tagName === "IFRAME" && f.closest(".cl-sim")) setTimeout(() => dtSendTrials(true, f.contentWindow), 100); }, true);
 function dtSaveTrial(id, r) {
   const b = dtBlock(id); if (!b) return;
-  const d = dtData(b), X = dtTrialX(b);
-  if (r > dtSavedCount(b, d) || !(d.rows[r] || [])[1]) return; // only the open trial, and only with something typed
+  const d = dtData(b), N = dtTrialN(b);
+  if (r > dtSavedCount(b, d) || !(d.rows[r] || [])[0] || !(d.rows[r] || [])[1]) return; // only the open trial, and only with every number typed
   const before = d.u;
-  if (r === X.length - 1) d.done = true;
-  d.u = Math.max(d.u, Math.min(X.length, r + 2));
+  if (r === N - 1) d.done = true;
+  d.u = Math.max(d.u, Math.min(N, r + 2));
   d.save = r;
   dtTouch(id); dtFlush();
   if (d.u > before) dtSims({ classliveCommand: "unlock-next", state: dtStateWord(b), unlocked: d.u }, null);
@@ -1263,10 +1263,9 @@ function dtRender() {
         const open = r <= saved, cur = r === saved && !d.done;
         return el("tr", {},
           el("td", { class: "n", text: String(r + 1) }),
-          el("td", { class: "xv", text: row[0] }),
-          el("td", {}, el("input", { type: "text", maxLength: DT_CELL, autocomplete: "off", spellcheck: false, disabled: !open,
-            placeholder: open ? "" : "locked", "aria-label": "Trial " + (r + 1) + ", " + cols[1] + (open ? "" : ", locked until the trial before it is saved"),
-            "data-r": r, "data-c": 1, value: row[1] || "", oninput: (e) => dtType(b.id, e.target), onkeydown: (e) => dtKey(e, b.id) })),
+          ...[0, 1].map((ci) => el("td", {}, el("input", { type: "text", maxLength: DT_CELL, autocomplete: "off", spellcheck: false, disabled: !open,
+            placeholder: open ? "" : "locked", "aria-label": "Trial " + (r + 1) + ", " + cols[ci] + (open ? "" : ", locked until the trial before it is saved"),
+            "data-r": r, "data-c": ci, value: row[ci] || "", oninput: (e) => dtType(b.id, e.target), onkeydown: (e) => dtKey(e, b.id) }))),
           el("td", { class: "x s" }, cur ? el("button", { class: "aero-btn-primary", text: "Save", "aria-label": "Save trial " + (r + 1), onclick: () => dtSaveTrial(b.id, r) }) : r < saved || d.done ? el("span", { text: "✓", "aria-label": "Saved" }) : null));
       })));
   } else if (tbl._key !== key) {
@@ -1290,7 +1289,7 @@ function dtRender() {
   $("dtAdd").hidden = auto || tr;
   $("dtAdd").disabled = d.rows.length >= DT_MAX_ROWS;
   $("dtGraph").textContent = dtWin[b.id] ? "Show the graph" : "Graph";
-  $("dtNote").textContent = tr ? (d.done ? "All " + d.rows.length + " trials saved. You can still change a result." : "Do trial " + (saved + 1) + " in the sim, type the result, then press Save to open the next trial.") : d.rows.length >= DT_MAX_ROWS ? "The table is full (" + DT_MAX_ROWS + " rows). Delete a row to add another."
+  $("dtNote").textContent = tr ? (d.done ? "All " + d.rows.length + " trials saved. You can still change a result." : "Do trial " + (saved + 1) + " in the sim, type your numbers, then press Save to open the next trial.") : d.rows.length >= DT_MAX_ROWS ? "The table is full (" + DT_MAX_ROWS + " rows). Delete a row to add another."
     : auto ? "The sim fills in this table. Rows: " + d.rows.length + " of " + DT_MAX_ROWS + "." : d.rows.length + " of " + DT_MAX_ROWS + " rows";
 }
 function dtType(id, input) {
@@ -1298,7 +1297,7 @@ function dtType(id, input) {
   const clean = input.value.replace(/[^0-9eE.+-]/g, "");
   if (clean !== input.value) input.value = clean;
   const d = dtData(b), r = +input.dataset.r, c = +input.dataset.c;
-  if (b.entry === "trials" && (c !== 1 || r > dtSavedCount(b, d))) return;
+  if (b.entry === "trials" && r > dtSavedCount(b, d)) return;
   while (d.rows.length <= r) d.rows.push([]);
   d.rows[r][c] = clean;
   input.classList.toggle("bad", !!clean && dtNum(clean) === null);
@@ -1310,7 +1309,7 @@ function dtKey(e, id) {
   e.preventDefault();
   const b = dtBlock(id); if (!b) return;
   const r = +e.target.dataset.r, c = +e.target.dataset.c, d = dtData(b);
-  if (b.entry === "trials") { if (r === dtSavedCount(b, d) && !d.done) dtSaveTrial(id, r); return; }
+  if (b.entry === "trials") { if (c === 0) dtFocusCell(r, 1); else if (r === dtSavedCount(b, d) && !d.done) dtSaveTrial(id, r); return; }
   if (r + 1 < d.rows.length) return dtFocusCell(r + 1, c);
   if (b.entry !== "sim" && d.rows.length < DT_MAX_ROWS) { dtAddRow(id); dtFocusCell(r + 1, c); }
 }

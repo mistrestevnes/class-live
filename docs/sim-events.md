@@ -59,7 +59,7 @@ A lesson page can have a **Data table** block. Students get it in a column besid
 
 These two names are handled by the page and are not recorded as sim events for the Progress tab.
 
-**Trials in order** (`Trials in order: students type the result of each`). Used when a sim has runs that must be done one after another and the student types the result of each. The teacher lists the x value of each trial (for example 10, 20, 30, 40) and names the sim state the table belongs to (for example `mass`). The student types only the result, then presses Save. Nothing is checked: any number is accepted.
+**Trials in order** (`Trials in order: students type every number, one trial at a time`). Used when a sim has runs that must be done one after another. The student types every number of each trial (for example the mass and the bricks broken) and presses Save. The teacher sets only how many trials there are (1 to 10; blank means 10) and the name of the sim state the table belongs to (for example `mass`). Nothing is checked: any number is accepted. The graph plots the first and last column, points only.
 
 - Saving trial *n* opens trial *n+1* and sends the sim `{ classliveCommand: "unlock-next", state: "mass", unlocked: 2 }`. `unlocked` is the number of trials now open in that state (saving trial 1 gives 2). It never goes above the number of trials, and saving the last trial sends nothing more.
 - A student can edit a saved result at any time. Editing never closes a trial, and the open count only goes up.
