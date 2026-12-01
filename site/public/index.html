@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live</title>
-<link rel="stylesheet" href="app.css?v=65">
+<link rel="stylesheet" href="app.css?v=66">
 <link rel="stylesheet" href="aerolab.css?v=6">
 </head>
 <body>
@@ -48,6 +48,7 @@
   <!-- the sidebar: questions and the data table, stacked in one column. It shows only while something in it does. -->
   <div class="cl-side" id="side" hidden>
     <div id="sideQ"></div>
+    <div class="cl-ask-time cl-sidetime" id="sideTime" hidden></div>
   <!-- questions that start on their own: they sit beside the sim, so the sim stays in use -->
   <aside class="aero-panel cl-sp" id="sp" hidden>
     <div class="cl-ask-top"><span class="cl-ask-label" id="spLabel">Question</span><span class="cl-ask-time" id="spTime"></span><button id="spMin">Go back to the sim</button></div>
@@ -162,7 +163,7 @@
     <button class="aero-btn-primary" id="askBackBtn">Back to the question</button>
   </div>
 
-<script src="common.js?v=58"></script>
+<script src="common.js?v=59"></script>
 <script>
 let sid = store("cl_sid");
 if (!sid) { sid = randomId(12); store("cl_sid", sid); }
@@ -322,6 +323,7 @@ function render() {
     stateId: (state.stateOf || {})[pg.id],
     stretch: true,
     sideQ: true,               // question blocks go to the sidebar, not onto the page
+    fillSim: true,             // the page's sim fills the whole page (beside the sidebar when it shows)
     sideBox: $("sideQ"),
     beforeReplace: () => { if (askBoxEl.parentElement !== askHome) askHome.append(askBoxEl); }, // the lesson changed: keep the question box
     forPoll: (b, key) => ({
@@ -628,7 +630,7 @@ function applyCover() {
   syncFreeze();
   if (!a) {
     if (askId && askDirty) saveAsk(); // paused or closed while typing: keep what they wrote
-    askId = null; clearInterval(askTimer); askTimer = null; $("topTime").hidden = true; return;
+    askId = null; clearInterval(askTimer); askTimer = null; $("topTime").hidden = true; $("sideTime").hidden = true; return;
   }
   $("askToSim").hidden = !(a.allowSim || simOnPage(a.sim) || animOf(a));
   $("askToSim").textContent = backLabel(a);
@@ -668,8 +670,10 @@ function tickAsk() {
   const over = left <= 0;
   const t = Math.max(0, Math.ceil(left / 1000));
   $("askTime").textContent = over ? "Time's up" : clock(t);
-  $("topTime").textContent = over ? "Time's up" : clock(t);
-  $("topTime").hidden = false;
+  const inSide = !!($("sideQ").contains(askBoxEl) && !askBoxEl.hidden); // a lesson question in the sidebar: its clock sits under it
+  for (const id of ["topTime", "sideTime"]) $(id).textContent = over ? "Time's up" : clock(t);
+  $("topTime").hidden = inSide;
+  $("sideTime").hidden = !inSide;
   $("askBackTime").textContent = over ? "Time's up" : clock(t);
   if (left > 11000) toastKey = ""; // time was added: warn again at 10 seconds
   else if (!over && left <= 10000 && toastKey !== a.id) { toastKey = a.id; showToast("10 seconds left", 3500); }

@@ -560,6 +560,7 @@ function renderPage(page, opts = {}) {
     else canvas.append(n);
   }
   const fit = el("div", { class: "cl-canvas-fit" + (opts.stretch ? " cl-stretch" : "") }, canvas);
+  if (opts.fillSim) fit.dataset.fillsim = "1"; // the student page: the page's one sim fills the whole page
   fit._side = side;
   return fit;
 }
@@ -584,7 +585,10 @@ function fitCanvasBox(fit, parent) {
       fit.dataset.ch = String(ch);
       const cv = fit.querySelector(".cl-canvas");
       if (cv) { cv.style.width = cw + "px"; cv.style.height = (ch + extra) + "px"; }
+      const simsOn = fit.dataset.fillsim ? [...fit.querySelectorAll(".cl-csim[data-g]")].filter((n) => !n.classList.contains("cl-nostate")) : [];
+      const fillN = simsOn.length === 1 ? simsOn[0] : null; // exactly one sim showing: it takes the whole page
       for (const n of fit.querySelectorAll(".cl-cblock[data-g]")) {
+        if (n === fillN) { n.style.left = "0px"; n.style.top = "0px"; n.style.width = cw + "px"; n.style.height = (ch + extra) + "px"; continue; }
         const [x, y, bw, bh] = n.dataset.g.split(",").map(Number);
         n.style.left = x * kx + "px"; n.style.top = y * ky + "px"; n.style.width = (n.classList.contains("cl-fq") && fqIsFull(fit) ? Math.max(bw, CANVAS_W - x) : bw) * kx + "px";
         const h0 = bh * ky;
@@ -638,6 +642,7 @@ function mountPage(container, page, opts = {}, decoratePoll) {
   if (opts.sideBox) applyStates(opts.sideBox, stateOfPage(page, opts.stateId));
   applyStates(container, stateOfPage(page, opts.stateId));
   syncSimStates(container, page, stateOfPage(page, opts.stateId));
+  if (opts.fillSim) { const f = container.querySelector(".cl-canvas-fit"); if (f && f._fit) f._fit(); } // a state change can change which sim shows
   // each poll on the page (one per page of the lesson) gets its own votes: opts.forPoll(block, key) gives its choice, results, etc.
   const doms = [...container.querySelectorAll(".cl-poll")], polls = pollsOf(page);
   polls.forEach((b, i) => {
