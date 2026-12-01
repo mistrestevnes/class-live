@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Lesson builder</title>
-<link rel="stylesheet" href="app.css?v=66">
+<link rel="stylesheet" href="app.css?v=67">
 <link rel="stylesheet" href="teacher.css?v=16">
 <link rel="stylesheet" href="aerolab.css?v=6">
 <style>
@@ -17,6 +17,19 @@
   .t-cb-sim .t-body, .t-cb-sim .t-body * { pointer-events: none !important; }
   #bStateNum { position: absolute; left: 40px; right: var(--padR, 350px); top: 22px; text-align: center; font: 700 30px Helvetica, Arial, sans-serif; line-height: 1.1; pointer-events: none; }
   .b-sheet { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+  .b-stagerow { width: 100%; height: 100%; display: flex; gap: 10px; align-items: stretch; }
+  .b-stagecv { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; }
+  .b-sbar { flex: none; width: clamp(180px, 22%, 280px); background: #12251C; border-radius: 10px; padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .b-sidelabel { color: #CFE8DA; font-size: 12px; font-weight: 700; }
+  .b-sidecard { background: #F4F1E9; color: #12251C; border-radius: 8px; padding: 8px 10px; cursor: pointer; border: 2px solid transparent; font-size: 13px; }
+  .b-sidecard.sel { border-color: #1E8A5A; box-shadow: 0 0 0 2px #1E8A5A55; }
+  .b-sidehead { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+  .b-sidenote p { margin: 0 0 4px; }
+  .b-sidetbl { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 12px; }
+  .b-sidetbl th { text-align: left; padding: 3px 4px; background: #E6E1D5; }
+  .b-sidetbl th.b-blank { min-width: 40px; border-bottom: 1px dashed #8A877E; }
+  .b-sidemeta { margin: 2px 0 0; font-size: 12px; color: #5B6B62; }
+  .b-sbar > .b-sidemeta { color: #9FBFAE; }
   .b-win { position: fixed; z-index: 20; display: flex; flex-direction: column; padding: 0; max-height: calc(100vh - 150px); box-shadow: 0 8px 28px rgba(0, 0, 0, .4); }
   .b-win-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; cursor: grab; touch-action: none; user-select: none; font-size: 12px; font-weight: 700; font-family: Helvetica, Arial, sans-serif; }
   .b-win-head .t-title { flex: 1; }
@@ -173,7 +186,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=59"></script>
+<script src="common.js?v=60"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -283,7 +296,7 @@ function ensureStates(pg) { if (!Array.isArray(pg.states) || !pg.states.length) 
 // taken from the big editing area while that page is open; a page not opened yet shows a box with the sim's name.
 const simSnaps = new Map(); // screen id | page id | sim address -> picture (data URL)
 const snapKey = (sid, url) => ed.pages[edPage].id + "|" + sid + "|" + url;
-function thumbOpts(sid) { return { stateId: sid, preview: true, edit: { simName, simSnap: (b) => simSnaps.get(snapKey(sid, b.url)) || pageSnap(simsCache, ed.pages[edPage], b, sid) } }; }
+function thumbOpts(sid) { return { stateId: sid, preview: true, noSide: true, edit: { simName, simSnap: (b) => simSnaps.get(snapKey(sid, b.url)) || pageSnap(simsCache, ed.pages[edPage], b, sid) } }; }
 // under each thumbnail: the sim state the page shows
 function simLabels() {
   const pg = ed.pages[edPage];
@@ -477,7 +490,8 @@ function renderStage() {
   if (edSel && (!page.blocks.includes(edSel) || !blockShowsIn(edSel, curSid()))) edSel = null;
   const bg = safeColor(page.bg) || CANVAS_BG;
   const cv = el("div", { class: "cl-canvas t-canvas", style: "background:" + bg + ";color:" + autoInk(bg) });
-  page.blocks.forEach((b, i) => { if (blockShowsIn(b, curSid())) cv.append(editBlock(page, b, i)); }); // only this state's elements
+  // questions and data tables only ever show in the student sidebar, so they are built there, not on the page
+  page.blocks.forEach((b, i) => { if (blockShowsIn(b, curSid()) && !inSidebar(b)) cv.append(editBlock(page, b, i)); }); // only this state's elements
   cv.append(el("div", { class: "t-guides" }));
   // the template: where the timer and the floating buttons sit over the page on a Chromebook
   const q = page.blocks.find((x) => x.type === "question" && blockShowsIn(x, curSid()));
@@ -486,8 +500,16 @@ function renderStage() {
     el("div", { class: "t-float t-float-ask", text: "Ask a question" }));
   fitBox = el("div", { class: "cl-canvas-fit t-fit" }, cv);
   if (stageRO) stageRO.disconnect();
-  $("bSheet").replaceChildren(fitBox);
-  stageRO = fitCanvasBox(fitBox, $("bCanvas"));
+  const sideBlocks = page.blocks.filter((b) => blockShowsIn(b, curSid()) && inSidebar(b));
+  if (sideBlocks.length) { // same rule as the student page: the sidebar shows when this page has something in it
+    // the page as students see it: the page, with the sidebar beside it holding this page's questions and tables
+    const cvWrap = el("div", { class: "b-stagecv" }, fitBox);
+    $("bSheet").replaceChildren(el("div", { class: "b-stagerow" }, cvWrap, sidebarPreview(page, sideBlocks)));
+    stageRO = fitCanvasBox(fitBox, cvWrap);
+  } else {
+    $("bSheet").replaceChildren(fitBox);
+    stageRO = fitCanvasBox(fitBox, $("bCanvas"));
+  }
   syncSimStates(fitBox, page, curSid());
   requestAnimationFrame(() => { fitBox.querySelectorAll("textarea.t-in").forEach(grow); markOverflow(); });
 }
@@ -498,6 +520,34 @@ function markOverflow() {
     const t = w.querySelector("textarea, .cl-ctextin");
     w.classList.toggle("over", !!t && t.scrollHeight > t.clientHeight + 2);
   }
+}
+
+// ---- the student sidebar, as it will look: one card per question or data table on this page (click one to edit it)
+const inSidebar = (b) => b && (b.type === "table" || (b.type === "question" && b.kind !== "gc"));
+function sidebarPreview(page, list) {
+  let qn = 0;
+  const cards = list.map((b) => {
+    const sel = b === edSel, i = page.blocks.indexOf(b);
+    const head = b.type === "table" ? (b.title || "Data table") : "Question " + (page.blocks.filter((x) => x.type === "question").indexOf(b) + 1);
+    if (b.type === "question") qn++;
+    const body = [];
+    if (b.type === "table") {
+      if ((b.note || "").trim()) body.push(el("div", { class: "b-sidenote" }, formatText(b.note)));
+      const cols = dtCols(b), tr = b.entry === "trials";
+      body.push(el("table", { class: "b-sidetbl" }, el("tr", {}, el("th", { text: "#" }), ...cols.map((c) => el("th", { text: c, class: c ? "" : "b-blank" })))));
+      body.push(el("p", { class: "b-sidemeta", text: tr ? "Trials in order: " + dtTrialN(b) + " trials" + (dtStateWord(b) ? " · sim state " + dtStateWord(b) : " · no sim state set") : b.entry === "sim" ? "The sim fills it in" : "Students type the rows" }));
+    } else {
+      body.push((b.prompt || "").trim() ? el("div", { class: "b-sidenote" }, formatText(b.prompt)) : el("p", { class: "b-sidemeta", text: "No question text yet" }));
+      body.push(el("p", { class: "b-sidemeta", text: (b.kind === "mc" ? "Multiple choice" : "Written answer") + (Number(b.min) ? " · " + b.min + " min" : "") }));
+    }
+    return el("div", { class: "b-sidecard" + (sel ? " sel" : ""), "data-i": i, role: "button", tabindex: "0", "aria-label": "Edit " + head },
+      el("div", { class: "b-sidehead" }, el("span", { text: head }),
+        sel ? el("button", { class: "t-small b-siderm", text: "✕ Remove", onclick: (e) => { e.stopPropagation(); removeBlock(page, b); } }) : null),
+      ...body);
+  });
+  return el("aside", { class: "b-sbar", "aria-label": "Student sidebar" },
+    el("div", { class: "b-sidelabel", text: "Student sidebar" }),
+    ...(cards.length ? cards : [el("p", { class: "b-sidemeta", text: "Nothing in the sidebar on this page yet." })]));
 }
 
 // ---- one block on the page
@@ -791,7 +841,15 @@ function startResize(e, b, h) {
 // one listener for the whole work area: blocks, handles, and empty space (which deselects)
 $("bCanvas").addEventListener("pointerdown", (e) => {
   if (e.button > 0 || !fitBox) return;
-  const t = e.target, wrap = t.closest && t.closest(".t-cb");
+  const t = e.target, card = t.closest && t.closest(".b-sidecard");
+  if (card) { // a question or table in the sidebar: pick it to edit (they don't move; the sidebar stacks them)
+    if (t.closest(".b-siderm")) return;
+    const b = ed.pages[edPage].blocks[+card.dataset.i];
+    if (b && b !== edSel) { edSel = b; renderStage(); renderTools(); }
+    return;
+  }
+  if (t.closest && t.closest(".b-sbar")) return;
+  const wrap = t.closest && t.closest(".t-cb");
   if (!wrap) { if (edSel) { edSel = null; renderStage(); renderTools(); } return; }
   if (t.closest(".t-rm")) return;
   const b = ed.pages[edPage].blocks[+wrap.dataset.i];

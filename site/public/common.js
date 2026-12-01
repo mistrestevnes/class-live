@@ -554,6 +554,7 @@ function renderPage(page, opts = {}) {
   let qn = 0;
   const side = []; // questions that belong in the student's sidebar instead of on the page
   for (const b of page.blocks || []) {
+    if (opts.noSide && (b.type === "table" || (b.type === "question" && b.kind !== "gc"))) { if (b.type === "question") ++qn; continue; } // builder thumbnails: these live in the sidebar
     const n = renderBlock(b, b.type === "question" ? { ...opts, qn: ++qn } : opts);
     if (!n) continue;
     if (opts.sideQ && b.type === "question" && b.kind !== "gc" && n.classList.contains("cl-qblock")) side.push(n);
