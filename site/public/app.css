@@ -496,3 +496,9 @@ body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
 /* the question clock sits under the question in the sidebar (2026-12-01) */
 .cl-side > .cl-sidetime { font-size: 40px !important; line-height: 1; color: #FFD166; font-weight: 700; font-variant-numeric: tabular-nums; background: #0B1A14; padding: 6px 18px; border-radius: 10px; text-align: center; align-self: center; }
 .cl-side > .cl-sidetime[hidden] { display: none; }
+
+/* the teacher's instructions above a data table */
+.cl-dt-info { margin: 2px 0 10px; line-height: 1.4; }
+.cl-dt-info[hidden] { display: none; }
+.cl-dt-info p { margin: 0 0 6px; }
+.cl-dt-info ul { margin: 0 0 6px; padding-left: 20px; }

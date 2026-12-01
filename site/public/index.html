@@ -60,6 +60,7 @@
   <!-- a data table the lesson page asks for: a column beside the page, one table at a time -->
   <aside class="aero-panel cl-dt" id="dt" hidden aria-label="Data table">
     <div class="cl-dt-top"><span class="cl-dt-title" id="dtTitle"></span><select id="dtPick" hidden aria-label="Which table"></select><button id="dtHide">Hide</button></div>
+    <div class="cl-dt-info" id="dtInfo" hidden></div>
     <div><table class="cl-dt-table" id="dtTable"></table></div>
     <div class="cl-dt-foot"><button id="dtAdd">Add row</button><span class="cl-grow"></span><button class="aero-btn-primary" id="dtGraph">Graph</button></div>
     <p class="cl-dt-note aero-muted" id="dtNote"></p>
@@ -1247,6 +1248,9 @@ function dtRender() {
   for (const id of Object.keys(dtWin)) dtDraw1(id);
   $("dt").classList.toggle("wide", cols.length > 2);
   $("dtTitle").textContent = b.title || "Data table"; $("dtTitle").hidden = list.length > 1;
+  const info = $("dtInfo"), note = String(b.note || ""); // the teacher's instructions, between the title and the table
+  if (info._src !== note) { info._src = note; info.replaceChildren(formatText(note)); }
+  info.hidden = !note.trim();
   const pick = $("dtPick");
   pick.hidden = list.length < 2;
   const pk = list.map((x) => x.id + ":" + (x.title || "")).join("|");

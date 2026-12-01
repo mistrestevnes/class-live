@@ -982,6 +982,8 @@ function renderTools() {
     parts.push(
       el("label", { class: "cl-field" }, el("span", { text: "Title (shown on the graph window)" }),
         el("input", { type: "text", value: b.title || "", maxlength: 60, oninput: (e) => { b.title = e.target.value; changed(); renderStage(); } })),
+      el("label", { class: "cl-field" }, el("span", { text: "Instructions (shown under the title, above the table; **bold** works, a blank line starts a new paragraph)" }),
+        el("textarea", { rows: 4, maxlength: 800, value: b.note || "", "aria-label": "Instructions shown above the table", oninput: (e) => { b.note = e.target.value; changed(); } })),
       el("div", { class: "cl-field" }, el("span", { text: "Columns: the first is the x axis, the second is the y axis" }),
         ...b.cols.map(colRow),
         b.cols.length < DT_MAX_COLS && b.entry !== "trials" ? el("button", { class: "t-small", text: "Add a column", onclick: () => { b.cols.push(""); changed(); renderTools(); } }) : null,
