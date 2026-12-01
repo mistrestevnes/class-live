@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live</title>
-<link rel="stylesheet" href="app.css?v=67">
+<link rel="stylesheet" href="app.css?v=68">
 <link rel="stylesheet" href="aerolab.css?v=6">
 </head>
 <body>
@@ -60,7 +60,6 @@
   <!-- a data table the lesson page asks for: a column beside the page, one table at a time -->
   <aside class="aero-panel cl-dt" id="dt" hidden aria-label="Data table">
     <div class="cl-dt-top"><span class="cl-dt-title" id="dtTitle"></span><select id="dtPick" hidden aria-label="Which table"></select><button id="dtHide">Hide</button></div>
-    <div class="cl-dt-info" id="dtInfo" hidden></div>
     <div><table class="cl-dt-table" id="dtTable"></table></div>
     <div class="cl-dt-foot"><button id="dtAdd">Add row</button><span class="cl-grow"></span><button class="aero-btn-primary" id="dtGraph">Graph</button></div>
     <p class="cl-dt-note aero-muted" id="dtNote"></p>
@@ -164,7 +163,7 @@
     <button class="aero-btn-primary" id="askBackBtn">Back to the question</button>
   </div>
 
-<script src="common.js?v=60"></script>
+<script src="common.js?v=61"></script>
 <script>
 let sid = store("cl_sid");
 if (!sid) { sid = randomId(12); store("cl_sid", sid); }
@@ -326,7 +325,10 @@ function render() {
     sideQ: true,               // question blocks go to the sidebar, not onto the page
     fillSim: true,             // the page's sim fills the whole page (beside the sidebar when it shows)
     sideBox: $("sideQ"),
-    beforeReplace: () => { if (askBoxEl.parentElement !== askHome) askHome.append(askBoxEl); }, // the lesson changed: keep the question box
+    beforeReplace: () => { // the lesson changed: keep the question box and the table panel
+      if (askBoxEl.parentElement !== askHome) askHome.append(askBoxEl);
+      if ($("dt").parentElement !== $("side")) $("side").append($("dt"));
+    },
     forPoll: (b, key) => ({
       myChoice: state.myVotes[key],
       closed: !!state.closed[key],
@@ -431,7 +433,7 @@ function setMedia(box, a) {
   const side = $("side");
   const sync = () => {
     const sp = $("sp"), dt = $("dt");
-    const any = !dt.hidden || (!sp.hidden && !sp.classList.contains("over")) || [...$("sideQ").children].some((n) => !n.hidden && !n.classList.contains("cl-nostate"));
+    const any = (!dt.hidden && dt.parentElement === side) || (!sp.hidden && !sp.classList.contains("over")) || [...$("sideQ").children].some((n) => !n.hidden && !n.classList.contains("cl-nostate") && (!n.classList.contains("cl-sidetbl") || (n.contains(dt) && !dt.hidden)));
     const wide = !dt.hidden && dt.classList.contains("wide");
     if (side.hidden === any) { side.hidden = !any; requestAnimationFrame(() => { if (typeof placeNav === "function") placeNav(); }); }
     if (side.classList.contains("wide") !== wide) side.classList.toggle("wide", wide);
@@ -1248,9 +1250,9 @@ function dtRender() {
   for (const id of Object.keys(dtWin)) dtDraw1(id);
   $("dt").classList.toggle("wide", cols.length > 2);
   $("dtTitle").textContent = b.title || "Data table"; $("dtTitle").hidden = list.length > 1;
-  const info = $("dtInfo"), note = String(b.note || ""); // the teacher's instructions, between the title and the table
-  if (info._src !== note) { info._src = note; info.replaceChildren(formatText(note)); }
-  info.hidden = !note.trim();
+  // the table sits at its own place in the sidebar stack (text the teacher put above it stays above it)
+  const spot = $("sideQ").querySelector('.cl-sidetbl[data-id="' + b.id + '"]');
+  if (spot && $("dt").parentElement !== spot) spot.append($("dt"));
   const pick = $("dtPick");
   pick.hidden = list.length < 2;
   const pk = list.map((x) => x.id + ":" + (x.title || "")).join("|");

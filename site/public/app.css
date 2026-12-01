@@ -486,7 +486,7 @@ body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
    (table title, column names, question labels) and the question clock. A question covering the page (.over) is not in the sidebar. */
 .cl-side { width: min(267px, 24vw); }
 .cl-side.wide { width: min(313px, 28vw); }
-.cl-side > :not(.over), .cl-side > :not(.over) :not(.cl-dt-title):not(th):not(.cl-ask-label):not(.cl-ask-time) { font-size: medium !important; }
+.cl-side > :not(.over), .cl-side > :not(.over) :not(.cl-dt-title):not(th):not(.cl-ask-label):not(.cl-ask-time):not(.cl-sidehead):not(.cl-sidehead *) { font-size: medium !important; }
 .cl-side .cl-dt-table td.x.s { width: auto; }
 .cl-side .cl-dt-table input { padding: 6px 4px; min-height: 40px; }
 .cl-side .cl-dt button, .cl-side .cl-sp .cl-ask-foot button, .cl-side .cl-inline .cl-ask-foot button { min-height: 40px; padding: 4px 12px; }
@@ -498,7 +498,14 @@ body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
 .cl-side > .cl-sidetime[hidden] { display: none; }
 
 /* the teacher's instructions above a data table */
-.cl-dt-info { margin: 2px 0 10px; line-height: 1.4; }
-.cl-dt-info[hidden] { display: none; }
-.cl-dt-info p { margin: 0 0 6px; }
-.cl-dt-info ul { margin: 0 0 6px; padding-left: 20px; }
+
+/* the sidebar stack: text and headings the teacher put there, and the spot where a table goes (2026-12-01) */
+.cl-side .cl-cblock { position: static; overflow: visible; width: auto; height: auto; }
+.cl-side .cl-cblock.cl-nostate { display: none !important; }
+.cl-sidetext { padding: 12px 14px; line-height: 1.4; }
+.cl-sidetext p { margin: 0 0 6px; }
+.cl-sidetext p:last-child { margin-bottom: 0; }
+.cl-sidetext ul { margin: 0 0 6px; padding-left: 20px; }
+.cl-side .cl-sidehead, .cl-side .cl-sidehead * { font-size: 22px !important; font-weight: 700; line-height: 1.25; }
+.cl-sidetbl:empty { display: none; }
+#sideQ > .cl-sidetbl > .cl-dt { margin: 0; }

@@ -522,6 +522,13 @@ const BLOCK_CLASS = { heading: "cl-ctext", text: "cl-ctext", image: "cl-cimg", s
 // a question box reaching the bottom of the page: its Submit sits above the floating Back / Next buttons
 const qLow = (b) => ((b.y || 0) + (b.h || 0) >= CANVAS_H - 12 ? " cl-qlow" : "");
 const geo = (b) => [b.x || 0, b.y || 0, b.w || 200, b.h || 100].map((v) => Math.round(v)).join(",");
+// ---- the student sidebar: questions (not group chat), data tables, and text or headings the teacher put there, stacked in the page's order
+const isSideText = (b) => !!(b && b.side && (b.type === "heading" || b.type === "text"));
+const isSideBlock = (b) => !!b && (b.type === "table" || (b.type === "question" && b.kind !== "gc") || isSideText(b));
+// a text or heading in the sidebar: full width, its own height, the sidebar's text size (a heading is larger)
+function sideTextEl(b) {
+  return el("div", { class: "cl-cblock aero-panel cl-sidetext" + (b.type === "heading" ? " cl-sidehead" : ""), ...stateAttrs(b) }, formatText(b.text || ""));
+}
 function renderBlock(b, opts = {}) {
   const box = blockBox(b);
   // a question block stays hidden until the teacher opens it; the question then appears right in this box
@@ -554,7 +561,9 @@ function renderPage(page, opts = {}) {
   let qn = 0;
   const side = []; // questions that belong in the student's sidebar instead of on the page
   for (const b of page.blocks || []) {
-    if (opts.noSide && (b.type === "table" || (b.type === "question" && b.kind !== "gc"))) { if (b.type === "question") ++qn; continue; } // builder thumbnails: these live in the sidebar
+    if (opts.noSide && isSideBlock(b)) { if (b.type === "question") ++qn; continue; } // builder thumbnails: these live in the sidebar
+    if (isSideText(b)) { if (opts.sideQ) side.push(sideTextEl(b)); continue; } // text and headings put in the student sidebar: only the student page shows them
+    if (opts.sideQ && b.type === "table") { side.push(el("div", { class: "cl-cblock cl-sidetbl", "data-id": b.id || "", ...stateAttrs(b) })); continue; } // where the table goes in the sidebar
     const n = renderBlock(b, b.type === "question" ? { ...opts, qn: ++qn } : opts);
     if (!n) continue;
     if (opts.sideQ && b.type === "question" && b.kind !== "gc" && n.classList.contains("cl-qblock")) side.push(n);
