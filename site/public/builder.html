@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Lesson builder</title>
-<link rel="stylesheet" href="app.css?v=64">
+<link rel="stylesheet" href="app.css?v=65">
 <link rel="stylesheet" href="teacher.css?v=16">
 <link rel="stylesheet" href="aerolab.css?v=6">
 <style>
@@ -173,7 +173,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=57"></script>
+<script src="common.js?v=58"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -968,12 +968,12 @@ function renderTools() {
     while (b.cols.length < 2) b.cols.push("");
     const setCol = (i, v) => { b.cols[i] = String(v).slice(0, DT_NAME); changed(); };
     const colRow = (name, i) => el("div", { class: "t-row", style: "margin-bottom:6px" },
-      el("input", { type: "text", value: name, maxlength: DT_NAME, placeholder: "Column " + (i + 1), "aria-label": "Name of column " + (i + 1), style: "flex:1;min-width:0",
+      el("input", { type: "text", value: name, maxlength: DT_NAME, "aria-label": "Name of column " + (i + 1), style: "flex:1;min-width:0",
         oninput: (e) => setCol(i, e.target.value), onchange: () => { changed(); renderTools(); } }),
       b.cols.length > 2 ? el("button", { class: "t-small", text: "Remove", "aria-label": "Remove column " + (i + 1), onclick: () => { b.cols.splice(i, 1); changed(); renderTools(); } }) : null);
     parts.push(
       el("label", { class: "cl-field" }, el("span", { text: "Title (shown on the graph window)" }),
-        el("input", { type: "text", value: b.title || "", maxlength: 60, placeholder: "Motion of the cart", oninput: (e) => { b.title = e.target.value; changed(); renderStage(); } })),
+        el("input", { type: "text", value: b.title || "", maxlength: 60, oninput: (e) => { b.title = e.target.value; changed(); renderStage(); } })),
       el("div", { class: "cl-field" }, el("span", { text: "Columns: the first is the x axis, the second is the y axis" }),
         ...b.cols.map(colRow),
         b.cols.length < DT_MAX_COLS && b.entry !== "trials" ? el("button", { class: "t-small", text: "Add a column", onclick: () => { b.cols.push(""); changed(); renderTools(); } }) : null,
@@ -984,14 +984,14 @@ function renderTools() {
           el("option", { value: "sim", text: "The sim sends the numbers", selected: b.entry === "sim" }),
           el("option", { value: "trials", text: "Trials in order: students type the result of each", selected: b.entry === "trials" }))),
       b.entry === "trials" ? el("label", { class: "cl-field" }, el("span", { text: "The x value of each trial, in order (the first column; up to " + DT_MAX_ROWS + ")" }),
-        el("input", { type: "text", value: (b.trialX || []).join(", "), placeholder: "10, 20, 30, 40", "aria-label": "Trial x values",
+        el("input", { type: "text", value: (b.trialX || []).join(", "), "aria-label": "Trial x values",
           onchange: (e) => { b.trialX = e.target.value.split(/[,\s]+/).map((v) => v.replace(/[^0-9eE.+-]/g, "").slice(0, DT_CELL)).filter((v) => dtNum(v) !== null).slice(0, DT_MAX_ROWS); e.target.value = b.trialX.join(", "); changed(); } })) : null,
       b.entry === "trials" ? el("label", { class: "cl-field" }, el("span", { text: "Name of the sim's state this table belongs to (like mass)" }),
-        el("input", { type: "text", value: b.trialState || "", maxlength: 40, placeholder: "mass", "aria-label": "Sim state name",
+        el("input", { type: "text", value: b.trialState || "", maxlength: 40, "aria-label": "Sim state name",
           oninput: (e) => { const v = e.target.value.replace(/[^A-Za-z0-9_-]/g, ""); if (v !== e.target.value) e.target.value = v; b.trialState = v; changed(); } })) : null,
       b.entry === "trials" ? el("p", { class: "t-hint", text: "Each trial opens when the one before it is saved. Saving sends the sim { classliveCommand: \"unlock-next\", state, unlocked }, and the sim is told how many trials are open with { classlive: \"trials\", unlocked: { state: count } }. Nothing is checked: any number is accepted. Students can edit a saved result, and that never closes a trial." }) : null,
       b.entry === "sim" ? el("label", { class: "cl-field" }, el("span", { text: "Name the sim uses for this table (leave blank if the page has only one)" }),
-        el("input", { type: "text", value: b.simKey || "", maxlength: 40, placeholder: "motion", oninput: (e) => { const v = e.target.value.replace(/[^A-Za-z0-9_-]/g, ""); if (v !== e.target.value) e.target.value = v; b.simKey = v; changed(); } })) : null,
+        el("input", { type: "text", value: b.simKey || "", maxlength: 40, oninput: (e) => { const v = e.target.value.replace(/[^A-Za-z0-9_-]/g, ""); if (v !== e.target.value) e.target.value = v; b.simKey = v; changed(); } })) : null,
       el("label", { class: "cl-field" }, el("span", { text: "Axis labels" }),
         el("select", { onchange: (e) => { b.axes = e.target.value; changed(); } },
           el("option", { value: "auto", text: "Automatic: the column names", selected: b.axes !== "student" }),

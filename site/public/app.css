@@ -481,3 +481,14 @@ body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
 .cl-side .cl-qblock .cl-optimg { width: 84px; height: 54px; max-height: 54px; flex: none; }
 .cl-side .cl-qblock .cl-options.cl-haspics { grid-template-columns: 1fr; }
 .cl-side .cl-sp:not(.over) { width: auto; max-height: none; }
+
+/* sidebar size (2026-12-01): a third narrower; text at the browser's default size, except headers
+   (table title, column names, question labels) and the question clock. A question covering the page (.over) is not in the sidebar. */
+.cl-side { width: min(267px, 24vw); }
+.cl-side.wide { width: min(313px, 28vw); }
+.cl-side > :not(.over), .cl-side > :not(.over) :not(.cl-dt-title):not(th):not(.cl-ask-label):not(.cl-ask-time) { font-size: medium !important; }
+.cl-side .cl-dt-table td.x.s { width: auto; }
+.cl-side .cl-dt-table input { padding: 6px 4px; min-height: 40px; }
+.cl-side .cl-dt button, .cl-side .cl-sp .cl-ask-foot button, .cl-side .cl-inline .cl-ask-foot button { min-height: 40px; padding: 4px 12px; }
+.cl-side .cl-dt-table th { overflow-wrap: normal; }
+.cl-side .cl-dt-table td.x.s button { min-width: 0; padding: 0 8px; }

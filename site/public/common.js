@@ -629,6 +629,7 @@ function mountPage(container, page, opts = {}, decoratePoll) {
   if (container._key !== key) {
     container._key = key;
     const fit = renderPage(page, opts);
+    if (opts.beforeReplace) opts.beforeReplace(); // e.g. the student page takes its question box out first, so it isn't thrown away
     container.replaceChildren(fit);
     if (opts.sideBox) opts.sideBox.replaceChildren(...(fit._side || []));
     if (container._ro) container._ro.disconnect();
@@ -855,7 +856,7 @@ function renderPoll(b, opts) {
 // b = { id, title, cols: ["Time (s)", "Position (m)"], entry: "student" | "sim", axes: "auto" | "student", simKey }.
 // A student's table is { rows: [["1", "2.5"], ...], ax: { x, y } (the labels they typed), line: true/false (best-fit line on) }.
 const DT_MAX_ROWS = 10, DT_MAX_COLS = 4, DT_CELL = 12, DT_NAME = 30;
-const DT_STARTER = ["Time (s)", "Position (m)"];
+const DT_STARTER = ["", ""]; // a new table starts with two blank column names
 // a "trials in order" table (entry "trials"): the teacher's fixed x values (b.trialX); the student types only the result, one trial at a time
 const dtTrialX = (b) => (Array.isArray(b && b.trialX) ? b.trialX : []).slice(0, DT_MAX_ROWS).map((v) => String(v == null ? "" : v).replace(/[^0-9eE.+-]/g, "").slice(0, DT_CELL)).filter((v) => v !== "");
 const dtStateWord = (b) => String((b && b.trialState) || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
