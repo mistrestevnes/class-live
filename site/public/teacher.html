@@ -166,6 +166,8 @@
     <div class="aero-panel">
       <div class="t-row" style="margin-bottom:12px">
         <h2 style="margin:0;flex:1">Your lessons</h2>
+        <button class="t-small" id="importLesson" title="Add a lesson from a file made with Export">Import lesson</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
         <button class="aero-btn-primary" id="newLesson">+ New lesson</button>
       </div>
       <div class="t-lessons" id="lessonList"></div>
@@ -435,6 +437,7 @@ async function showHome() {
     el("span", { class: "aero-muted", text: l.pages + (l.pages === 1 ? " page" : " pages") + (l.items ? " · " + l.items + (l.items === 1 ? " plan item" : " plan items") : "") }),
     el("button", { class: "t-small", text: "Edit", onclick: () => (location.href = "/builder?id=" + l.id) }),
     el("button", { class: "t-small", text: "Copy", onclick: () => copyLesson(l.id) }),
+    el("button", { class: "t-small", text: "Export", title: "Save this lesson, with its sims and pictures, to a file you can import", onclick: (e) => exportLesson(l.id, e.target) }),
     el("button", { class: "t-small", text: "Delete", onclick: () => deleteLesson(l) }),
     el("button", { class: "t-small aero-btn-primary", text: "Open", onclick: () => (location.href = "/builder?id=" + l.id) }), // straight to the builder (the old lesson screen listed screens, not pages)
   )));
@@ -500,6 +503,99 @@ async function copyLesson(id) {
   await tapi("/api/lessons/" + randomId(10), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(copy) });
   showHome();
 }
+
+// ---------------------------------------------------------------- export and import a lesson
+// The file holds the lesson plus a copy of every sim and picture it uses, so it works on another Class Live.
+// Videos are not included (they are too large): a lesson with videos needs them uploaded again.
+const LESSON_FILE = "classlive-lesson";
+const simIdsIn = (txt) => [...new Set([...txt.matchAll(/\/sim\/([a-z0-9]+)/g)].map((m) => m[1]))];
+const imgIdsIn = (txt) => [...new Set([...txt.matchAll(/"imageId":"([a-z0-9]+)"/g), ...txt.matchAll(/\\u2063([a-z0-9]+)/g), ...txt.matchAll(/\u2063([a-z0-9]+)/g)].map((m) => m[1]))];
+const blobToData = (b) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
+function dataToBlob(d) {
+  const m = /^data:([^;,]+);base64,(.*)$/.exec(d || "");
+  if (!m) return null;
+  const bin = atob(m[2]), a = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return new Blob([a], { type: m[1] });
+}
+// the server adds two small scripts to every sim it sends (canvas roundRect for older Chromebooks, and freeze);
+// the file keeps the sim as it was uploaded, so importing it where it already is uses that copy again
+function unwrapSim(html) {
+  for (const mark of ["Class Live roundRect", "Class Live freeze"]) {
+    const re = new RegExp("<script>(?:(?!<\\/script>)[\\s\\S])*" + mark + "(?:(?!<\\/script>)[\\s\\S])*<\\/script>");
+    html = html.replace(re, "");
+  }
+  return html;
+}
+async function exportLesson(id, btn) {
+  const was = btn.textContent; btn.disabled = true; btn.textContent = "Exporting…";
+  try {
+    const l = await tapi("/api/lessons/" + id);
+    const txt = JSON.stringify({ pages: l.pages, plan: l.plan });
+    const index = await tapi("/api/sims").catch(() => []);
+    const sims = {}, images = {};
+    for (const sid of simIdsIn(txt)) {
+      const r = await fetch("/sim/" + sid);
+      if (!r.ok) continue;
+      sims[sid] = { name: (index.find((x) => x.id === sid) || {}).name || "Sim", html: unwrapSim(await r.text()) };
+    }
+    for (const iid of imgIdsIn(txt)) {
+      const r = await fetch("/img/" + iid);
+      if (r.ok) images[iid] = await blobToData(await r.blob());
+    }
+    const file = { kind: LESSON_FILE, version: 1, exported: new Date().toISOString(), lesson: { title: l.title, level: l.level || "", pages: l.pages, plan: l.plan || [] }, sims, images };
+    const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" })), download: (l.title || "lesson").replace(/[^a-z0-9 _-]+/gi, "").trim().slice(0, 60) + ".classlive.json" });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (e) { alert("Couldn't export: " + e.message); }
+  btn.disabled = false; btn.textContent = was;
+}
+$("importLesson").onclick = () => $("importFile").click();
+$("importFile").onchange = async () => {
+  const f = $("importFile").files[0];
+  $("importFile").value = "";
+  if (!f) return;
+  const btn = $("importLesson");
+  btn.disabled = true; btn.textContent = "Importing…";
+  try {
+    let file;
+    try { file = JSON.parse(await f.text()); } catch { throw new Error("That file isn't a Class Live lesson."); }
+    if (!file || file.kind !== LESSON_FILE || !file.lesson || !Array.isArray(file.lesson.pages)) throw new Error("That file isn't a Class Live lesson.");
+    let txt = JSON.stringify({ pages: file.lesson.pages, plan: file.lesson.plan || [] });
+    // sims: one already here with the same name and the same file is used again; otherwise the copy in the file is uploaded
+    const index = await tapi("/api/sims").catch(() => []);
+    const simMap = {};
+    for (const [old, s] of Object.entries(file.sims || {})) {
+      if (!/^[a-z0-9]+$/.test(old) || !s || typeof s.html !== "string") continue;
+      const same = index.find((x) => x.name === s.name && x.size === s.html.length);
+      if (same) { simMap[old] = same.id; continue; }
+      const r = await tapi("/api/sims", { method: "POST", headers: { "content-type": "text/html", "x-name": encodeURIComponent(s.name || "Sim") }, body: s.html });
+      simMap[old] = r.id;
+    }
+    const imgMap = {};
+    for (const [old, d] of Object.entries(file.images || {})) {
+      const b = /^[a-z0-9]+$/.test(old) && dataToBlob(d);
+      if (!b) continue;
+      const r = await tapi("/api/images", { method: "POST", headers: { "content-type": b.type }, body: b });
+      imgMap[old] = r.id;
+    }
+    txt = txt.replace(/\/sim\/([a-z0-9]+)/g, (m, id) => (simMap[id] ? "/sim/" + simMap[id] : m));
+    txt = txt.replace(/("imageId":")([a-z0-9]+)"/g, (m, a, id) => (imgMap[id] ? a + imgMap[id] + '"' : m));
+    txt = txt.replace(/(\\u2063|\u2063)([a-z0-9]+)/g, (m, a, id) => (imgMap[id] ? a + imgMap[id] : m));
+    const { pages, plan } = JSON.parse(txt);
+    // new page ids, as when a lesson is copied
+    const newId = {};
+    for (const p of pages) { newId[p.id] = p.id = randomId(8); }
+    const lesson = { title: String(file.lesson.title || "Imported lesson"), level: file.lesson.level || "", pages,
+      plan: (plan || []).map((x) => ({ ...x, id: randomId(8), pageId: newId[x.pageId] || "" })) };
+    const id = randomId(10);
+    await tapi("/api/lessons/" + id, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(lesson) });
+    const videos = /"videoId":"[^"]+"/.test(txt);
+    if (videos) alert("Imported. This lesson uses videos, which aren't in the file: choose them again in the builder.");
+    location.href = "/builder?id=" + id;
+  } catch (e) { alert("Couldn't import: " + e.message); }
+  btn.disabled = false; btn.textContent = "Import lesson";
+};
 
 async function deleteLesson(l) {
   if (!confirm("Delete “" + l.title + "”? This can't be undone.")) return;
