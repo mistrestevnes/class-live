@@ -4,9 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
-<link rel="stylesheet" href="app.css?v=68">
+<link rel="stylesheet" href="app.css?v=69">
 <link rel="stylesheet" href="teacher.css?v=47">
 <link rel="stylesheet" href="aerolab.css?v=6">
+<style>
+/* self-paced lesson panel under a lesson in the list */
+html.teacher .t-selfbox { margin: -2px 0 6px; padding: 8px 10px; border: 1px solid var(--aero-line); border-radius: var(--aero-radius-sm); background: #FFFFFF; font-size: 12px; font-weight: 700; }
+html.teacher .t-selfbox .t-selflink { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+html.teacher .t-selfbox .t-selflink input { flex: 1; min-width: 260px; font: 700 12px/1.2 inherit; padding: 3px 6px; }
+html.teacher .t-selfbox .t-selfscroll { overflow: auto; max-height: 340px; }
+html.teacher .t-selfbox table { border-collapse: collapse; }
+html.teacher .t-selfbox th, html.teacher .t-selfbox td { border: 1px solid var(--aero-line); padding: 3px 8px; text-align: left; vertical-align: top; font-size: 12px; font-weight: 700; max-width: 260px; overflow-wrap: anywhere; }
+html.teacher .t-selfbox th { background: #F1F4EF; }
+</style>
 </head>
 <body>
 
@@ -270,7 +280,7 @@
 </section>
 
 <div class="aero-panel t-gcov" id="gcOv" hidden></div>
-<script src="common.js?v=61"></script>
+<script src="common.js?v=62"></script>
 <script src="trivia-starter.js?v=1"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -431,16 +441,53 @@ async function showHome() {
     list.replaceChildren(el("p", { class: "aero-muted", text: "No lessons yet. Tap “New lesson” to make one." }));
     return;
   }
-  list.replaceChildren(...lessons.map((l) => el("div", { class: "t-lesson" },
+  list.replaceChildren(...lessons.map((l) => { const row = el("div", { class: "t-lesson" },
     el("span", { class: "t-ltitle", text: l.title }),
     el("span", { class: "aero-chip", text: LEVELS[l.level] || "No level" }),
     el("span", { class: "aero-muted", text: l.pages + (l.pages === 1 ? " page" : " pages") + (l.items ? " · " + l.items + (l.items === 1 ? " plan item" : " plan items") : "") }),
     el("button", { class: "t-small", text: "Edit", onclick: () => (location.href = "/builder?id=" + l.id) }),
     el("button", { class: "t-small", text: "Copy", onclick: () => copyLesson(l.id) }),
+    el("button", { class: "t-small", text: "Self-paced", title: "The link students use to work through this lesson on their own, and what they have done", onclick: () => toggleSelfPaced(l, row) }),
     el("button", { class: "t-small", text: "Export", title: "Save this lesson, with its sims and pictures, to a file you can import", onclick: (e) => exportLesson(l.id, e.target) }),
     el("button", { class: "t-small", text: "Delete", onclick: () => deleteLesson(l) }),
     el("button", { class: "t-small aero-btn-primary", text: "Open", onclick: () => (location.href = "/builder?id=" + l.id) }), // straight to the builder (the old lesson screen listed screens, not pages)
-  )));
+  ); return row; }));
+}
+
+// A lesson students work through alone: the link to give them, and each student's progress and answers.
+async function toggleSelfPaced(l, row) {
+  const old = row.nextElementSibling;
+  if (old && old.classList.contains("t-selfbox")) { old.remove(); return; }
+  const url = location.origin + "/?self=" + l.id;
+  const box = el("div", { class: "t-selfbox" });
+  const linkRow = el("div", { class: "t-selflink" }, el("span", { text: "Student link:" }),
+    el("input", { type: "text", readOnly: true, value: url, "aria-label": "Student link", onfocus: (e) => e.target.select() }),
+    el("button", { class: "t-small", text: "Copy", onclick: async (e) => { try { await navigator.clipboard.writeText(url); e.target.textContent = "Copied"; setTimeout(() => (e.target.textContent = "Copy"), 1500); } catch { e.target.parentNode.querySelector("input").select(); } } }),
+    el("button", { class: "t-small", text: "Refresh", onclick: () => fill() }));
+  const out = el("div", { class: "t-selfscroll" });
+  box.append(linkRow, out);
+  row.after(box);
+  async function fill() {
+    out.replaceChildren(el("span", { class: "aero-muted", text: "Loading…" }));
+    let r;
+    try { r = await tapi("/api/selfresults?lesson=" + encodeURIComponent(l.id)); } catch (e) { out.replaceChildren(el("span", { text: e.message })); return; }
+    const steps = r.pages.reduce((n, pg) => { const all = pageStates(pg), on = all.filter((x) => !x.off); return n + (on.length ? on : all).length; }, 0);
+    const blocks = r.pages.flatMap((pg) => pg.blocks || []);
+    const qs = blocks.filter((b) => b && b.type === "question" && b.kind !== "gc" && b.id && String(b.prompt || "").trim());
+    const tbs = blocks.filter((b) => b && b.type === "table" && b.id);
+    if (!r.students.length) { out.replaceChildren(el("span", { class: "aero-muted", text: "No student has opened this lesson yet." })); return; }
+    const short = (t, n) => (String(t).length > n ? String(t).slice(0, n) + "…" : String(t));
+    const head = el("tr", {}, el("th", { text: "Student" }), el("th", { text: "Progress" }),
+      ...qs.map((q) => el("th", { title: q.prompt, text: short(q.prompt, 40) })),
+      ...tbs.map((t) => el("th", { text: (t.title || "Data table") + " (rows)" })));
+    const rows = r.students.map((s) => el("tr", {},
+      el("td", { title: s.code, text: lastFirst(names[s.code]) || s.code }),
+      el("td", { text: s.finished ? "Finished" : "Page " + (Math.min(s.step, Math.max(steps - 1, 0)) + 1) + " of " + steps }),
+      ...qs.map((q) => { const a = (s.ans || {})[q.id]; return el("td", { text: a && a.text ? a.text + (a.done ? "" : " (not submitted)") : "" }); }),
+      ...tbs.map((t) => { const d = (s.tbl || {})[t.id]; return el("td", { text: d ? String((d.rows || []).filter((x) => x.some((c) => c !== "")).length) : "" }); })));
+    out.replaceChildren(el("table", {}, head, ...rows));
+  }
+  fill();
 }
 
 // While a class is running: everyone on the class list, by last name, and whether they're signed in.

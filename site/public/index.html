@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live</title>
-<link rel="stylesheet" href="app.css?v=68">
+<link rel="stylesheet" href="app.css?v=69">
 <link rel="stylesheet" href="aerolab.css?v=6">
 </head>
 <body>
@@ -163,7 +163,7 @@
     <button class="aero-btn-primary" id="askBackBtn">Back to the question</button>
   </div>
 
-<script src="common.js?v=61"></script>
+<script src="common.js?v=62"></script>
 <script>
 let sid = store("cl_sid");
 if (!sid) { sid = randomId(12); store("cl_sid", sid); }
@@ -178,6 +178,8 @@ let gotoN = null;           // last "go to page" from the teacher that this page
 let pulse = false;
 
 const $ = (id) => document.getElementById(id);
+// /?self=<lesson id>: one student works through a lesson alone, in order (no class, no teacher). See "self-paced mode" below.
+const SELF = (new URLSearchParams(location.search).get("self") || "").replace(/[^A-Za-z0-9]/g, "");
 
 const link = new Link({
   wsUrl: () => (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=student&sid=" + sid + "&page=" + page + tok(),
@@ -363,6 +365,7 @@ function render() {
   $("next").disabled = !canNext;
   $("next").classList.toggle("cl-pulse", canNext && pulse);
   $("navNote").textContent = canNext ? "" : atEnd ? "This is the last page." : "Wait for your teacher to unlock the next page.";
+  if (SELF) selfNav();
 }
 
 // ---------- pause and pushed questions
@@ -678,6 +681,7 @@ function tickAsk() {
   $("topTime").hidden = inSide;
   $("sideTime").hidden = !inSide;
   $("askBackTime").textContent = over ? "Time's up" : clock(t);
+  if (SELF) { $("topTime").hidden = true; $("sideTime").hidden = true; } // a self-paced question has no clock
   if (left > 11000) toastKey = ""; // time was added: warn again at 10 seconds
   else if (!over && left <= 10000 && toastKey !== a.id) { toastKey = a.id; showToast("10 seconds left", 3500); }
   if (over && askMin) { askMin = false; skipCd = true; applyCover(); return; } // time ran out while they were on the sim: bring the question back
@@ -769,6 +773,7 @@ window.addEventListener("message", (e) => {
   const pg = state.pages[page];
   if (!pg) return;
   if (name === "table-row" || name === "table-clear") { dtFromSim(name, d.data); return; } // a sim fills in (or empties) a data table
+  if (name === "work-complete") { if (SELF) selfWork(fr, !!(d.data && d.data.complete)); return; } // the sim says whether its own work on this page is done
   if (name === "ready") { for (const k of [...cmdSent]) if (k.startsWith(pg.id + ".")) cmdSent.delete(k); }
   else {
     (simEvents[pg.id] ||= {})[name.slice(0, 40)] = true;
@@ -889,7 +894,7 @@ setInterval(() => { if (cdUntil) applyCover(); }, 250);
 // ---------- questions to the teacher (private: only the teacher sees them, and the teacher's reply comes back here)
 const seenReplies = new Set(JSON.parse(store("cl_seenReplies") || "[]"));
 function renderQ() {
-  const on = !!state.live;
+  const on = !!state.live && !SELF; // nobody is teaching a self-paced lesson live
   $("qBtn").hidden = !on || !$("qBox").hidden;
   if (!on) { $("qBox").hidden = true; return; }
   const list = state.myQs || [];
@@ -1488,6 +1493,164 @@ $("login").onsubmit = async (e) => {
   } catch (x) { $("loginErr").textContent = x.message; }
   $("signIn").disabled = false;
 };
+// ---------- tell every sim which way the lesson is being run: {classlive:"mode", mode:"class"} or "individual" (self-paced)
+function simModeMsg() { return { classlive: "mode", mode: SELF ? "individual" : "class" }; }
+window.addEventListener("message", (e) => {
+  if (!e.data || e.data.classlive !== "getState") return;
+  try { e.source.postMessage(simModeMsg(), "*"); } catch {}
+});
+document.addEventListener("load", (e) => { const f = e.target; if (f && f.tagName === "IFRAME" && f.closest(".cl-sim")) setTimeout(() => { try { f.contentWindow.postMessage(simModeMsg(), "*"); if (SELF) f.contentWindow.postMessage({ classlive: "getWork" }, "*"); } catch {} }, 100); }, true);
+
+// ---------- self-paced mode (/?self=<lesson id>)
+// One student works through a lesson alone. Its "pages" (the states of each screen) come one after another. A question on the page
+// opens by itself. Next appears when everything on the page is done: every question answered, every table filled in, and each sim
+// has said {classliveEvent:"work-complete", data:{complete:true}}. On the last page it says Done and goes back to the feed.
+// A student can always go back, and can go forward again over pages already finished. Everything is saved under their login.
+let SP = null;               // { id, title, pages, steps: [{ pi, sid }], cur, prog }
+const selfSim = new Map();   // sim frame -> has it said its work is complete
+function selfSteps(pages) {
+  const out = [];
+  pages.forEach((pg, pi) => { const all = pageStates(pg), on = all.filter((x) => !x.off); (on.length ? on : all).forEach((x) => out.push({ pi, sid: x.id })); });
+  return out;
+}
+// what a student can answer on this page: questions with something written in them (group chat needs a class), and tables
+const selfQs = (pg, sid) => (pg.blocks || []).filter((b) => b && b.type === "question" && b.kind !== "gc" && b.id && String(b.prompt || "").trim() && blockShowsIn(b, sid));
+const selfTables = (pg, sid) => (pg.blocks || []).filter((b) => b && b.type === "table" && b.id && blockShowsIn(b, sid));
+function selfTableDone(b) {
+  const d = SP.prog.tbl[b.id] || {};
+  if (b.entry === "trials") return !!d.done;
+  const used = (d.rows || []).filter((r) => r.some((c) => c !== ""));
+  return used.length > 0 && used.every((r) => r.every((c) => c !== ""));
+}
+// a sim has a moment to say whether its work is done, so a page is never "done" just because no sim has spoken yet
+// (a sim that doesn't know about work-complete is counted as done after that moment)
+let selfPending = 0;
+function selfWaitSim() {
+  const st = SP.steps[SP.cur];
+  selfPending = SP.pages[st.pi].blocks.some((b) => b && b.type === "sim" && blockShowsIn(b, st.sid)) ? Date.now() + 1800 : 0;
+  if (selfPending) setTimeout(selfNav, 1900);
+}
+function selfComplete() {
+  const st = SP.steps[SP.cur], pg = SP.pages[st.pi];
+  if (selfPending && Date.now() < selfPending && !selfSim.size) return false;
+  if (!selfQs(pg, st.sid).every((b) => (SP.prog.ans[b.id] || {}).done)) return false;
+  if (!selfTables(pg, st.sid).every(selfTableDone)) return false;
+  for (const [f, v] of selfSim) if (f.isConnected && !v) return false;
+  return true;
+}
+function selfBuild() {
+  const st = SP.steps[SP.cur], pg = SP.pages[st.pi];
+  const qs = selfQs(pg, st.sid), mine = (b) => SP.prog.ans[b.id] || { text: "", done: false };
+  const open = qs.find((b) => !mine(b).done) || qs[qs.length - 1] || null; // the next one to answer; when all are done, the last stays in view
+  let ask = null;
+  if (open) {
+    const m = mine(open), now = Date.now();
+    ask = { id: "self_" + open.id, prompt: open.prompt || "", endsAt: now + 31536000000, startedAt: now, part: 1, parts: 1, allowSim: true, imageId: "", sim: "",
+      blockId: open.id, pageId: pg.id, options: open.kind === "mc" ? (open.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: m.text || "", done: !!m.done, paused: false, pausedAt: 0 };
+  }
+  return { live: true, sessionId: "self" + SP.id, title: SP.title, unlocked: st.pi, from: 0, total: SP.pages.length, pages: SP.pages, myVotes: {}, closed: {}, goto: null,
+    stateOf: { [pg.id]: st.sid }, staged: null, now: Date.now(), paused: false, qpaused: false, ask, show: null, signedIn: true, me: "", spMine: {}, tblMine: SP.prog.tbl,
+    blockAns: {}, myQs: [], myFb: [], gc: null, spExtra: {} };
+}
+function selfRefresh() { apply(selfBuild()); }
+function selfNav() {
+  if (!SP) return;
+  const last = SP.cur === SP.steps.length - 1;
+  const done = selfComplete();
+  if (done && SP.prog.reached < SP.cur + 1) { SP.prog.reached = SP.cur + 1; selfPost({ kind: "pos", step: SP.cur, reached: SP.prog.reached }); }
+  $("back").disabled = SP.cur <= 0;
+  $("next").hidden = !(done || SP.cur < SP.prog.reached);
+  $("next").disabled = false;
+  $("next").textContent = last ? "Done" : "Next ▶";
+  $("navNote").textContent = "";
+  $("pageNum").textContent = "Page " + (SP.cur + 1) + " of " + SP.steps.length;
+}
+function selfWork(frame, complete) {
+  if (!SP || selfSim.get(frame) === complete) return;
+  selfSim.set(frame, complete);
+  selfNav();
+}
+function selfGoto(i) {
+  if (!SP || i < 0 || i >= SP.steps.length) return;
+  dtFlush();
+  SP.cur = i;
+  selfPost({ kind: "pos", step: i, reached: SP.prog.reached });
+  selfSim.clear();
+  selfWaitSim();
+  selfRefresh();
+  dtSims({ classlive: "getWork" }, null); // the sim answers with work-complete for the page it is now showing
+  const m = document.querySelector(".cl-main"); if (m) m.scrollTop = 0;
+}
+// saved in order, one at a time; a failed save is tried again once
+let selfChain = Promise.resolve();
+function selfPost(body) {
+  const send = () => api("/api/self", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stoken, lesson: SELF, ...body }) });
+  selfChain = selfChain.then(() => send().catch((x) => { if (x.status === 401) return signOut(); return new Promise((r) => setTimeout(r, 2000)).then(send).catch(() => showToast("Your work could not be saved. Check your connection.", 4000)); }));
+  return selfChain;
+}
+// what the student page sends the server in a class, kept here instead
+function selfSend(msg) {
+  if (!SP) return;
+  if (msg.t === "askAnswer" || msg.t === "askSubmit") {
+    const id = String(msg.qid || "").replace(/^self_/, ""), submit = msg.t === "askSubmit";
+    const cur = SP.prog.ans[id] || { text: "", done: false };
+    SP.prog.ans[id] = { text: String(msg.text == null ? "" : msg.text), done: !!(cur.done || submit) };
+    selfPost({ kind: "ans", blockId: id, text: msg.text, submit });
+    if (submit) setTimeout(selfRefresh, 0);
+  } else if (msg.t === "tbl") {
+    const b = SP.pages.flatMap((pg) => pg.blocks || []).find((x) => x && x.id === msg.id && x.type === "table");
+    if (!b) return;
+    const prev = SP.prog.tbl[b.id] || {}, rec = { rows: msg.rows, ax: msg.ax, line: !!msg.line };
+    if (b.entry === "trials") { // the same rule the server uses
+      const n = dtTrialN(b), si = Number.isInteger(msg.save) ? msg.save : -1;
+      let u = Math.max(1, Math.min(n, Number(prev.u) || 1)), done = !!prev.done;
+      if (si >= 0 && si < n && msg.rows.slice(0, si + 1).every((r) => r.every((v) => v !== ""))) { if (si === n - 1) done = true; u = Math.max(u, Math.min(n, si + 2)); }
+      rec.u = u; rec.done = done;
+    }
+    SP.prog.tbl[b.id] = rec;
+    selfPost({ kind: "tbl", id: b.id, rows: msg.rows, ax: msg.ax, line: msg.line, save: msg.save });
+    selfNav();
+  }
+}
+async function selfStart() {
+  showMode("connecting");
+  $("waiting").querySelector("h1").textContent = "Loading your lesson";
+  $("waiting").querySelector("p").textContent = "";
+  try {
+    const r = await api("/api/self?lesson=" + encodeURIComponent(SELF) + "&stoken=" + encodeURIComponent(stoken));
+    // group chat and polls need a class, so they don't appear when a student works alone
+    const pages = (r.pages || []).map((pg) => ({ ...pg, blocks: (pg.blocks || []).filter((b) => b && b.type !== "poll" && !(b.type === "question" && b.kind === "gc")) }));
+    const steps = selfSteps(pages);
+    const prog = { step: 0, reached: 0, finished: false, ans: {}, tbl: {}, ...r.progress };
+    if (!steps.length) { $("waiting").querySelector("h1").textContent = "This lesson has no pages yet"; return; }
+    SP = { id: SELF, title: r.title, pages, steps, cur: Math.max(0, Math.min(prog.step, steps.length - 1)), prog };
+    showMode("live");
+    dtReset();
+    selfWaitSim();
+    selfRefresh();
+  } catch (x) {
+    if (x.status === 401) return signOut();
+    $("waiting").querySelector("h1").textContent = x.status === 404 ? "That lesson was not found" : "Could not load the lesson";
+    $("waiting").querySelector("p").textContent = x.status === 404 ? "Check the link your teacher gave you." : "Check your connection and reload this page.";
+    showMode("offline");
+  }
+}
+if (SELF) {
+  document.body.classList.add("cl-self");
+  link.start = selfStart;
+  link.send = selfSend;
+  $("back").onclick = () => selfGoto(SP.cur - 1);
+  $("next").onclick = async () => {
+    if (!SP || $("next").hidden) return;
+    if (SP.cur < SP.steps.length - 1) { selfGoto(SP.cur + 1); return; }
+    dtFlush();
+    SP.prog.finished = true;
+    $("next").disabled = true;
+    await selfPost({ kind: "pos", step: SP.cur, reached: SP.steps.length, finished: true });
+    location.href = "/beta/"; // the student's dashboard, once there is one
+  };
+}
+
 // Preview: the teacher's lesson editor shows this real page in a frame and feeds it the lesson. Nothing is sent anywhere.
 const PREVIEW = new URLSearchParams(location.search).has("preview");
 if (PREVIEW) {

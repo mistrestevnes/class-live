@@ -296,6 +296,10 @@ const OLD_W = 1600, OLD_HEAD = 64, OLD_TEXT = 36;
 // width, height (and place) a new block starts at: a sim is 1020 x 599 at the left, the question fills the rest on the right
 const BLOCK_START = { heading: [1025, 94], text: [854, 239], image: [546, 342], sim: [1020, 599, 0, 0], video: [820, 461], poll: [939, 478], question: [346, 599, 1020, 0], table: [346, 110] };
 
+// A page can have a background picture for each of its states: page.bgImg = { stateId: { imageId } }.
+// It covers the page area, centered, and is trimmed at the edges (never stretched); the background color is under it.
+const bgImageOf = (page, sid) => { const v = page && page.bgImg && page.bgImg[sid] && page.bgImg[sid].imageId; return /^[A-Za-z0-9_-]{4,40}$/.test(v || "") ? v : ""; };
+const bgCss = (color, imageId) => (imageId ? 'url("/img/' + imageId + '") center / cover no-repeat ' : "") + color;
 const safeColor = (c) => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c || "") ? c : "");
 // dark ink on a light page, white on a dark one
 function autoInk(bg) {
@@ -509,6 +513,11 @@ window.addEventListener("message", (e) => {
 });
 // shows the blocks of the chosen state and locks the sims, right in the page (nothing reloads)
 function applyStates(root, sid) {
+  for (const c of root.querySelectorAll(".cl-canvas[data-bgi]")) { // each state can have its own background picture
+    let m = {}; try { m = JSON.parse(c.dataset.bgi) || {}; } catch {}
+    const id = bgImageOf({ bgImg: m }, sid), want = bgCss(c.dataset.bg, id);
+    if (c._bg !== want) { c._bg = want; c.style.background = want; }
+  }
   for (const n of root.querySelectorAll(".cl-cblock")) {
     const bs = n.dataset.bs, lk = n.dataset.lk;
     n.classList.toggle("cl-nostate", !!bs && !bs.split(",").includes(sid));
@@ -557,7 +566,7 @@ function setFullSim(container, full) {
 function renderPage(page, opts = {}) {
   canvasify(page);
   const bg = safeColor(page.bg) || CANVAS_BG;
-  const canvas = el("div", { class: "cl-canvas", style: "background:" + bg + ";color:" + autoInk(bg) });
+  const canvas = el("div", { class: "cl-canvas", style: "background:" + bgCss(bg, bgImageOf(page, stateOfPage(page, opts.stateId))) + ";color:" + autoInk(bg), "data-bg": bg, "data-bgi": JSON.stringify(page.bgImg || {}) });
   let qn = 0;
   const side = []; // questions that belong in the student's sidebar instead of on the page
   for (const b of page.blocks || []) {

@@ -66,3 +66,18 @@ These two names are handled by the page and are not recorded as sim events for t
 - Class Live tells the sim how many trials are open in each state with `{ classlive: "trials", unlocked: { mass: 3, speed: 1 } }`. It sends this when the sim loads, whenever the sim posts `{ classlive: "getState" }`, whenever the page state changes, and whenever a trial opens. A sim should start with only trial 1 open and apply this message when it arrives.
 - The open count is kept on the server per student, so it comes back after a reload or on another Chromebook.
 - The graph for a trials table is points only.
+
+## Self-paced lessons (one student, no class running)
+
+A lesson can be run two ways from the same file: with the teacher in a class, or by one student on their own (the student opens `/?self=<lesson id>`; the teacher's Lessons list has a **Self-paced** button with that link and each student's progress). On their own, the student moves through the lesson's pages with **Back** and **Next**; the last page ends with **Done**. Class Live draws those buttons, never the sim. A page's questions open by themselves, and every student's page, answers, tables and graphs are saved under their login.
+
+**Next** appears when everything on the page is done: every question on it answered, every data table on it filled in (a table is filled in when it has at least one row, no half-filled rows; a "Trials in order" table when its last trial is saved), and every sim on it has said its own work is done. A student can always go back, and can go forward again over pages they already finished without redoing them.
+
+What a sim has to do (every new sim should):
+
+- **Say when its work is done.** `parent.postMessage({ classliveEvent: "work-complete", data: { complete: true } }, "*")`, with `complete: false` when it is not. Send it whenever the answer changes, whenever the sim changes state, and once when the sim loads. A sim with nothing to answer in a state (an info or explore state) reports `true` for it. A sim that never sends it is counted as done after a moment, so old sims still work.
+- **Answer `getWork`.** Class Live sends `{ classlive: "getWork" }` when the student arrives on a page and when the sim loads; the sim answers by sending `work-complete` again for what it is showing now (even if nothing changed).
+- **Accept `mode`.** Class Live sends `{ classlive: "mode", mode: "class" }` or `{ classlive: "mode", mode: "individual" }` when the sim loads (and whenever the sim asks with `{ classlive: "getState" }`). The sim keeps it. Nothing has to look different yet; it is there for a sim that wants to behave differently when a student works alone.
+- List `work-complete` in the sim's `classlive-events` block so the builder knows about it.
+
+Group chat questions and polls need a class, so they do not appear in a self-paced lesson. `docs/sim-template.html` is a small sim that already does all of this: start new sims from it.

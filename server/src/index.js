@@ -399,6 +399,18 @@ export class Classroom extends DurableObject {
         if (!stu) return json({ error: "not signed in" }, 401);
         return json(await this.boardRequest(await request.json(), stu));
       }
+      // self-paced lessons: a student works through a lesson alone, and it is saved under their login
+      if (p === "/api/self" && m === "GET") {
+        const stu = this.studentFrom(url.searchParams.get("stoken"));
+        if (!stu) return json({ error: "not signed in" }, 401);
+        return this.selfGet(url.searchParams.get("lesson") || "", stu);
+      }
+      if (p === "/api/self" && m === "POST") {
+        const body = await request.json();
+        const stu = this.studentFrom(body.stoken);
+        if (!stu) return json({ error: "not signed in" }, 401);
+        return this.selfSave(body, stu);
+      }
       if (p === "/api/s" && m === "POST") {
         const body = await request.json();
         const sid = String(body.sid || "").slice(0, 40);
@@ -515,6 +527,7 @@ export class Classroom extends DurableObject {
       if (p === "/api/t" && m === "GET") return json(await this.teacherState());
       if (p === "/api/answers" && m === "GET") return json(await this.loadQA(url.searchParams.get("q")));
       if (p === "/api/tables" && m === "GET") return json({ tables: this.tablesList(false) });
+      if (p === "/api/selfresults" && m === "GET") return json(await this.selfResults(url.searchParams.get("lesson") || ""));
       if (p === "/api/simprogress" && m === "GET") return json(await this.simProgress(url.searchParams.get("sim")));
       if (p === "/api/besttimes" && m === "GET") return json(await this.bestTimes(url.searchParams.get("sim")));
       if (p === "/api/besttimes/remove" && m === "POST") return json(await this.bestTimesRemove(await request.json()));
@@ -727,6 +740,8 @@ export class Classroom extends DurableObject {
   async deleteLesson(id) {
     if (this.live && this.live.lessonId === id) return json({ error: "End the live lesson first." }, 400);
     await this.ctx.storage.delete("lesson:" + id);
+    const mine = [...(await this.ctx.storage.list({ prefix: "self:" + id + ":" })).keys()]; // students' self-paced work on it goes with it
+    for (let i = 0; i < mine.length; i += 120) await this.ctx.storage.delete(mine.slice(i, i + 120));
     const index = ((await this.ctx.storage.get("lessons")) || []).filter((l) => l.id !== id);
     await this.ctx.storage.put("lessons", index);
     return json({ ok: true });
@@ -1587,6 +1602,69 @@ export class Classroom extends DurableObject {
         entry: b.entry === "sim" ? "sim" : b.entry === "trials" ? "trials" : "student", axes: b.axes === "student" ? "student" : "auto", students });
     }
     return out;
+  }
+  // ---- self-paced lessons: one student works through a lesson alone (no class running, no teacher), saved under their login.
+  // Stored per lesson and student code: { step, reached, finished, ans: { blockId: { text, done, at } }, tbl: { blockId: { rows, ax, line, u, done, at } }, at }
+  selfEmpty() { return { step: 0, reached: 0, finished: false, ans: {}, tbl: {}, at: 0 }; }
+  async selfGet(lessonId, stu) {
+    const l = /^[a-z0-9]{1,20}$/.test(lessonId) ? await this.ctx.storage.get("lesson:" + lessonId) : null;
+    if (!l) return json({ error: "That lesson was not found." }, 404);
+    const progress = { ...this.selfEmpty(), ...((await this.ctx.storage.get("self:" + lessonId + ":" + stu.name)) || {}) };
+    return json({ id: lessonId, title: l.title, pages: l.pages || [], progress });
+  }
+  async selfSave(b, stu) {
+    const id = String(b.lesson || "");
+    const l = /^[a-z0-9]{1,20}$/.test(id) ? await this.ctx.storage.get("lesson:" + id) : null;
+    if (!l) return json({ error: "That lesson was not found." }, 404);
+    const key = "self:" + id + ":" + stu.name;
+    const p = { ...this.selfEmpty(), ...((await this.ctx.storage.get(key)) || {}) };
+    const blocks = (l.pages || []).flatMap((pg) => (pg && pg.blocks) || []).filter((x) => x && /^[A-Za-z0-9_-]{1,40}$/.test(x.id || ""));
+    const num = (v) => Math.max(0, Math.min(500, parseInt(v, 10) || 0));
+    if (b.kind === "pos") {
+      p.step = num(b.step);
+      p.reached = Math.max(p.reached, num(b.reached));
+      if (b.finished) p.finished = true;
+    } else if (b.kind === "ans") {
+      const q = blocks.find((x) => x.id === b.blockId && x.type === "question" && x.kind !== "gc");
+      if (!q) return json({ error: "no such question" }, 400);
+      const cur = p.ans[q.id] || { text: "", done: false };
+      p.ans[q.id] = { text: String(b.text == null ? "" : b.text).slice(0, MAX_ANSWER), done: !!(cur.done || b.submit), at: Date.now() };
+    } else if (b.kind === "tbl") {
+      const t = blocks.find((x) => x.id === b.id && x.type === "table");
+      if (!t) return json({ error: "no such table" }, 400);
+      const cols = t.entry === "trials" ? 2 : Math.max(2, Math.min(DT_MAX_COLS, Array.isArray(t.cols) ? t.cols.length : 2));
+      const cell = (v) => String(v == null ? "" : v).replace(/[^0-9eE.+-]/g, "").slice(0, DT_CELL);
+      let rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, DT_MAX_ROWS).map((r) => { const row = Array.isArray(r) ? r : []; return Array.from({ length: cols }, (_, k) => cell(row[k])); });
+      const prev = p.tbl[t.id] || {};
+      const extra = {};
+      if (t.entry === "trials") {
+        // the same rule as in class: a trial opens when the one before it is saved, and the open count only goes up
+        const n = dtTrialN(t);
+        rows = Array.from({ length: n }, (_, i) => rows[i] || Array.from({ length: cols }, () => ""));
+        let u = Math.max(1, Math.min(n, Number(prev.u) || 1)), done = !!prev.done;
+        const si = Number.isInteger(b.save) ? b.save : -1;
+        if (si >= 0 && si < n && rows.slice(0, si + 1).every((r) => r.every((v) => v !== ""))) { if (si === n - 1) done = true; u = Math.max(u, Math.min(n, si + 2)); }
+        for (let i = u; i < n; i++) rows[i] = rows[i].map(() => "");
+        extra.u = u; extra.done = done;
+      }
+      const ax = b.ax && typeof b.ax === "object" ? b.ax : {};
+      const label = (v) => String(v == null ? "" : v).replace(/\s+/g, " ").slice(0, DT_NAME);
+      p.tbl[t.id] = { rows, ax: { x: label(ax.x), y: label(ax.y) }, line: !!b.line, at: Date.now(), ...extra };
+    } else return json({ error: "bad request" }, 400);
+    p.at = Date.now();
+    await this.ctx.storage.put(key, p);
+    return json({ ok: true, progress: p });
+  }
+  // the teacher: every student's work on one self-paced lesson
+  async selfResults(lessonId) {
+    const id = /^[a-z0-9]{1,20}$/.test(lessonId) ? lessonId : "";
+    const l = id ? await this.ctx.storage.get("lesson:" + id) : null;
+    if (!l) return { error: "not found" };
+    const all = await this.ctx.storage.list({ prefix: "self:" + id + ":" });
+    const students = [];
+    for (const [k, v] of all) students.push({ code: k.slice(("self:" + id + ":").length), ...v });
+    students.sort((a, c) => a.code.localeCompare(c.code));
+    return { id, title: l.title, pages: l.pages || [], students };
   }
   // a sim on a lesson page reported an event (e.g. "level2Done"): remember it for the teacher's progress table
   async noteSimEvent(msg, stu) {

@@ -347,6 +347,9 @@ body.cl-paged .cl-qbtn { position: fixed; left: 50%; right: auto; bottom: 14px; 
 
 /* a lesson is one screen: students only see the page the teacher is on, so no Back/Next */
 #nav #back, #nav #next, #nav #navNote { display: none !important; }
+/* self-paced (/?self=<lesson id>): the student moves through the pages, so Back and Next show (Next only once the page is done) */
+body.cl-self #nav #back, body.cl-self #nav #next { display: inline-block !important; }
+body.cl-self #nav #next[hidden] { display: none !important; }
 
 /* group chat */
 .cl-gc { position: fixed; inset: 0; z-index: 55; pointer-events: none; font-size: 20px; }

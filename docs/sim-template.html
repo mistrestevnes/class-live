@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- the states this sim can show; Class Live (and the builder's "Sim shows" buttons) switch between them. Replace with your own. -->
+<meta name="classlive-states" content="info,activity">
+<title>Sim template</title>
+<style>
+html,body{margin:0;width:100%;height:100%;font-family:"Helvetica Neue",Arial,sans-serif;background:#dff0fa;color:#10261a}
+#box{position:absolute;left:40px;top:40px;font-size:22px}
+button{height:40px;padding:0 16px;font:600 20px Arial,sans-serif;background:#14663f;color:#fff;border:2px solid #0c3f27;border-radius:6px;cursor:pointer}
+</style></head><body>
+<div id="box"><p id="what"></p><input id="ans" type="text" aria-label="Your answer"> <button id="check">Check</button> <span id="note"></span></div>
+
+<!-- what this sim tells Class Live. Shown in the lesson builder's menus. -->
+<script type="application/json" id="classlive-events">
+{"events":{"work-complete":"tells Class Live whether the work on this page is done (complete true or false)"},"commands":{}}
+</script>
+<script>
+(function () {
+  'use strict';
+  var NAMES = ['info', 'activity'];   // same order as the classlive-states meta tag above
+  var state = 0;                      // which of NAMES is showing
+  var mode = 'class';                 // 'class' (the teacher runs it) or 'individual' (one student, self-paced)
+  var checked = false;                // the student has answered and pressed Check on this activity
+  var lastWork = null;
+  function $(id) { return document.getElementById(id); }
+
+  // ---- 1. is the work on this page done? Info has nothing to answer. The activity is done once the answer is typed AND checked.
+  function workDone() { return state === 1 ? checked && $('ans').value.trim() !== '' : true; }
+  function reportWork(force) {
+    var v = workDone();
+    if (!force && v === lastWork) return;       // only say it when it changes (or when asked)
+    lastWork = v;
+    try { parent.postMessage({ classliveEvent: 'work-complete', data: { complete: v } }, '*'); } catch (_) {}
+  }
+
+  function show() {
+    $('what').textContent = state === 0 ? 'Read this, then go to the next page.' : 'Type an answer, then press Check.';
+    $('ans').style.display = $('check').style.display = (state === 1) ? '' : 'none';
+    reportWork(false);                          // the state changed: say whether this one is done
+  }
+  function setState(i) { if (i === state) return; state = i; checked = false; $('ans').value = ''; $('note').textContent = ''; show(); }
+
+  $('check').onclick = function () { checked = true; $('note').textContent = 'Checked.'; reportWork(false); };
+  $('ans').addEventListener('input', function () { reportWork(false); });
+
+  // ---- 2. messages from Class Live
+  window.addEventListener('message', function (e) {
+    var d = e.data; if (!d || typeof d !== 'object') return;
+    if (d.classlive === 'state') {                       // the page changed which state the sim should show
+      var i = -1;
+      if (typeof d.n === 'number') i = d.n - 1; else if (typeof d.state === 'string') i = NAMES.indexOf(d.state);
+      if (i >= 0 && i < NAMES.length) setState(i);
+    } else if (d.classlive === 'mode') mode = d.mode === 'individual' ? 'individual' : 'class';
+    else if (d.classlive === 'getWork') reportWork(true); // "is this page done?": answer again, even if nothing changed
+  });
+  try { parent.postMessage({ classlive: 'getState' }, '*'); } catch (_) {}  // ask Class Live which state to start in
+
+  show();
+  reportWork(true);                                      // once when the sim loads
+})();
+</script>
+</body></html>

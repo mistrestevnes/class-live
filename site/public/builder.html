@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Lesson builder</title>
-<link rel="stylesheet" href="app.css?v=68">
+<link rel="stylesheet" href="app.css?v=69">
 <link rel="stylesheet" href="teacher.css?v=16">
 <link rel="stylesheet" href="aerolab.css?v=6">
 <style>
@@ -12,13 +12,14 @@
   html.builder body { overflow: hidden; }
   .b-top { flex: none; margin: 0 0 8px; gap: 10px; flex-wrap: nowrap; }
   .b-top .t-title-input { flex: 1; min-width: 120px; }
-  .b-canvas { flex: 1; min-height: 0; overflow: hidden; margin: 0; padding: 76px var(--padR, 350px) 64px 40px; }
+  .b-canvas { flex: 1; min-height: 0; overflow: hidden; margin: 0; padding: 46px var(--padR, 330px) 12px 12px; }
   .b-canvas { position: relative; }
   .t-cb-sim .t-body, .t-cb-sim .t-body * { pointer-events: none !important; }
-  #bStateNum { position: absolute; left: 40px; right: var(--padR, 350px); top: 22px; text-align: center; font: 700 30px Helvetica, Arial, sans-serif; line-height: 1.1; pointer-events: none; }
-  .b-sheet { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
-  .b-sheet { display: block; overflow: auto; }
-  .b-frame { width: 1366px; height: 599px; margin: 0 auto; display: flex; background: var(--aero-page); position: relative; flex: none; box-shadow: 0 3px 16px rgba(0, 0, 0, .35); }
+  #bStateNum { position: absolute; left: 12px; right: var(--padR, 330px); top: 8px; text-align: center; font: 700 30px Helvetica, Arial, sans-serif; line-height: 1.1; pointer-events: none; }
+  /* never scrolls: the stage (the student page at 1366 x 599) is shrunk as a whole to fit the room beside the panels (fitStage), never made bigger */
+  .b-sheet { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .b-fitwrap { position: relative; flex: none; width: 1366px; height: 599px; }
+  .b-frame { width: 1366px; height: 599px; margin: 0; display: flex; background: var(--aero-page); position: absolute; left: 0; top: 0; transform-origin: 0 0; flex: none; box-shadow: 0 3px 16px rgba(0, 0, 0, .35); }
   .b-cvarea { flex: 1; min-width: 0; height: 100%; position: relative; overflow: hidden; }
   .b-cvarea > .t-fit { margin: 0; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
   .b-sbar { margin: 44px 12px 60px 0 !important; width: 267px !important; }
@@ -201,7 +202,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=61"></script>
+<script src="common.js?v=62"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -296,7 +297,7 @@ function makeWin(win, onToggle) {
 }
 function fitCanvas() {
   const w = $("winTools");
-  $("bCanvas").style.setProperty("--padR", (w.hidden ? 40 : w.offsetWidth + 56) + "px"); // the page uses all the room left of the tools window
+  $("bCanvas").style.setProperty("--padR", (w.hidden ? 12 : w.offsetWidth + 30) + "px"); // the page uses all the room left of the tools window
 }
 makeWin($("winTools"), fitCanvas);
 
@@ -426,6 +427,7 @@ function addState(copy) {
     copies.push(c);
   }
   pg.blocks.push(...copies);
+  if (copy && pg.bgImg && pg.bgImg[from]) pg.bgImg[st.id] = JSON.parse(JSON.stringify(pg.bgImg[from])); // the copy starts with the same background picture
   // the new state goes right after the one you were on; the ones after it move up one
   pg.states.splice(Math.max(0, pg.states.findIndex((x) => x.id === from)) + 1, 0, st);
   // states that still have their automatic name are renumbered to their new place; names you typed stay
@@ -491,7 +493,8 @@ const BG_SWATCHES = ["#F7F4EE", "#FFFFFF", "#DDEBE3", "#DCE8F5", "#FBF3D5", "#12
 const INK_SWATCHES = ["#12291F", "#000000", "#FFFFFF", "#1E5E46", "#8A5A00", "#B3261E", "#1F4E9C"];
 let fitBox = null, stageRO = null;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const scale = () => parseFloat(fitBox && fitBox.style.getPropertyValue("--s")) || 0.6;
+let FIT = 1; // how much the whole stage is shrunk to fit the window (1 = true size)
+const scale = () => (parseFloat(fitBox && fitBox.style.getPropertyValue("--s")) || 0.6) * FIT;
 const simName = (url) => { const m = (url || "").match(/^\/sim\/([a-z0-9]+)$/); const x = m && simsCache && simsCache.find((q) => q.id === m[1]); return x ? x.name : url || ""; };
 const videoName = (id) => { const x = videosCache && (videosCache.videos || []).find((v) => v.id === id); return x ? x.name : "Video chosen"; };
 const EDIT = { simName, videoName, simPreview: true };
@@ -504,13 +507,26 @@ function renderAll() { renderPages(); renderStates(); renderStage(); renderTools
 // page and everything in the sidebar shows at the size students see. If the window is smaller, the stage scrolls.
 const FRAME_W = 1366, FRAME_H = 599, SIDE_W = 267, SIDE_W_WIDE = 313, SIDE_GAP = 12; // the student sidebar: app.css .cl-side on a 1366-wide screen
 let ST = { s: 1, kx: 1, ky: 1, cw: CANVAS_W, ch: CANVAS_H, fill: null };
+// Never scroll: the stage is the student page at true size (1366 x 599) when the window has room beside the panels, and is
+// shrunk as a whole (nothing changes shape) when it doesn't. Runs when the page is drawn and whenever the room changes.
+function fitStage() {
+  const sheet = $("bSheet"), wrap = sheet.firstElementChild;
+  if (!wrap || !wrap.classList.contains("b-fitwrap")) return;
+  const w = sheet.clientWidth, h = sheet.clientHeight;
+  if (!w || !h) return;
+  FIT = Math.max(0.2, Math.min(1, w / FRAME_W, h / FRAME_H));
+  wrap.style.width = FRAME_W * FIT + "px"; wrap.style.height = FRAME_H * FIT + "px";
+  wrap.firstElementChild.style.transform = FIT < 1 ? "scale(" + FIT + ")" : "";
+  if (fitBox) fitBox.style.setProperty("--is", String(1 / ((parseFloat(fitBox.style.getPropertyValue("--s")) || 1) * FIT))); // handles keep their size on screen
+}
+new ResizeObserver(fitStage).observe($("bSheet"));
 function renderStage() {
   const page = ed.pages[edPage];
   canvasify(page);
   const sid = curSid();
   if (edSel && (!page.blocks.includes(edSel) || !blockShowsIn(edSel, sid))) edSel = null;
   const bg = safeColor(page.bg) || CANVAS_BG;
-  const cv = el("div", { class: "cl-canvas t-canvas", style: "background:" + bg + ";color:" + autoInk(bg) });
+  const cv = el("div", { class: "cl-canvas t-canvas", style: "background:" + bgCss(bg, bgImageOf(page, sid)) + ";color:" + autoInk(bg) });
   // the student page: the page's one sim fills the whole page area
   const sims = page.blocks.filter((b) => b.type === "sim" && blockShowsIn(b, sid));
   ST.fill = sims.length === 1 ? sims[0] : null;
@@ -525,8 +541,8 @@ function renderStage() {
   const sideList = page.blocks.filter((b) => blockShowsIn(b, sid) && isSideBlock(b));
   const area = el("div", { class: "b-cvarea" }, fitBox);
   const frame = el("div", { class: "b-frame" }, area, sideList.length ? sidebarEdit(page, sideList) : null);
-  const sheet = $("bSheet"), keepX = sheet.scrollLeft, keepY = sheet.scrollTop, same = sheet._key === edPage + "|" + sid;
-  sheet.replaceChildren(frame);
+  const sheet = $("bSheet");
+  sheet.replaceChildren(el("div", { class: "b-fitwrap" }, frame));
   sheet._key = edPage + "|" + sid;
   // the page area's size decides the scale, as on the student page (text keeps its size; boxes spread to fill the area).
   // Worked out from the student page's sizes, not measured, so it is right even before the stage is on screen.
@@ -538,8 +554,7 @@ function renderStage() {
   fitBox.style.setProperty("--s", String(s)); fitBox.style.setProperty("--is", String(1 / s));
   cv.style.width = ST.cw + "px"; cv.style.height = ST.ch + "px";
   page.blocks.forEach((b) => { if (blockShowsIn(b, sid) && !isSideBlock(b)) placeEl(b); });
-  // a narrow window: keep the scroll where it was; on another page, show the sidebar if it is off to the right
-  if (same) { sheet.scrollLeft = keepX; sheet.scrollTop = keepY; } else sheet.scrollLeft = sideList.length ? sheet.scrollWidth : 0;
+  fitStage();
   syncSimStates(fitBox, page, sid);
   requestAnimationFrame(() => { fitBox.querySelectorAll("textarea.t-in").forEach(grow); markOverflow(); for (const t of document.querySelectorAll(".b-sidetxt")) growSide(t); });
 }
@@ -1015,6 +1030,24 @@ async function fitImageBox(b) { // the box takes the picture's shape, keeping it
 }
 
 let bgOpen = false;
+// a background picture for this page (each page can have its own); it covers the page area, centered, trimmed at the edges
+function bgPictureField(page) {
+  const sid = curSid(), id = bgImageOf(page, sid);
+  const status = el("span", { class: "aero-muted" });
+  const file = el("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
+    const f = file.files[0]; if (!f) return;
+    status.textContent = "Uploading…";
+    try { const imageId = await uploadImage(f); (page.bgImg ||= {})[sid] = { imageId }; changed(); renderStage(); renderTools(); }
+    catch (e) { status.textContent = e.message; }
+  } });
+  return el("div", { class: "cl-field", style: "margin-top:8px" }, el("span", { text: "Background picture (this page only)" }),
+    id ? el("img", { class: "t-thumb", src: "/img/" + id, alt: "", style: "width:100%;display:block;margin-bottom:6px" }) : null,
+    el("div", { class: "t-row", style: "gap:6px;flex-wrap:wrap" },
+      el("button", { class: "t-small", text: id ? "Replace picture" : "Choose picture", onclick: () => file.click() }),
+      id ? el("button", { class: "t-small", text: "Remove", onclick: () => { delete page.bgImg[sid]; if (!Object.keys(page.bgImg).length) delete page.bgImg; changed(); renderStage(); renderTools(); } }) : null,
+      status, file),
+    el("p", { class: "t-hint", text: "The picture covers the whole page, centered. Whatever sticks out past the edges is trimmed; it is never stretched." }));
+}
 function renderTools() {
   requestAnimationFrame(fitCanvas);
   $("winTools").classList.remove("b-adding");
@@ -1024,7 +1057,7 @@ function renderTools() {
     $("winTools").classList.add("b-adding");
     const hasPoll = !!pollIn(page, curSid()); // a page of the lesson that already shows a poll
     const locked = pageNeedsSide(page);
-    const bgBox = el("div", { hidden: !bgOpen }, colorField("Page background", page.bg, (c) => { page.bg = c; changed(); renderStage(); }, BG_SWATCHES));
+    const bgBox = el("div", { hidden: !bgOpen, style: "max-width:235px" }, colorField("Page background", page.bg, (c) => { page.bg = c; changed(); renderStage(); }, BG_SWATCHES), bgPictureField(page));
     tools.replaceChildren(
       el("div", { class: "b-pal" }, ...PALETTE.map(([type, label]) => {
         const off = type === "poll" && hasPoll;
