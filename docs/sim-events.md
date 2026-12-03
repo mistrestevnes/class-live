@@ -69,7 +69,7 @@ These two names are handled by the page and are not recorded as sim events for t
 
 ## Self-paced lessons (one student, no class running)
 
-A lesson can be run two ways from the same file: with the teacher in a class, or by one student on their own (the student opens `/?self=<lesson id>`; the teacher's Lessons list has a **Self-paced** button with that link and each student's progress). On their own, the student moves through the lesson's pages with **Back** and **Next**; the last page ends with **Done**. Class Live draws those buttons, never the sim. A page's questions open by themselves, and every student's page, answers, tables and graphs are saved under their login.
+A lesson can be run two ways from the same file: with the teacher in a class, or by one student on their own (the student opens `/?self=<lesson id>`; the teacher's Lessons list has a **Self-paced** button with that link and each student's progress). On their own, the student moves through the lesson's pages with **Back** and **Next**; the last page has no button (finishing it is saved on its own). Class Live draws those buttons, never the sim. A page's questions open by themselves, and every student's page, answers, tables and graphs are saved under their login.
 
 **Next** appears when everything on the page is done: every question on it answered, every data table on it filled in (a table is filled in when it has at least one row, no half-filled rows; a "Trials in order" table when its last trial is saved), and every sim on it has said its own work is done. A student can always go back, and can go forward again over pages they already finished without redoing them.
 

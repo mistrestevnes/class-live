@@ -1569,9 +1569,11 @@ function selfNav() {
   const done = selfComplete();
   if (done && SP.prog.reached < SP.cur + 1) { SP.prog.reached = SP.cur + 1; selfPost({ kind: "pos", step: SP.cur, reached: SP.prog.reached }); }
   $("back").disabled = SP.cur <= 0;
-  $("next").hidden = !(done || SP.cur < SP.prog.reached);
+  // the last page has no Next or Done button; finishing it is saved on its own
+  if (last && done && !SP.prog.finished) { SP.prog.finished = true; selfPost({ kind: "pos", step: SP.cur, reached: SP.steps.length, finished: true }); }
+  $("next").hidden = last || !(done || SP.cur < SP.prog.reached);
   $("next").disabled = false;
-  $("next").textContent = last ? "Done" : "Next ▶";
+  $("next").textContent = "Next ▶";
   $("navNote").textContent = "";
   $("pageNum").textContent = "Page " + (SP.cur + 1) + " of " + SP.steps.length;
 }
@@ -1653,14 +1655,9 @@ function enterSelf() {
   link.start = selfStart;
   link.send = selfSend;
   $("back").onclick = () => selfGoto(SP.cur - 1);
-  $("next").onclick = async () => {
-    if (!SP || $("next").hidden) return;
-    if (SP.cur < SP.steps.length - 1) { selfGoto(SP.cur + 1); return; }
-    dtFlush();
-    SP.prog.finished = true;
-    $("next").disabled = true;
-    await selfPost({ kind: "pos", step: SP.cur, reached: SP.steps.length, finished: true });
-    location.href = TPREV ? "/teacher" : "/beta/"; // the student's dashboard, once there is one
+  $("next").onclick = () => {
+    if (!SP || $("next").hidden || SP.cur >= SP.steps.length - 1) return;
+    selfGoto(SP.cur + 1);
   };
 }
 if (SELF) enterSelf();
