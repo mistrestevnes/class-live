@@ -998,7 +998,10 @@ export class Classroom extends DurableObject {
         const from = Math.max(0, Math.min(Math.floor(Number(msg.from)) || 0, lesson.pages.length - 1)); // the page this lesson starts on
         this.live = this.newLive(pd, lesson, from, keep);
         this.liveLesson = lesson;
-        this.autoStage(lesson.pages[from], this.stateNow(lesson.pages[from])); // the first page's question set to appear by itself
+        // "individual": every student works through the lesson at their own pace (their own page, answers and tables are saved per student);
+        // the class doesn't run its pages or questions
+        if (msg.mode === "individual") this.live.mode = "individual";
+        else this.autoStage(lesson.pages[from], this.stateNow(lesson.pages[from])); // the first page's question set to appear by itself
         if (!keep) { this.sq = []; this.act = {}; }
         this.sev = {}; this.tbl = {};
         await this.ctx.storage.put("live", this.live);
@@ -2069,6 +2072,7 @@ export class Classroom extends DurableObject {
     }
     if (a && a.blockId) a.prev = (blockAns[a.blockId] || []).slice(0, -1);
     return { ...this.lessonState(sid, inb), now: Date.now(), ...sh, sky: this.sky, signedIn: !!stu, me: stu ? stu.name : null, q: this.studentQuestion(stu), zodiac: this.zodiac,
+      indiv: inb && this.live && this.live.mode === "individual" && this.live.lessonId ? this.live.lessonId : "",
       gc: inb ? this.gcFor(stu) : null,
       spMine: inb ? this.spMine(stu) : {},
       tblMine: inb ? this.tblMine(stu) : {},

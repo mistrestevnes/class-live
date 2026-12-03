@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="aerolab.css?v=6">
 <style>
 /* self-paced lesson panel under a lesson in the list */
+html.teacher .t-slesson .t-small[aria-pressed="true"] { background: var(--aero-emerald, #1f6b4f); color: #fff; }
 html.teacher .t-selfbox { margin: -2px 0 6px; padding: 8px 10px; border: 1px solid var(--aero-line); border-radius: var(--aero-radius-sm); background: #FFFFFF; font-size: 12px; font-weight: 700; }
 html.teacher .t-selfbox .t-selflink { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 html.teacher .t-selfbox .t-selflink input { flex: 1; min-width: 260px; font: 700 12px/1.2 inherit; padding: 3px 6px; }
@@ -454,6 +455,57 @@ async function showHome() {
   ); return row; }));
 }
 
+// each student's progress and answers in a self-paced lesson (roster: class list codes to show even if they haven't started)
+async function fillSelfResults(out, lessonId, roster) {
+  if (!out.childElementCount) out.replaceChildren(el("span", { class: "aero-muted", text: "Loading…" }));
+  let r;
+  try { r = await tapi("/api/selfresults?lesson=" + encodeURIComponent(lessonId)); } catch (e) { out.replaceChildren(el("span", { text: e.message })); return; }
+  const steps = r.pages.reduce((n, pg) => { const all = pageStates(pg), on = all.filter((x) => !x.off); return n + (on.length ? on : all).length; }, 0);
+  const blocks = r.pages.flatMap((pg) => pg.blocks || []);
+  const qs = blocks.filter((b) => b && b.type === "question" && b.kind !== "gc" && b.id && String(b.prompt || "").trim());
+  const tbs = blocks.filter((b) => b && b.type === "table" && b.id);
+  const have = new Map(r.students.map((x) => [x.code, x]));
+  let list = r.students.slice();
+  if (roster) { list = roster.map((c) => have.get(c) || { code: c, none: true }); }
+  if (!list.length) { out.replaceChildren(el("span", { class: "aero-muted", text: "No student has opened this lesson yet." })); return; }
+  if (roster) list.sort((a, b) => (lastFirst(names[a.code]) || a.code).localeCompare(lastFirst(names[b.code]) || b.code, undefined, { sensitivity: "base" }));
+  const short = (t, n) => (String(t).length > n ? String(t).slice(0, n) + "…" : String(t));
+  const head = el("tr", {}, el("th", { text: "Student" }), el("th", { text: "Progress" }),
+    ...qs.map((q) => el("th", { title: q.prompt, text: short(q.prompt, 40) })),
+    ...tbs.map((t) => el("th", { text: (t.title || "Data table") + " (rows)" })));
+  const rows = list.map((s) => el("tr", {},
+    el("td", { title: s.code, text: lastFirst(names[s.code]) || s.code }),
+    el("td", { text: s.none ? "Not started" : s.finished ? "Finished" : "Page " + (Math.min(s.step, Math.max(steps - 1, 0)) + 1) + " of " + steps }),
+    ...qs.map((q) => { const a = (s.ans || {})[q.id]; return el("td", { text: a && a.text ? a.text + (a.done ? "" : " (not submitted)") : "" }); }),
+    ...tbs.map((t) => { const d = (s.tbl || {})[t.id]; return el("td", { text: d ? String((d.rows || []).filter((x) => x.some((c) => c !== "")).length) : "" }); })));
+  out.replaceChildren(el("table", {}, head, ...rows));
+}
+// Control room while a lesson runs as "individual": no pages to run; each student's progress instead, refreshed every few seconds
+let indivAt = 0;
+function renderIndividual(live, lesson) {
+  const box = $("lvPage");
+  $("lvPlanBox").hidden = true;
+  $("lvView").hidden = $("lvCtl").hidden = true;
+  box.hidden = false; box._startKey = null;
+  $("lvTitle").textContent = "Control room · " + lesson.title + (live.periodName ? " · " + live.periodName : "");
+  $("lvLive").className = "t-livestate on";
+  $("lvLive").textContent = "Individual work · started " + new Date(live.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  $("lvPages").replaceChildren();
+  let out = box.querySelector(".t-indiv-out");
+  if (!out || box.dataset.indiv !== live.sessionId) {
+    box.dataset.indiv = live.sessionId;
+    out = el("div", { class: "t-selfscroll t-indiv-out" });
+    box.replaceChildren(el("h2", { class: "t-start-h", text: "Individual work: " + lesson.title }),
+      el("p", { class: "t-hint", text: "Each student works through the lesson at their own pace. Questions open on their own, and their work is saved. It carries on after class ends. Use End lesson when you are done here." }), out);
+    indivAt = 0;
+  }
+  if (Date.now() - indivAt > 5000) {
+    indivAt = Date.now();
+    const roster = (tstate.students || []).filter((x) => x.cls && x.cls === live.periodName).map((x) => x.code);
+    fillSelfResults(out, live.lessonId, roster.length ? roster : null);
+  }
+}
+
 // A lesson students work through alone: the link to give them, and each student's progress and answers.
 async function toggleSelfPaced(l, row) {
   const old = row.nextElementSibling;
@@ -468,26 +520,7 @@ async function toggleSelfPaced(l, row) {
   const out = el("div", { class: "t-selfscroll" });
   box.append(linkRow, out);
   row.after(box);
-  async function fill() {
-    out.replaceChildren(el("span", { class: "aero-muted", text: "Loading…" }));
-    let r;
-    try { r = await tapi("/api/selfresults?lesson=" + encodeURIComponent(l.id)); } catch (e) { out.replaceChildren(el("span", { text: e.message })); return; }
-    const steps = r.pages.reduce((n, pg) => { const all = pageStates(pg), on = all.filter((x) => !x.off); return n + (on.length ? on : all).length; }, 0);
-    const blocks = r.pages.flatMap((pg) => pg.blocks || []);
-    const qs = blocks.filter((b) => b && b.type === "question" && b.kind !== "gc" && b.id && String(b.prompt || "").trim());
-    const tbs = blocks.filter((b) => b && b.type === "table" && b.id);
-    if (!r.students.length) { out.replaceChildren(el("span", { class: "aero-muted", text: "No student has opened this lesson yet." })); return; }
-    const short = (t, n) => (String(t).length > n ? String(t).slice(0, n) + "…" : String(t));
-    const head = el("tr", {}, el("th", { text: "Student" }), el("th", { text: "Progress" }),
-      ...qs.map((q) => el("th", { title: q.prompt, text: short(q.prompt, 40) })),
-      ...tbs.map((t) => el("th", { text: (t.title || "Data table") + " (rows)" })));
-    const rows = r.students.map((s) => el("tr", {},
-      el("td", { title: s.code, text: lastFirst(names[s.code]) || s.code }),
-      el("td", { text: s.finished ? "Finished" : "Page " + (Math.min(s.step, Math.max(steps - 1, 0)) + 1) + " of " + steps }),
-      ...qs.map((q) => { const a = (s.ans || {})[q.id]; return el("td", { text: a && a.text ? a.text + (a.done ? "" : " (not submitted)") : "" }); }),
-      ...tbs.map((t) => { const d = (s.tbl || {})[t.id]; return el("td", { text: d ? String((d.rows || []).filter((x) => x.some((c) => c !== "")).length) : "" }); })));
-    out.replaceChildren(el("table", {}, head, ...rows));
-  }
+  const fill = () => fillSelfResults(out, l.id);
   fill();
 }
 
@@ -1210,6 +1243,8 @@ function renderLive() {
     askDraft = null; renderAsk();
     return;
   }
+  if (live.mode === "individual") { renderIndividual(live, lesson); $("lvStudents").textContent = presence.count + (presence.count === 1 ? " student" : " students"); return; }
+  $("lvPlanBox").hidden = false; delete $("lvPage").dataset.indiv;
   notesBox.hidden = false;
   if (lvSession !== live.sessionId) { lvSession = live.sessionId; lvSelected = live.from || 0; lvLastUnlocked = live.unlocked; notesShow(live.lessonId, live.periodId || ""); }
   else if (notes.lesson !== live.lessonId) notesShow(live.lessonId, live.periodId || "");
@@ -1338,11 +1373,11 @@ async function renderStart(force) {
   box.classList.remove("t-pvmode");
   const ordered = periods.slice().sort((a, b) => (parseInt(a.name, 10) || 99) - (parseInt(b.name, 10) || 99) || a.name.localeCompare(b.name));
   if (startPick.block && !periods.some((p) => p.id === startPick.block)) startPick.block = null;
-  const key = JSON.stringify(["out", startPick.block, startPick.lesson, !!startPick.full, ordered.map((p) => p.id + p.name), lessons.map((l) => [l.id, l.title, l.level])]);
+  const key = JSON.stringify(["out", startPick.mode, startPick.block, startPick.lesson, !!startPick.full, ordered.map((p) => p.id + p.name), lessons.map((l) => [l.id, l.title, l.level])]);
   if (box._startKey === key) return;
   box._startKey = key;
   const blk = periods.find((p) => p.id === startPick.block);
-  const startWith = (lessonId, from) => link.send({ t: "start", lessonId, periodId: startPick.block || null, from: from || 0 });
+  const startWith = (lessonId, from) => link.send({ t: "start", lessonId, periodId: startPick.block || null, from: from || 0, mode: startPick.mode === "individual" ? "individual" : undefined });
   const lessonRow = (l) => {
     const open = startPick.lesson === l.id;
     const row = el("div", { class: "t-slesson" + (open ? " open" : "") },
@@ -1358,7 +1393,10 @@ async function renderStart(force) {
     const grid = el("div", { class: "t-spages t-spages-stack" });
     row.append(
       el("div", { class: "t-row", style: "margin:10px 0" },
-        el("button", { class: "aero-btn-primary t-sgo", text: "Start " + (blk ? blk.name : "class") + " with this lesson", onclick: () => startWith(l.id, 0) }),
+        el("span", { class: "t-hint", text: "Run it:" }),
+        el("button", { class: "t-small", text: "Guided", "aria-pressed": String(startPick.mode !== "individual"), title: "You run the pages and questions for the whole class", onclick: () => { startPick.mode = "guided"; box._startKey = null; renderStart(); } }),
+        el("button", { class: "t-small", text: "Individual", "aria-pressed": String(startPick.mode === "individual"), title: "Each student works through it at their own pace", onclick: () => { startPick.mode = "individual"; box._startKey = null; renderStart(); } }),
+        el("button", { class: "aero-btn-primary t-sgo", text: "Start " + (blk ? blk.name : "class") + " with this lesson" + (startPick.mode === "individual" ? " (individual)" : ""), onclick: () => startWith(l.id, 0) }),
         V2 ? el("button", { class: "t-sgo", text: "Preview", title: "Step through the lesson as students will see it", onclick: () => { startPick.preview = { i: 0 }; box._startKey = null; renderStart(); } }) : null,
         el("span", { class: "t-hint", text: "The lesson\u2019s pages, in order" })),
       grid);
@@ -1407,7 +1445,7 @@ function renderStartRoster() {
     el("p", { class: "t-roster-n", text: n + " of " + rows.length + " signed in" }),
     el("ul", {}, ...rows.map((x) => el("li", { class: x.connected ? "on" : "", title: x.code, text: x.name + (x.connected ? "" : " · not signed in") }))));
 }
-const startPick = { block: null, lesson: null, full: null, pages: new Set(), preview: null };
+const startPick = { mode: "guided", block: null, lesson: null, full: null, pages: new Set(), preview: null };
 // second version of the Control room (/teacher2): a lesson can be previewed before class
 const V2 = /^\/teacher2/.test(location.pathname) || new URLSearchParams(location.search).has("v2");
 let pvwFrame = null, pvwReady = false, pendingState = null;

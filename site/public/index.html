@@ -180,7 +180,9 @@ let pulse = false;
 const $ = (id) => document.getElementById(id);
 // /?self=<lesson id>: one student works through a lesson alone, in order (no class, no teacher). See "self-paced mode" below.
 const TPREV = new URLSearchParams(location.search).has("tpreview"); // a teacher walking through a self-paced lesson: nothing is saved
-const SELF = (new URLSearchParams(location.search).get("self") || "").replace(/[^A-Za-z0-9]/g, "");
+let SELF = (new URLSearchParams(location.search).get("self") || "").replace(/[^A-Za-z0-9]/g, "");
+let SELFCLASS = false;      // the teacher started this lesson as "individual" in class (no link): the student page switches itself
+let selfApplying = false;
 
 const link = new Link({
   wsUrl: () => (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?role=student&sid=" + sid + "&page=" + page + tok(),
@@ -205,6 +207,8 @@ function showMode(mode) {
 
 function apply(s) {
   if (stoken && s.signedIn === false) return signOut(); // code removed or signed out by the teacher
+  if (!SELF && s.indiv && stoken) { enterIndividual(s.indiv); return; }
+  if (SELFCLASS && !selfApplying) { individualWatch(s); return; }
   const prevUnlocked = lastUnlocked;
   state = s;
   if (typeof s.now === "number") clockSkew = s.now - Date.now();
@@ -1558,7 +1562,7 @@ function selfBuild() {
     stateOf: { [pg.id]: st.sid }, staged: null, now: Date.now(), paused: false, qpaused: false, ask, show: null, signedIn: true, me: "", spMine: {}, tblMine: SP.prog.tbl,
     blockAns: {}, myQs: [], myFb: [], gc: null, spExtra: {} };
 }
-function selfRefresh() { apply(selfBuild()); }
+function selfRefresh() { selfApplying = true; try { apply(selfBuild()); } finally { selfApplying = false; } }
 function selfNav() {
   if (!SP) return;
   const last = SP.cur === SP.steps.length - 1;
@@ -1643,7 +1647,7 @@ async function selfStart() {
     showMode("offline");
   }
 }
-if (SELF) {
+function enterSelf() {
   document.body.classList.add("cl-self");
   if (TPREV) { const t = document.createElement("div"); t.textContent = "Teacher preview: nothing is saved"; t.style.cssText = "position:fixed;top:4px;left:50%;transform:translateX(-50%);background:#f3d98b;color:#222;font:700 14px system-ui;padding:3px 12px;border-radius:6px;z-index:99"; document.body.append(t); }
   link.start = selfStart;
@@ -1658,6 +1662,17 @@ if (SELF) {
     await selfPost({ kind: "pos", step: SP.cur, reached: SP.steps.length, finished: true });
     location.href = TPREV ? "/teacher" : "/beta/"; // the student's dashboard, once there is one
   };
+}
+if (SELF) enterSelf();
+// the class was started "individual": no link; each student's page turns into the self-paced view. Their work carries on after the class ends.
+function enterIndividual(id) {
+  SELF = String(id).replace(/[^A-Za-z0-9]/g, ""); SELFCLASS = true;
+  enterSelf();
+  selfStart();
+}
+// while a student works in an individual class: if the teacher starts a different lesson, this page goes back to following the class
+function individualWatch(s) {
+  if (s.live && ((s.indiv && s.indiv !== SELF) || (!s.indiv && s.pages && s.pages.length))) location.reload();
 }
 
 // Preview: the teacher's lesson editor shows this real page in a frame and feeds it the lesson. Nothing is sent anywhere.
