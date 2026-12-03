@@ -902,9 +902,48 @@ export class Classroom extends DurableObject {
   // Serves the page with the Class Live freeze script added at the top, so Pause and
   // pushed questions freeze it (skipped only when the sim already has the freeze script pasted in).
   async serveSim(id) {
+    // a big sim (one with a video built into it) is sent in pieces: turning it all into text and back used up the server's memory (error 1101)
+    if (this.env.VIDEOS && !(await this.ctx.storage.get("sim:" + String(id).replace(/[^a-z0-9]/g, "")))) {
+      const obj = await this.env.VIDEOS.get("s/" + String(id).replace(/[^a-z0-9]/g, ""));
+      if (obj && obj.size > 3000000) return this.serveBigSim(obj);
+      if (obj) { const html = await obj.text(); return this.serveSimHtml(html); }
+    }
     const sim = await this.getSimHtml(id);
     if (!sim) return new Response("That sim was not found.", { status: 404 });
-    let html = sim.html;
+    return this.serveSimHtml(sim.html);
+  }
+  // where the two Class Live scripts go in a page's beginning, and which of them it still needs
+  simInjection(head) {
+    const tags = []; // freeze first, then roundRect: the same order the in-memory path gives
+    if (!/Class Live freeze/.test(head)) tags.push("<script>" + FREEZE_JS + "</script>");
+    if (!/Class Live roundRect/.test(head)) tags.push("<script>" + ROUNDRECT_JS + "</script>");
+    let at = 0;
+    let m = head.match(/<head[^>]*>/i) || head.match(/<html[^>]*>/i);
+    if (m) at = m.index + m[0].length;
+    else { m = head.match(/^\s*<!doctype[^>]*>/i); if (m) at = m[0].length; }
+    return { at, tag: tags.join("") };
+  }
+  async serveBigSim(obj) {
+    const reader = obj.body.getReader();
+    let first = new Uint8Array(0);
+    while (first.length < 65536) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const n = new Uint8Array(first.length + value.length); n.set(first); n.set(value, first.length); first = n;
+    }
+    // one character per byte, so a position in this text is a position in the bytes
+    const { at, tag } = this.simInjection(new TextDecoder("latin1").decode(first));
+    const tb = new TextEncoder().encode(tag);
+    const out = new Uint8Array(first.length + tb.length);
+    out.set(first.subarray(0, at)); out.set(tb, at); out.set(first.subarray(at), at + tb.length);
+    const body = new ReadableStream({
+      start(c) { c.enqueue(out); },
+      async pull(c) { const { done, value } = await reader.read(); if (done) c.close(); else c.enqueue(value); },
+      cancel() { return reader.cancel(); },
+    });
+    return new Response(body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+  }
+  serveSimHtml(html) {
     // older school Chromebooks (Chrome before 99) have no canvas roundRect; without it a sim that uses it stops drawing
     if (!/Class Live roundRect/.test(html)) {
       const tag = "<script>" + ROUNDRECT_JS + "</script>";
