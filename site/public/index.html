@@ -179,6 +179,7 @@ let pulse = false;
 
 const $ = (id) => document.getElementById(id);
 // /?self=<lesson id>: one student works through a lesson alone, in order (no class, no teacher). See "self-paced mode" below.
+const TPREV = new URLSearchParams(location.search).has("tpreview"); // a teacher walking through a self-paced lesson: nothing is saved
 const SELF = (new URLSearchParams(location.search).get("self") || "").replace(/[^A-Za-z0-9]/g, "");
 
 const link = new Link({
@@ -1530,13 +1531,18 @@ function selfWaitSim() {
   selfPending = SP.pages[st.pi].blocks.some((b) => b && b.type === "sim" && blockShowsIn(b, st.sid)) ? Date.now() + 1800 : 0;
   if (selfPending) setTimeout(selfNav, 1900);
 }
+// the teacher chooses per page when Next appears (the page's "next" setting): now, work (questions and tables), sim, or everything (default)
 function selfComplete() {
   const st = SP.steps[SP.cur], pg = SP.pages[st.pi];
+  const how = ((pageStates(pg).find((x) => x.id === st.sid)) || {}).next || "all";
+  if (how === "now") return true;
+  const hasSim = pg.blocks.some((b) => b && b.type === "sim" && blockShowsIn(b, st.sid));
+  const workOk = () => selfQs(pg, st.sid).every((b) => (SP.prog.ans[b.id] || {}).done) && selfTables(pg, st.sid).every(selfTableDone);
+  const simOk = () => { for (const [f, v] of selfSim) if (f.isConnected && !v) return false; return true; };
+  if (how === "work") return workOk();
+  if (how === "sim") return !hasSim || (selfSim.size > 0 && simOk()); // the sim must say so itself; no waiting period
   if (selfPending && Date.now() < selfPending && !selfSim.size) return false;
-  if (!selfQs(pg, st.sid).every((b) => (SP.prog.ans[b.id] || {}).done)) return false;
-  if (!selfTables(pg, st.sid).every(selfTableDone)) return false;
-  for (const [f, v] of selfSim) if (f.isConnected && !v) return false;
-  return true;
+  return workOk() && simOk();
 }
 function selfBuild() {
   const st = SP.steps[SP.cur], pg = SP.pages[st.pi];
@@ -1584,6 +1590,7 @@ function selfGoto(i) {
 // saved in order, one at a time; a failed save is tried again once
 let selfChain = Promise.resolve();
 function selfPost(body) {
+  if (TPREV) return selfChain;
   const send = () => api("/api/self", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stoken, lesson: SELF, ...body }) });
   selfChain = selfChain.then(() => send().catch((x) => { if (x.status === 401) return signOut(); return new Promise((r) => setTimeout(r, 2000)).then(send).catch(() => showToast("Your work could not be saved. Check your connection.", 4000)); }));
   return selfChain;
@@ -1617,7 +1624,8 @@ async function selfStart() {
   $("waiting").querySelector("h1").textContent = "Loading your lesson";
   $("waiting").querySelector("p").textContent = "";
   try {
-    const r = await api("/api/self?lesson=" + encodeURIComponent(SELF) + "&stoken=" + encodeURIComponent(stoken));
+    const r = TPREV ? await api("/api/selfpreview?lesson=" + encodeURIComponent(SELF), { headers: { "x-token": store("cl_token") || "" } })
+      : await api("/api/self?lesson=" + encodeURIComponent(SELF) + "&stoken=" + encodeURIComponent(stoken));
     // group chat and polls need a class, so they don't appear when a student works alone
     const pages = (r.pages || []).map((pg) => ({ ...pg, blocks: (pg.blocks || []).filter((b) => b && b.type !== "poll" && !(b.type === "question" && b.kind === "gc")) }));
     const steps = selfSteps(pages);
@@ -1637,6 +1645,7 @@ async function selfStart() {
 }
 if (SELF) {
   document.body.classList.add("cl-self");
+  if (TPREV) { const t = document.createElement("div"); t.textContent = "Teacher preview: nothing is saved"; t.style.cssText = "position:fixed;top:4px;left:50%;transform:translateX(-50%);background:#f3d98b;color:#222;font:700 14px system-ui;padding:3px 12px;border-radius:6px;z-index:99"; document.body.append(t); }
   link.start = selfStart;
   link.send = selfSend;
   $("back").onclick = () => selfGoto(SP.cur - 1);
@@ -1647,7 +1656,7 @@ if (SELF) {
     SP.prog.finished = true;
     $("next").disabled = true;
     await selfPost({ kind: "pos", step: SP.cur, reached: SP.steps.length, finished: true });
-    location.href = "/beta/"; // the student's dashboard, once there is one
+    location.href = TPREV ? "/teacher" : "/beta/"; // the student's dashboard, once there is one
   };
 }
 
@@ -1662,7 +1671,7 @@ if (PREVIEW) {
   });
   showMode("live");
   parent.postMessage({ clPreviewReady: true }, location.origin);
-} else if (stoken) { $("waiting").hidden = false; link.start(); }
+} else if (stoken || (TPREV && SELF)) { $("waiting").hidden = false; link.start(); }
 else { $("login").hidden = false; $("code").focus(); }
 </script>
 </body>

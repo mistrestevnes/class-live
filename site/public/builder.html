@@ -1048,6 +1048,14 @@ function bgPictureField(page) {
       status, file),
     el("p", { class: "t-hint", text: "The picture covers the whole page, centered. Whatever sticks out past the edges is trimmed; it is never stretched." }));
 }
+// self-paced lessons: when the Next button appears on this page (stored on the page's state as "next"; blank = everything on the page is done)
+const NEXT_OPTS = [["", "When everything on the page is done"], ["work", "When the questions and table are done"], ["sim", "When the sim says it's done"], ["now", "Right away"]];
+function nextField(page) {
+  const st = ensureStates(page).find((x) => x.id === curSid()) || page.states[0];
+  const sel = el("select", { "aria-label": "When Next appears", style: "max-width:100%", onchange: () => { if (sel.value) st.next = sel.value; else delete st.next; changed(); } },
+    ...NEXT_OPTS.map(([v, t]) => el("option", { value: v, text: t, selected: (st.next || "") === v })));
+  return el("div", { class: "cl-field", style: "margin-top:8px;max-width:235px" }, el("span", { text: "Self-paced: Next button appears" }), sel);
+}
 function renderTools() {
   requestAnimationFrame(fitCanvas);
   $("winTools").classList.remove("b-adding");
@@ -1068,7 +1076,8 @@ function renderTools() {
       el("label", { title: locked ? "This page has a question or data table, which only show in the sidebar" : "" },
         el("input", { type: "checkbox", checked: locked || !!page.sidebar, disabled: locked, onchange: (e) => { if (e.target.checked) page.sidebar = true; else delete page.sidebar; changed(); } }),
         " Show sidebar"),
-      locked ? el("p", { class: "t-hint", text: "On, because this page has a question or data table." }) : el("p", { class: "t-hint", text: "Off: the sim fills the whole student page." }));
+      locked ? el("p", { class: "t-hint", text: "On, because this page has a question or data table." }) : el("p", { class: "t-hint", text: "Off: the sim fills the whole student page." }),
+      nextField(page));
     return;
   }
   const b = edSel;

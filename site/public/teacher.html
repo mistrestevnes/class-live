@@ -463,6 +463,7 @@ async function toggleSelfPaced(l, row) {
   const linkRow = el("div", { class: "t-selflink" }, el("span", { text: "Student link:" }),
     el("input", { type: "text", readOnly: true, value: url, "aria-label": "Student link", onfocus: (e) => e.target.select() }),
     el("button", { class: "t-small", text: "Copy", onclick: async (e) => { try { await navigator.clipboard.writeText(url); e.target.textContent = "Copied"; setTimeout(() => (e.target.textContent = "Copy"), 1500); } catch { e.target.parentNode.querySelector("input").select(); } } }),
+    el("button", { class: "t-small", text: "Preview as student", title: "Walk through the lesson the way a student does. Nothing is saved.", onclick: () => window.open("/?self=" + l.id + "&tpreview", "_blank") }),
     el("button", { class: "t-small", text: "Refresh", onclick: () => fill() }));
   const out = el("div", { class: "t-selfscroll" });
   box.append(linkRow, out);

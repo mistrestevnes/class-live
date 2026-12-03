@@ -527,6 +527,12 @@ export class Classroom extends DurableObject {
       if (p === "/api/t" && m === "GET") return json(await this.teacherState());
       if (p === "/api/answers" && m === "GET") return json(await this.loadQA(url.searchParams.get("q")));
       if (p === "/api/tables" && m === "GET") return json({ tables: this.tablesList(false) });
+      if (p === "/api/selfpreview" && m === "GET") { // the teacher walks through a self-paced lesson as a student; nothing is saved
+        const lid = url.searchParams.get("lesson") || "";
+        const l = /^[a-z0-9]{1,20}$/.test(lid) ? await this.ctx.storage.get("lesson:" + lid) : null;
+        if (!l) return json({ error: "That lesson was not found." }, 404);
+        return json({ id: lid, title: l.title, pages: l.pages || [], progress: this.selfEmpty() });
+      }
       if (p === "/api/selfresults" && m === "GET") return json(await this.selfResults(url.searchParams.get("lesson") || ""));
       if (p === "/api/simprogress" && m === "GET") return json(await this.simProgress(url.searchParams.get("sim")));
       if (p === "/api/besttimes" && m === "GET") return json(await this.bestTimes(url.searchParams.get("sim")));
