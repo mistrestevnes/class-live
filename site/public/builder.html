@@ -1050,11 +1050,22 @@ function bgPictureField(page) {
 }
 // self-paced lessons: when the Next button appears on this page (stored on the page's state as "next"; blank = everything on the page is done)
 const NEXT_OPTS = [["", "When everything on the page is done"], ["work", "When the questions and table are done"], ["sim", "When the sim says it's done"], ["now", "Right away"]];
+// does this sim's file say it can report when the student's work in it is done (the "work-complete" event)? cached; null = couldn't read it
+const simReportCache = new Map();
+function simReportsWork(url) {
+  if (!url) return Promise.resolve(null);
+  if (!simReportCache.has(url)) simReportCache.set(url, fetch(url).then((r) => (r.ok ? r.text() : null)).then((t) => (t == null ? null : t.includes("work-complete"))).catch(() => null));
+  return simReportCache.get(url);
+}
+const SIM_NOSAY = "This page's sim doesn't report when its work is done, so in self-paced mode Next shows about 2 seconds after the page opens. If students enter answers inside the sim, the sim needs the self-paced events (docs/sim-events.md).";
 function nextField(page) {
   const st = ensureStates(page).find((x) => x.id === curSid()) || page.states[0];
   const sel = el("select", { "aria-label": "When Next appears", style: "max-width:100%", onchange: () => { if (sel.value) st.next = sel.value; else delete st.next; changed(); } },
     ...NEXT_OPTS.map(([v, t]) => el("option", { value: v, text: t, selected: (st.next || "") === v })));
-  return el("div", { class: "cl-field", style: "margin-top:8px;max-width:235px" }, el("span", { text: "Self-paced: Next button appears" }), sel);
+  const note = el("p", { class: "t-hint", hidden: true, text: SIM_NOSAY });
+  const sims = (page.blocks || []).filter((x) => x && x.type === "sim" && x.url && blockShowsIn(x, curSid()));
+  Promise.all(sims.map((x) => simReportsWork(x.url))).then((r) => { if (r.some((v) => v === false)) note.hidden = false; });
+  return el("div", { class: "cl-field", style: "margin-top:8px;max-width:235px" }, el("span", { text: "Self-paced: Next button appears" }), sel, note);
 }
 function renderTools() {
   requestAnimationFrame(fitCanvas);

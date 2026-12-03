@@ -507,6 +507,14 @@ function renderIndividual(live, lesson) {
 }
 
 // A lesson students work through alone: the link to give them, and each student's progress and answers.
+// does this sim's file say it can report when the student's work in it is done (the "work-complete" event)? cached; null = couldn't read it
+const simReportCache = new Map();
+function simReportsWork(url) {
+  if (!url) return Promise.resolve(null);
+  if (!simReportCache.has(url)) simReportCache.set(url, fetch(url).then((r) => (r.ok ? r.text() : null)).then((t) => (t == null ? null : t.includes("work-complete"))).catch(() => null));
+  return simReportCache.get(url);
+}
+const SIM_NOSAY = "This page's sim doesn't report when its work is done, so in self-paced mode Next shows about 2 seconds after the page opens. If students enter answers inside the sim, the sim needs the self-paced events (docs/sim-events.md).";
 async function toggleSelfPaced(l, row) {
   const old = row.nextElementSibling;
   if (old && old.classList.contains("t-selfbox")) { old.remove(); return; }
@@ -518,8 +526,16 @@ async function toggleSelfPaced(l, row) {
     el("button", { class: "t-small", text: "Preview as student", title: "Walk through the lesson the way a student does. Nothing is saved.", onclick: () => window.open("/?self=" + l.id + "&tpreview", "_blank") }),
     el("button", { class: "t-small", text: "Refresh", onclick: () => fill() }));
   const out = el("div", { class: "t-selfscroll" });
-  box.append(linkRow, out);
+  const warn = el("p", { class: "t-hint", hidden: true });
+  box.append(linkRow, warn, out);
   row.after(box);
+  // which of this lesson's sims don't report when their work is done
+  tapi("/api/lessons/" + l.id).then(async (full) => {
+    const urls = [...new Set((full.pages || []).flatMap((pg) => (pg.blocks || []).filter((b) => b && b.type === "sim" && b.url).map((b) => b.url)))];
+    const res = await Promise.all(urls.map(async (u) => [u, await simReportsWork(u)]));
+    const bad = res.filter(([, v]) => v === false);
+    if (bad.length) { warn.hidden = false; warn.textContent = "Note: " + (bad.length === 1 ? "a sim in this lesson doesn't" : bad.length + " sims in this lesson don't") + " report when the work is done, so Next shows about 2 seconds after those pages open. If students enter answers inside a sim, it needs the self-paced events."; }
+  }).catch(() => {});
   const fill = () => fillSelfResults(out, l.id);
   fill();
 }
