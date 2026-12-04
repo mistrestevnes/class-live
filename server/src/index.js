@@ -339,7 +339,8 @@ function cleanSettingsSchema(sc) {
     if (o && SET_KEY.test(String(o.id))) objects.push({ id: String(o.id), label: String(o.label || o.id).slice(0, 80), values: cleanSettingDefs(o.values) });
   }
   const events = (Array.isArray(sc.events) ? sc.events.slice(0, 60) : []).filter((e) => e && SET_KEY.test(String(e.name))).map((e) => ({ name: String(e.name), label: String(e.label || "").slice(0, 120) }));
-  return { version: 1, values: cleanSettingDefs(sc.values), objects, events };
+  const states = (Array.isArray(sc.states) ? sc.states.slice(0, 40) : []).map((x) => (x && typeof x === "object" ? { name: String(x.name || "").slice(0, 40), label: String(x.label || "").slice(0, 80) } : { name: String(x).slice(0, 40), label: "" })).filter((x) => x.name);
+  return { version: 1, values: cleanSettingDefs(sc.values), objects, events, states };
 }
 // keep only keys the schema lists, as the right type and inside its limits
 function cleanSettingValues(defs, vals) {

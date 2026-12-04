@@ -22,6 +22,10 @@ html.teacher #sedBody { font-size: 12px; font-weight: 700; }
 html.teacher .sed-cols { display: flex; gap: 16px; align-items: flex-start; }
 html.teacher .sed-sims { width: 190px; flex: none; display: flex; flex-direction: column; gap: 4px; }
 html.teacher .sed-sims button { text-align: left; }
+html.teacher .sed-sims button small { display: block; font-weight: 600; opacity: .8; }
+html.teacher .sed-info { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0 0 8px; }
+html.teacher .sed-info dt { font-weight: 600; }
+html.teacher .sed-info dd { margin: 0; }
 html.teacher .sed-sims button[aria-current="true"] { background: var(--aero-line); }
 html.teacher .sed-main { flex: 1; min-width: 0; }
 html.teacher .sed-bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; }
@@ -3692,8 +3696,9 @@ window.addEventListener("message", (e) => {
   const d = e.data;
   if (!d || d.classliveEvent !== "settings-schema" || !d.data) return;
   sed.schema = { values: Array.isArray(d.data.values) ? d.data.values : [], objects: Array.isArray(d.data.objects) ? d.data.objects : [], events: Array.isArray(d.data.events) ? d.data.events : [] };
+  if (Array.isArray(d.data.states)) sed.schema.states = d.data.states;
   sed.gotSchema = true;
-  sedPanel(); sedPush();
+  sedPanel(); sedInfo(); sedPush();
 });
 function sedSetDirty(v) { sed.dirty = v; const s = $("sedState"); if (s) s.textContent = v ? "Not saved yet" : "Saved"; }
 function sedEnsureSetup() { // changing a value with no setup open starts one
@@ -3744,7 +3749,7 @@ function sedBar() {
   const sel = el("select", { onchange: (e) => { sed.cur = e.target.value; sedPanel(); sedPush(); } },
     el("option", { value: "", text: "The sim's own values", selected: !sed.cur }),
     ...sed.setups.map((u) => el("option", { value: u.id, text: u.name, selected: u.id === sed.cur })));
-  const act = el("select", { onchange: (e) => { sed.active = e.target.value; sedSetDirty(true); } },
+  const act = el("select", { onchange: (e) => { sed.active = e.target.value; sedSetDirty(true); sedInfo(); } },
     el("option", { value: "", text: "The sim's own values", selected: !sed.active }),
     ...sed.setups.map((u) => el("option", { value: u.id, text: u.name, selected: u.id === sed.active })));
   const addSetup = (name, from) => {
@@ -3767,25 +3772,57 @@ function sedBar() {
     el("span", { text: "Students get:" }), act,
     el("button", { class: "t-small aero-btn-primary", text: "Save for students", onclick: sedSave }),
     el("span", { id: "sedState", class: "aero-muted", text: sed.dirty ? "Not saved yet" : "Saved" }));
+  sedInfo();
 }
 async function sedSave() {
   try {
     const rec = await tapi("/api/simsettings/" + sed.id, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ schema: sed.schema || { values: [], objects: [], events: [] }, setups: sed.setups, active: sed.active }) });
     sed.setups = rec.setups; sed.active = rec.active; if (!sed.setups.some((u) => u.id === sed.cur)) sed.cur = "";
-    sedSetDirty(false); sedBar();
+    sedSetDirty(false); sedBar(); sedInfo();
   } catch (e) { alert(e.message); }
 }
 function sedGo(id) {
   if (sed.dirty && !confirm("You have changes that are not saved. Leave them behind?")) return;
   sed.dirty = false; location.hash = "#/simeditor/" + id;
 }
+// the facts shown for the open sim: [label, value]. To show something else later, add a line here.
+const sedDate = (ms) => (ms ? new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "unknown");
+const sedSize = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1000)) + " KB");
+function sedFacts() {
+  const sim = sed.sims.find((x) => x.id === sed.id) || {};
+  const sc = sed.schema;
+  const nv = sc ? (sc.values || []).length + (sc.objects || []).reduce((n, o) => n + (o.values || []).length, 0) : null;
+  const act = sed.setups.find((u) => u.id === sed.active);
+  return [
+    ["Date uploaded", sedDate(sim.updated)],
+    ["File size", sim.size ? sedSize(sim.size) : "unknown"],
+    ["States", sc && Array.isArray(sc.states) ? String(sc.states.length) : sed.gotSchema ? "not reported by the sim" : "waiting for the sim"],
+    ["Editable values", nv === null ? "waiting for the sim" : String(nv)],
+    ["Saved setups", String(sed.setups.length)],
+    ["Students get", act ? act.name : "the sim's own values"],
+  ];
+}
+function sedInfo() {
+  const I = $("sedInfo"); if (!I) return;
+  I.replaceChildren(...sedFacts().flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]));
+}
+function sedPickFile(then) { // opens the file picker for one .html file
+  const inp = el("input", { type: "file", accept: ".html,.htm,text/html" });
+  inp.addEventListener("change", async () => { if (inp.files[0]) { try { await then(inp.files[0]); } catch (e) { alert(e.message); } } });
+  inp.click();
+}
 async function showSimEditor(id) {
   show("sedView");
   const B = $("sedBody");
   B.replaceChildren(el("p", { class: "t-hint", text: "Loading…" }));
   try { sed.sims = await tapi("/api/sims"); } catch (e) { return B.replaceChildren(el("p", { class: "t-hint", text: e.message })); }
-  const list = el("div", { class: "sed-sims" }, ...sed.sims.map((x) => el("button", { class: "t-small", text: x.name, "aria-current": x.id === id ? "true" : "false", onclick: () => sedGo(x.id) })));
-  if (!sed.sims.length) return B.replaceChildren(el("div", { class: "aero-panel" }, el("p", { class: "t-hint", text: "No sims yet. Upload one in a lesson first." })));
+  const upload = el("button", { class: "t-small aero-btn-primary", text: "Upload sim", onclick: () => sedPickFile(async (f) => {
+    if (sed.dirty && !confirm("You have changes that are not saved. Leave them behind?")) return;
+    const r = await uploadSim(f); sed.dirty = false; location.hash = "#/simeditor/" + r.id;
+  }) });
+  const list = el("div", { class: "sed-sims" }, upload, ...sed.sims.map((x) => el("button", { class: "t-small", "aria-current": x.id === id ? "true" : "false", onclick: () => sedGo(x.id) },
+    el("span", { text: x.name }), el("small", { text: sedDate(x.updated) + (x.size ? " · " + sedSize(x.size) : "") }))));
+  if (!sed.sims.length) return B.replaceChildren(el("div", { class: "sed-cols" }, list, el("p", { class: "aero-muted", text: "No sims yet. Click Upload sim and pick an .html file." })));
   if (!id) return B.replaceChildren(el("div", { class: "sed-cols" }, list, el("p", { class: "t-hint", text: "Pick a sim to edit." })));
   const sim = sed.sims.find((x) => x.id === id);
   if (!sim) return B.replaceChildren(el("div", { class: "sed-cols" }, list, el("p", { class: "t-hint", text: "That sim was not found." })));
@@ -3797,10 +3834,16 @@ async function showSimEditor(id) {
   frame.addEventListener("load", () => { sedAskSchema(); setTimeout(sedAskSchema, 600); setTimeout(() => { if (!sed.gotSchema) sedPanel(); }, 1500); });
   B.replaceChildren(el("div", { class: "sed-cols" }, list,
     el("div", { class: "sed-main" },
-      el("p", { class: "aero-muted", text: sim.name + ". Changes show in the sim right away. Students see only what you save, and only the setup chosen under “Students get”." }),
+      el("div", { class: "sed-bar" }, el("strong", { text: sim.name }), el("button", { class: "t-small", text: "Replace file", onclick: () => sedPickFile(async (f) => {
+        if (!confirm("Replace the file for \u201c" + sim.name + "\u201d with " + f.name + "? Its saved setups stay, and lessons that use it get the new file.")) return;
+        if (sed.dirty && !confirm("You have changes that are not saved. Leave them behind?")) return;
+        await uploadSim(f, id); sed.dirty = false; showSimEditor(id);
+      }) })),
+      el("dl", { class: "sed-info", id: "sedInfo" }),
+      el("p", { class: "aero-muted", text: "Changes show in the sim right away. Students see only what you save, and only the setup chosen under “Students get”." }),
       el("div", { class: "sed-bar", id: "sedBar" }),
       el("div", { class: "sed-work" }, frame, el("div", { class: "aero-panel sed-panel", id: "sedPanel" })))));
-  sedBar(); sedPanel();
+  sedBar(); sedPanel(); sedInfo();
 }
 $("sedBtn").onclick = () => (location.hash = "#/simeditor");
 

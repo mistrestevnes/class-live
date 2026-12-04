@@ -100,6 +100,7 @@ Send it when the sim loads, and again whenever Class Live asks (`{ classlive: "g
   values:  [ VALUE, ... ],                       // the sim's own editable values
   objects: [ { id: "wall", label: "Wall", values: [ VALUE, ... ] }, ... ],   // things with values of their own (each ramp, wall, ball...)
   events:  [ { name: "work-complete", label: "the student finished the page" }, ... ]   // read only: shown to the teacher so they can see what the sim reports
+  states:  [ { name: "mass", label: "Change the mass" }, ... ]   // optional, read only: the sim's states (like the lesson builder's state names); the editor shows how many
 }
 ```
 
@@ -112,7 +113,7 @@ Send it when the sim loads, and again whenever Class Live asks (`{ classlive: "g
 | `"choice"` | `options: [{ value, label }]` | one of the option values (a string) |
 | `"text"` | | a string of up to 200 characters |
 
-All types may also have `help` (one line shown under the field). `default` is the value the sim uses when nothing is set; always include it, because the editor shows it as "Sim's own". `key` and `id` use only letters, numbers, `_`, `.` and `-` (up to 40 characters). Limits (`min`, `max`, `options`) are the teacher's "rules": the editor will not accept a value outside them, and the server checks them again when it saves. Up to 60 values, 30 objects, 60 events.
+All types may also have `help` (one line shown under the field). `default` is the value the sim uses when nothing is set; always include it, because the editor shows it as "Sim's own". `key` and `id` use only letters, numbers, `_`, `.` and `-` (up to 40 characters). Limits (`min`, `max`, `options`) are the teacher's "rules": the editor will not accept a value outside them, and the server checks them again when it saves. Up to 60 values, 30 objects, 60 events, 40 states.
 
 ### 2. Class Live gives the sim the settings
 

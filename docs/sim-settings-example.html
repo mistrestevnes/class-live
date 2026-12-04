@@ -40,7 +40,8 @@ const SCHEMA = {
   objects: [
     { id: "wall", label: "Wall", values: [{ key: "height", label: "Height", type: "number", default: 4, min: 1, max: 10, step: 1, unit: "m" }] }
   ],
-  events: [{ name: "work-complete", label: "the student has finished the page" }]
+  events: [{ name: "work-complete", label: "the student has finished the page" }],
+  states: [{ name: "mass", label: "Change the mass" }, { name: "speed", label: "Change the speed" }]   // optional: the sim's states, so the Sim editor can show how many
 };
 
 function applySettings(msg) {
