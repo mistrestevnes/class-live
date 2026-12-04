@@ -32,6 +32,7 @@ html.teacher input.qz-small { width: 60px; font: inherit; padding: 2px 4px; }
 html.teacher .qz-block { margin-bottom: 6px; }
 html.teacher .qz-chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 html.teacher .qz-studs { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 0 4px 16px; }
+html.teacher .qz-import { margin: 0 0 6px; }
 html.teacher .qz-save { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 html.teacher .qz-errs { color: #B42318; margin: 0 0 8px; padding-left: 18px; }
 html.teacher .qz-ptitle { font-size: 14px; margin-bottom: 4px; }
@@ -3415,6 +3416,35 @@ function qzParse(text) {
   if (!out.qs.length) out.errors.push("No questions found. Start each question with its number, like 1. or 2.");
   return out;
 }
+// A quiz file: <section class="quiz-q" data-id data-type="mc|number|written" data-unit data-directions> with a .prompt,
+// an <ol class="choices">, an optional <img>; title in .quiz-title (or <title>), optional .quiz-intro;
+// the key in <script type="application/json" id="classlive-answer-key">{"<data-id>": "C" | "12" | "12 north"}<\/script>.
+function qzFromHtml(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const txt = (n) => (n ? n.textContent.replace(/\s+/g, " ").trim() : "");
+  const secs = [...doc.querySelectorAll("section.quiz-q")];
+  if (!secs.length) throw new Error("That file has no quiz questions in it (no section class=\"quiz-q\").");
+  let key = {};
+  const ks = doc.getElementById("classlive-answer-key");
+  if (ks) { try { key = JSON.parse(ks.textContent) || {}; } catch { throw new Error("The answer key in that file can't be read."); } }
+  const L = ["Title: " + (txt(doc.querySelector(".quiz-title")) || txt(doc.querySelector("title")))];
+  const intro = txt(doc.querySelector(".quiz-intro"));
+  if (intro) L.push("Instructions: " + intro);
+  const images = [], problems = [];
+  secs.forEach((sec, i) => {
+    const type = sec.dataset.type, id = sec.dataset.id || "", k = key[id] == null ? "" : String(key[id]).trim();
+    L.push("", (i + 1) + ". " + txt(sec.querySelector(".prompt")));
+    if (type === "mc") [...sec.querySelectorAll("ol.choices > li")].forEach((li, c) => L.push(LETTERS[c] + ". " + txt(li)));
+    if (type === "mc" || type === "number") {
+      if (k) L.push("Answer: " + k); else problems.push("Question " + (i + 1) + " has no answer in the file's answer key.");
+      if (type === "number" && sec.dataset.unit) L.push("Unit: " + sec.dataset.unit.trim());
+      if (type === "number" && sec.dataset.directions) L.push("Directions: " + sec.dataset.directions.trim());
+    } else if (type !== "written") problems.push("Question " + (i + 1) + " has an unknown type.");
+    const img = sec.querySelector("img");
+    images.push(img && /^data:image\//.test(img.getAttribute("src") || "") ? img.getAttribute("src") : "");
+  });
+  return { text: L.join("\n"), images, problems };
+}
 function qzToText(z) {
   const L = ["Title: " + z.title];
   if (z.intro) L.push("Instructions: " + z.intro);
@@ -3499,6 +3529,20 @@ function qzEditor(z) {
           qzt.pics[i] ? el("button", { class: "t-small", text: "Remove picture", onclick: () => { qzt.pics[i] = ""; drawPreview(); } }) : null)))].filter(Boolean));
   };
   paste.addEventListener("input", drawPreview);
+  // a quiz file (.html): its questions fill the box above, its pictures are uploaded, and its answer key goes into the
+  // Answer: lines here, so it is saved on the server only; the file itself is not kept
+  const importer = el("label", { class: "t-small qz-file" }, "Import quiz file (.html)", el("input", { type: "file", accept: ".html,.htm,text/html", hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    err.textContent = "";
+    let r;
+    try { r = qzFromHtml(await f.text()); } catch (x) { err.textContent = x.message; return; }
+    const pics = [];
+    try { for (const src of r.images) pics.push(src ? await uploadImage(await (await fetch(src)).blob()) : ""); }
+    catch (x) { err.textContent = "A picture in that file could not be uploaded: " + x.message; return; }
+    paste.value = r.text; qzt.pics = pics; growBox(paste);
+    drawPreview();
+    if (r.problems.length) err.textContent = r.problems.join(" ");
+  } }));
   const assign = el("div", { class: "qz-assign" }, ...qzt.periods.map((pd) => {
     const all = el("input", { type: "checkbox", checked: blocks.has(pd.id), onchange: (e) => { if (e.target.checked) blocks.add(pd.id); else blocks.delete(pd.id); } });
     const picked = pd.students.filter((s) => studs.has(s.code)).length;
@@ -3526,7 +3570,7 @@ function qzEditor(z) {
       el("div", { class: "qz-left" },
         el("h3", { text: z ? "Edit " + z.title : "New quiz" }),
         el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter. Typed number: Answer: with the number, Unit: if it has one, and Directions: (like north, south) if students pick a direction; then Answer: ends with the direction, like 12 north. No Answer: line means a written answer." }),
-        paste,
+        el("div", { class: "qz-import" }, importer), paste,
         el("div", { class: "qz-settings" },
           el("label", {}, "Attempts ", attempts),
           el("label", {}, "Time limit ", minutes, " minutes (blank: no limit)")),

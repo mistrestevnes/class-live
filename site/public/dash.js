@@ -184,14 +184,22 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && da
 
 // ---------------------------------------------------------------- quizzes
 // The teacher assigns them to a block or to students. Students see the questions only once they start, and afterwards only "Submitted".
-const qz = { list: [], sel: "", typed: {}, skew: 0, chain: Promise.resolve(), saveTimer: null, sending: false, drawn: "" };
+const qz = { list: [], sel: "", typed: {}, skew: 0, chain: Promise.resolve(), saveTimer: null, sending: false, drawn: "", pos: {}, lock: {} };
+// One question at a time, in the attempt's own random order (draft.order). A question answered and then left is locked;
+// questions left unanswered can be gone back to. qz.pos = the position shown; qz.lock = locks not yet saved.
+const qzLocked = (q) => new Set([...(q.draft.locked || []), ...(qz.lock[q.id] || [])]);
+function qzAnswered(x, a) {
+  a = String(a || "");
+  if (x.type === "num") { const [n, d] = a.split("|"); return !!n && (!x.dirs || !!d); }
+  return a.trim() !== "";
+}
 const qzQuiz = (id) => qz.list.find((q) => q.id === id);
 const qzLeft = (q) => Math.max(0, Math.ceil((q.draft.endsAt - (Date.now() + qz.skew)) / 1000));
 function qzPut(r) {
   qz.skew = r.now - Date.now();
   const i = qz.list.findIndex((q) => q.id === r.quiz.id);
   if (i >= 0) qz.list[i] = r.quiz;
-  if (!r.quiz.draft) delete qz.typed[r.quiz.id];
+  if (!r.quiz.draft) { delete qz.typed[r.quiz.id]; delete qz.pos[r.quiz.id]; delete qz.lock[r.quiz.id]; }
 }
 async function quizLoad() {
   if (!stoken) return;
@@ -209,8 +217,8 @@ async function quizLoad() {
     setTimeout(() => { if (dash.on) quizLoad(); }, 5000);
   }
 }
-function qzPost(id, op, answers) {
-  const send = () => api("/api/myquizzes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stoken, id, op, answers }) });
+function qzPost(id, op, answers, locked) {
+  const send = () => api("/api/myquizzes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stoken, id, op, answers, locked }) });
   const run = qz.chain.then(send);
   qz.chain = run.catch(() => {});
   return run;
@@ -222,10 +230,10 @@ function quizSaveNow() {
   for (const id of Object.keys(qz.typed)) {
     const q = qzQuiz(id);
     if (!q || !q.draft || qz.sending) continue;
-    const now = qzAnswers(q);
-    if (JSON.stringify(now) === JSON.stringify(q.draft.answers)) continue;
-    qzPost(id, "save", now).then((r) => {
-      if (!r.quiz.draft) { qzPut(r); quizDraw(); } else q.draft.answers = now;
+    const now = qzAnswers(q), locked = [...qzLocked(q)];
+    if (JSON.stringify(now) === JSON.stringify(q.draft.answers) && locked.length === (q.draft.locked || []).length) continue;
+    qzPost(id, "save", now, locked).then((r) => {
+      if (!r.quiz.draft) { qzPut(r); quizDraw(); } else { q.draft.answers = now; q.draft.locked = r.quiz.draft.locked; }
     }).catch((x) => {
       if (x.status === 401) return signOut();
       if (x.status === 404) return quizLoad();
@@ -237,7 +245,7 @@ function quizSaveNow() {
 window.addEventListener("pagehide", () => {
   for (const id of Object.keys(qz.typed)) {
     const q = qzQuiz(id);
-    if (q && q.draft) fetch("/api/myquizzes", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ stoken, id, op: "save", answers: qzAnswers(q) }) }).catch(() => {});
+    if (q && q.draft) fetch("/api/myquizzes", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ stoken, id, op: "save", answers: qzAnswers(q), locked: [...qzLocked(q)] }) }).catch(() => {});
   }
 });
 async function quizStart(q, btn) {
@@ -258,7 +266,7 @@ async function quizSubmit(id, timeUp, btn) {
   qz.sending = true;
   if (btn) { btn.classList.add("flash"); btn.disabled = true; }
   try {
-    const r = await qzPost(id, "submit", qzAnswers(q));
+    const r = await qzPost(id, "submit", qzAnswers(q), [...qzLocked(q)]);
     await new Promise((ok) => setTimeout(ok, btn ? 250 : 0)); // the button is seen to turn green
     qzPut(r);
     qz.sending = false;
@@ -284,7 +292,7 @@ function quizDraw() {
   document.getElementById("dash").classList.toggle("dash-quizzing", taking);
   card.hidden = !q;
   // rebuilt only when it changes, so typing is never interrupted
-  const sig = q ? JSON.stringify([q.id, q.title, q.intro, q.used, q.attempts, q.minutes, !!q.draft, q.draft && q.draft.endsAt, q.draft && q.draft.qs]) : "";
+  const sig = q ? JSON.stringify([q.id, q.title, q.intro, q.used, q.attempts, q.minutes, !!q.draft, q.draft && q.draft.endsAt, q.draft && q.draft.qs, q.draft && q.draft.order, q.draft && qz.pos[q.id], q.draft && [...qzLocked(q)]]) : "";
   if (sig === qz.drawn) return;
   qz.drawn = sig;
   if (!q) return card.replaceChildren();
@@ -299,31 +307,47 @@ function quizDraw() {
       left > 0 ? el("button", { class: "dash-go", id: "qGo", text: q.used ? "Start again" : "Start", onclick: (e) => quizStart(qzQuiz(q.id), e.currentTarget) }) : null].filter(Boolean));
     return;
   }
-  const answers = qzAnswers(q);
-  const rows = q.draft.qs.map((x, i) => {
-    let ans;
-    if (x.type === "mc") {
-      ans = el("div", { class: "qz-choices", role: "radiogroup" }, ...x.choices.map((c, k) => el("label", { class: "qz-choice" },
-        el("input", { type: "radio", name: "qz" + i, value: String(k), checked: answers[i] === String(k), onchange: () => qzType(qzQuiz(q.id), i, String(k)) }),
-        el("span", { class: "qz-letter", text: LETTERS[k] + "." }), el("span", { text: c }))));
-    } else if (x.type === "num") {
-      // with directions, the answer is kept as "<number>|<direction>"
-      const parts = answers[i].split("|"), cur = () => box.value + (x.dirs ? "|" + ((dirs && (dirs.querySelector("input:checked") || {}).value) || "") : "");
-      const box = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", spellcheck: false, maxLength: 20, class: "qz-num", "aria-label": "Your answer", value: parts[0],
-        oninput: () => { const v = box.value.replace(x.dirs ? /[^0-9.]/g : /[^0-9.\-]/g, ""); if (v !== box.value) box.value = v; qzType(qzQuiz(q.id), i, cur()); } });
-      const dirs = x.dirs ? el("span", { class: "qz-dirs", role: "radiogroup", "aria-label": "Direction" }, ...x.dirs.map((d) => el("label", { class: "qz-choice" },
-        el("input", { type: "radio", name: "qzd" + i, value: d, checked: parts[1] === d, onchange: () => qzType(qzQuiz(q.id), i, cur()) }), el("span", { text: d })))) : null;
-      ans = el("div", { class: "qz-numrow" }, box, x.unit ? el("span", { class: "qz-unit", text: x.unit }) : null, dirs);
-    } else {
-      const box = el("textarea", { maxLength: 5000, class: "qz-text", "aria-label": "Your answer", value: answers[i], oninput: () => qzType(qzQuiz(q.id), i, box.value) });
-      ans = box;
-    }
-    return el("div", { class: "dash-q qz-q" }, el("div", { class: "dash-prompt qz-prompt" }, el("span", { class: "qz-n", text: (i + 1) + "." }), el("div", {}, formatText(x.prompt))),
-      x.imageId ? el("div", { class: "dash-media" }, el("img", { src: "/img/" + x.imageId, alt: "" })) : null, ans);
-  });
-  const go = el("button", { class: "dash-submit", "aria-label": "Submit", onclick: (e) => quizSubmit(q.id, false, e.currentTarget) }, dashCheck());
+  const answers = qzAnswers(q), order = q.draft.order, locked = qzLocked(q);
+  const open = order.map((_, p) => p).filter((p) => !locked.has(order[p]));
+  let pos = qz.pos[q.id];
+  if (pos === undefined || locked.has(order[pos])) pos = qz.pos[q.id] = open.length ? open[0] : 0;
+  const i = order[pos], x = q.draft.qs[i];
+  // leaving the question shown: if it is answered, it locks
+  const goTo = (p) => {
+    const qq = qzQuiz(q.id);
+    if (qzAnswered(x, qzAnswers(qq)[i])) { (qz.lock[q.id] ||= []).push(i); if (!qz.typed[q.id]) qz.typed[q.id] = qzAnswers(qq); }
+    qz.pos[q.id] = p;
+    quizSaveNow();
+    quizDraw();
+  };
+  const next = open.find((p) => p > pos) ?? open.find((p) => p < pos);
+  let ans;
+  if (x.type === "mc") {
+    ans = el("div", { class: "qz-choices", role: "radiogroup" }, ...x.choices.map((c, k) => el("label", { class: "qz-choice" },
+      el("input", { type: "radio", name: "qz" + i, value: String(k), checked: answers[i] === String(k), onchange: () => qzType(qzQuiz(q.id), i, String(k)) }),
+      el("span", { class: "qz-letter", text: LETTERS[k] + "." }), el("span", { text: c }))));
+  } else if (x.type === "num") {
+    // with directions, the answer is kept as "<number>|<direction>"
+    const parts = answers[i].split("|"), cur = () => box.value + (x.dirs ? "|" + ((dirs && (dirs.querySelector("input:checked") || {}).value) || "") : "");
+    const box = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", spellcheck: false, maxLength: 20, class: "qz-num", "aria-label": "Your answer", value: parts[0],
+      oninput: () => { const v = box.value.replace(x.dirs ? /[^0-9.]/g : /[^0-9.\-]/g, ""); if (v !== box.value) box.value = v; qzType(qzQuiz(q.id), i, cur()); } });
+    const dirs = x.dirs ? el("span", { class: "qz-dirs", role: "radiogroup", "aria-label": "Direction" }, ...x.dirs.map((d) => el("label", { class: "qz-choice" },
+      el("input", { type: "radio", name: "qzd" + i, value: d, checked: parts[1] === d, onchange: () => qzType(qzQuiz(q.id), i, cur()) }), el("span", { text: d })))) : null;
+    ans = el("div", { class: "qz-numrow" }, box, x.unit ? el("span", { class: "qz-unit", text: x.unit }) : null, dirs);
+  } else {
+    const box = el("textarea", { maxLength: 5000, class: "qz-text", "aria-label": "Your answer", value: answers[i], oninput: () => qzType(qzQuiz(q.id), i, box.value) });
+    ans = box;
+  }
+  const row = el("div", { class: "dash-q qz-q" }, el("div", { class: "dash-prompt qz-prompt" }, el("span", { class: "qz-n", text: (pos + 1) + "." }), el("div", {}, formatText(x.prompt))),
+    x.imageId ? el("div", { class: "dash-media" }, el("img", { src: "/img/" + x.imageId, alt: "" })) : null, ans);
+  // the question numbers: locked ones are greyed; the others can be gone to
+  const strip = el("div", { class: "qz-strip", "aria-label": "Questions" }, ...order.map((qi, p) => el("button", {
+    class: "qz-pn" + (p === pos ? " cur" : "") + (locked.has(qi) ? " done" : ""), text: String(p + 1), disabled: p === pos || locked.has(qi),
+    "aria-current": p === pos ? "step" : undefined, onclick: () => goTo(p) })));
+  const go = pos === order.length - 1 || next === undefined ? el("button", { class: "dash-submit", "aria-label": "Submit", onclick: (e) => quizSubmit(q.id, false, e.currentTarget) }, dashCheck()) : null;
   card.replaceChildren(el("div", { class: "qz-top" }, head, q.draft.endsAt ? el("div", { class: "dash-clock", id: "qClock", text: clockText(qzLeft(q)) }) : null,
-    el("span", { class: "cl-grow" }), el("button", { class: "qz-back", text: "Back", onclick: () => qzOpen(q.id) })), ...[intro].filter(Boolean), ...rows, el("div", { class: "qz-end" }, go));
+    el("span", { class: "cl-grow" }), el("button", { class: "qz-back", text: "Back", onclick: () => qzOpen(q.id) })), ...[intro].filter(Boolean), strip, row,
+    el("div", { class: "qz-end" }, next !== undefined ? el("button", { class: "qz-next", text: "Next", onclick: () => goTo(next) }) : null, go));
 }
 // the time limit: when it runs out, what is typed is handed in
 setInterval(() => {

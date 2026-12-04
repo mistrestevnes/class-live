@@ -132,6 +132,14 @@ async function serveVideo(request, env, rawId) {
 
 const POLL_PRESENT_MS = 12000; // a polling student counts as connected for this long after each check
 const MAX_IMAGE_BYTES = 1_800_000;
+// a random order of n questions, and a check that a saved order still fits the quiz
+function quizShuffle(n) {
+  const o = [...Array(n).keys()], r = new Uint32Array(n);
+  crypto.getRandomValues(r);
+  for (let i = n - 1; i > 0; i--) { const j = r[i] % (i + 1); [o[i], o[j]] = [o[j], o[i]]; }
+  return o;
+}
+const quizOrderOk = (o, n) => Array.isArray(o) && o.length === n && new Set(o).size === n && o.every((i) => Number.isInteger(i) && i >= 0 && i < n);
 // does a block show in this page state? (no list: every state)
 const showsIn = (b, sid) => !Array.isArray(b.states) || !b.states.length || !sid || b.states.includes(sid);
 // Polls: each page of a lesson (a state of its screen) can have its own poll, and each poll's votes are kept under its key.
@@ -2132,10 +2140,13 @@ export class Classroom extends DurableObject {
     return d || null;
   }
   // what a student sees: never the answers. The questions come only during an attempt.
+  // Each attempt shows the questions one at a time in its own random order (order = question indexes).
+  // A question answered and then left is locked: the student can go back only to questions left unanswered.
   async quizView(q, stu) {
     const d = await this.quizDraft(q.id, stu.name), used = (await this.quizTries(q.id, stu.name)).length;
+    if (d && !quizOrderOk(d.order, q.qs.length)) { d.order = quizShuffle(q.qs.length); d.locked = []; await this.ctx.storage.put("qdraft:" + q.id + ":" + stu.name, d); } // (the quiz was edited mid-attempt)
     return { id: q.id, title: q.title, intro: q.intro, minutes: q.minutes, attempts: q.attempts, used,
-      draft: d ? { endsAt: d.endsAt, answers: q.qs.map((_, i) => String(d.answers[i] || "")),
+      draft: d ? { endsAt: d.endsAt, order: d.order, locked: d.locked || [], answers: q.qs.map((_, i) => String(d.answers[i] || "")),
         qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, imageId: x.imageId || "" })) } : null };
   }
   async quizList(stu) {
@@ -2155,13 +2166,16 @@ export class Classroom extends DurableObject {
         const tries = await this.quizTries(qid, code);
         if (tries.length >= q.attempts) return json({ error: "You have used every attempt on this quiz." }, 400);
         const now = Date.now();
-        d = { n: tries.reduce((m, x) => Math.max(m, x.n), 0) + 1, startedAt: now, endsAt: q.minutes ? now + q.minutes * 60000 : 0, answers: {} };
+        d = { n: tries.reduce((m, x) => Math.max(m, x.n), 0) + 1, startedAt: now, endsAt: q.minutes ? now + q.minutes * 60000 : 0, answers: {}, order: quizShuffle(q.qs.length), locked: [] };
         await this.ctx.storage.put(key, d);
       }
     } else if (b.op === "save" || b.op === "submit") {
       if (d) { // (no draft: it was already handed in, or its time ran out)
-        const a = Array.isArray(b.answers) ? b.answers : [];
-        d.answers = Object.fromEntries(q.qs.map((x, i) => [i, String(a[i] == null ? "" : a[i]).slice(0, x.type === "text" ? 5000 : 40)]));
+        const a = Array.isArray(b.answers) ? b.answers : [], was = new Set(d.locked || []);
+        d.answers = Object.fromEntries(q.qs.map((x, i) => [i, was.has(i) ? String(d.answers[i] || "") : String(a[i] == null ? "" : a[i]).slice(0, x.type === "text" ? 5000 : 40)]));
+        // locks only grow, and only on answered questions
+        for (const i of Array.isArray(b.locked) ? b.locked : []) if (Number.isInteger(i) && i >= 0 && i < q.qs.length && String(d.answers[i] || "").trim()) was.add(i);
+        d.locked = [...was];
         if (b.op === "submit") await this.quizFinish(qid, code, d);
         else await this.ctx.storage.put(key, d);
       }

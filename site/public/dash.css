@@ -93,3 +93,10 @@ body.cl-dash input.qz-num:focus, body.cl-dash input.qz-num:focus-visible, body.c
 .qz-end { display: flex; justify-content: flex-end; margin-top: 16px; }
 body.cl-dash .qz-end button.dash-submit { height: 48px; }
 .qz-dirs { display: flex; gap: 18px; margin-left: 14px; }
+/* one question at a time: the question numbers, plain text */
+.qz-strip { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: 8px 0 0; }
+body.cl-dash button.qz-pn { min-height: 32px; min-width: 32px; padding: 0 6px; border: 0; border-radius: 0; background: transparent; color: #1450B8; font-size: 19px; text-decoration: underline; }
+body.cl-dash button.qz-pn:hover:not(:disabled) { background: #EEF3FC; }
+body.cl-dash button.qz-pn.cur, body.cl-dash button.qz-pn.cur:disabled { color: #111111; font-weight: 700; text-decoration: none; border-bottom: 3px solid #111111; }
+body.cl-dash button.qz-pn.done:disabled { color: #8A8A8A; text-decoration: none; cursor: default; }
+.qz-end { gap: 8px; align-items: center; }
