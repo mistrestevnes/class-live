@@ -1917,7 +1917,7 @@ export class Classroom extends DurableObject {
     if (!/^[a-z0-9]{1,24}$/.test(simId) || !/^[a-z0-9]{1,20}$/.test(lessonId)) return null;
     const rec = await this.ctx.storage.get("simset:" + simId);
     const u = rec && rec.setups.find((x) => x.id === rec.active);
-    return u && u.questions && u.questions.length && (u.lessons || []).includes(lessonId) ? u : null;
+    return u && u.questions && u.questions.length ? u : null; // a sim's questions belong to the sim: they show wherever it runs in a lesson
   }
   async simqGet(url) {
     const sim = url.searchParams.get("sim") || "", lesson = url.searchParams.get("lesson") || "";
@@ -1966,11 +1966,13 @@ export class Classroom extends DurableObject {
     if (!/^[a-z0-9]{1,20}$/.test(lessonId)) return { sims: [] };
     const sims = ((await this.ctx.storage.get("sims")) || []);
     const all = await this.ctx.storage.list({ prefix: "simq:" + lessonId + ":" });
+    const inLesson = JSON.stringify(((await this.ctx.storage.get("lesson:" + lessonId)) || {}).pages || []);
     const out = [];
     for (const [simId, name] of sims.map((x) => [x.id, x.name])) {
       const rec = await this.ctx.storage.get("simset:" + simId);
       const u = rec && rec.setups.find((x) => x.id === rec.active);
-      if (!u || !u.questions || !u.questions.length || !(u.lessons || []).includes(lessonId)) continue;
+      if (!u || !u.questions || !u.questions.length) continue;
+      if (!inLesson.includes("/sim/" + simId) && ![...all.keys()].some((k) => k.startsWith("simq:" + lessonId + ":" + simId + ":"))) continue; // only sims on this lesson's pages (or with answers from it)
       const pre = "simq:" + lessonId + ":" + simId + ":";
       const students = [];
       for (const [k, v] of all) if (k.startsWith(pre)) students.push({ code: k.slice(pre.length), periodId: v.periodId, answers: v.answers || {} });

@@ -32,7 +32,7 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
     if (open === q.id && panel) return;
     open = q.id;
     if (panel) panel.remove();
-    panel = el("div", "position:fixed;right:12px;bottom:12px;z-index:2147483000;width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:#fff;color:#111;border:2px solid #0b6b4f;border-radius:8px;padding:12px;font:18px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)");
+    panel = el("div", "position:fixed;right:12px;bottom:" + (TEST ? "110px" : "12px") + ";z-index:2147483000;width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:#fff;color:#111;border:2px solid #0b6b4f;border-radius:8px;padding:12px;font:18px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)");
     if (TEST) panel.append(el("div", "font-size:16px;color:#555;margin-bottom:6px", "Test only: answers are not saved."));
     panel.append(el("div", "white-space:pre-wrap;margin-bottom:10px;font-weight:600", q.text));
     var get;

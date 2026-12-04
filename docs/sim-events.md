@@ -137,7 +137,7 @@ Storage key `simset:<sim id>`: `{ schema, setups: [{ id, name, values, objects }
 
 ### Questions inside the sim (Sim editor)
 
-The teacher can write questions for a sim in the Sim editor. They show **inside the sim's page** (a small panel at the bottom right, not the student sidebar), one at a time, only in the lessons the teacher ticks, and are saved with the setup. For each question the teacher picks, from menus built from what the sim reports:
+The teacher can write questions for a sim in the Sim editor. They show **inside the sim's page** (a small panel at the bottom right, not the student sidebar), one at a time, wherever that sim runs in a lesson (the questions belong to the sim, not to a lesson), and are saved with the setup. For each question the teacher picks, from menus built from what the sim reports:
 
 - **When it appears:** right away, after the previous question is submitted, or when the sim reports an event.
 - **What it unlocks:** one command, sent to the sim when the question is submitted: `{ classliveCommand: "unlock-earth" }`.
@@ -149,6 +149,10 @@ What a sim has to do for this to work (nothing else is needed):
 - To start a question on an event, send that event as usual: `parent.postMessage({ classliveEvent: "earth-action" }, "*")`. The student page passes it on to the question panel.
 - A sim that has areas that start locked should make that a value (a `toggle`, for example `earthStartsLocked`), so the teacher can see and change it in the Values box. Ignore the unlock command's source (do not check `e.source`), as for `settings`.
 
-Answers are saved on the server under the student's login (a submitted answer cannot be changed), and the teacher reads them in the Control room's Responses tab ("Sim questions") for the lesson that is running. They work in Guided classes and Individual (self-paced) lessons. Outside a ticked lesson, in the lesson builder, on the TV page and in a teacher's preview, no question shows (a teacher's "Preview as student" shows them as a test, nothing saved).
+Answers are saved on the server under the student's login (a submitted answer cannot be changed), and the teacher reads them in the Control room's Responses tab ("Sim questions") for the lesson that is running. They work in Guided classes and Individual (self-paced) lessons. Outside a lesson, in the lesson builder, on the TV page and in a teacher's preview, no question shows (a teacher's "Preview as student" shows them as a test, nothing saved).
 
-Server: questions and the ticked lessons are stored inside each setup (`simset:<sim id>`), and a student's answers under `simq:<lesson id>:<sim id>:<login code>`. Routes: `GET/POST /api/simq` (the question panel, student token) and `GET /api/simqanswers?lesson=<lesson id>` (teacher token). The panel script is `server/src/simq.js`, added to `/sim/<id>` only when the active setup has questions.
+Server: questions are stored inside each setup (`simset:<sim id>`), and a student's answers under `simq:<lesson id>:<sim id>:<login code>`. Routes: `GET/POST /api/simq` (the question panel, student token) and `GET /api/simqanswers?lesson=<lesson id>` (teacher token). The panel script is `server/src/simq.js`, added to `/sim/<id>` only when the active setup has questions.
+
+### Showing which state the sim is in (Sim editor)
+
+The editor lists the sim's `states` (see the schema above) as buttons. Clicking one sends the sim `{ classlive: "state", n: 2, state: "speed" }` (`n` counts from 1, in the order of the `states` list; `state` is that state's `name`), and the editor shows the state's number in large type in the bottom right corner of the sim (editor only; students never see it). A sim should switch to that state, and should tell the editor when it changes state on its own with `parent.postMessage({ classliveEvent: "state-changed", data: { n: 2, state: "speed" } }, "*")`. Either `n` or `state` is enough. Without `states` there are no buttons and no number.
