@@ -17,6 +17,41 @@ html.teacher .t-selfbox .t-selfscroll { overflow: auto; max-height: 340px; }
 html.teacher .t-selfbox table { border-collapse: collapse; }
 html.teacher .t-selfbox th, html.teacher .t-selfbox td { border: 1px solid var(--aero-line); padding: 3px 8px; text-align: left; vertical-align: top; font-size: 12px; font-weight: 700; max-width: 260px; overflow-wrap: anywhere; }
 html.teacher .t-selfbox th { background: #F1F4EF; }
+/* quizzes */
+html.teacher #qzBody { font-size: 12px; font-weight: 700; }
+html.teacher #qzBody h3 { margin: 0 0 6px; }
+html.teacher .qz-list td, html.teacher .qz-list th { font-size: 12px; font-weight: 700; }
+html.teacher .qz-acts { white-space: nowrap; }
+html.teacher .qz-acts button + button { margin-left: 4px; }
+html.teacher .qz-cols { display: flex; gap: 16px; align-items: flex-start; }
+html.teacher .qz-left { flex: 1; min-width: 0; }
+html.teacher .qz-right { flex: 1; min-width: 0; max-height: calc(100vh - 160px); overflow: auto; }
+html.teacher textarea.qz-paste { width: 100%; height: 32vh; font: 700 12px/1.4 ui-monospace, Menlo, monospace; padding: 6px; box-sizing: border-box; }
+html.teacher .qz-settings { display: flex; gap: 16px; margin: 8px 0; flex-wrap: wrap; }
+html.teacher input.qz-small { width: 60px; font: inherit; padding: 2px 4px; }
+html.teacher .qz-block { margin-bottom: 6px; }
+html.teacher .qz-chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+html.teacher .qz-studs { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 0 4px 16px; }
+html.teacher .qz-save { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+html.teacher .qz-errs { color: #B42318; margin: 0 0 8px; padding-left: 18px; }
+html.teacher .qz-ptitle { font-size: 14px; margin-bottom: 4px; }
+html.teacher .qz-pintro { margin-bottom: 8px; white-space: pre-wrap; }
+html.teacher .qz-pq { border-top: 1px solid var(--aero-line); padding: 6px 0; }
+html.teacher .qz-pqhead { display: flex; gap: 8px; align-items: baseline; }
+html.teacher .qz-kind { color: #1E5E46; }
+html.teacher .qz-pprompt { white-space: pre-wrap; margin: 2px 0; }
+html.teacher .qz-pright { color: #1E5E46; text-decoration: underline; }
+html.teacher .qz-pic { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+html.teacher .qz-pic img { max-width: 240px; max-height: 120px; border: 1px solid var(--aero-line); }
+html.teacher .qz-file { display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--aero-line); border-radius: 6px; background: #FFFFFF; }
+html.teacher .qz-rhead { display: flex; align-items: center; gap: 6px; }
+html.teacher .qz-scroll { overflow: auto; max-height: calc(100vh - 200px); }
+html.teacher .qz-res td, html.teacher .qz-res th { font-size: 12px; font-weight: 700; vertical-align: top; white-space: nowrap; }
+html.teacher .qz-res td.qz-written { white-space: pre-wrap; min-width: 160px; max-width: 320px; overflow-wrap: anywhere; }
+html.teacher .qz-res td.qz-ok { color: #1E5E46; }
+html.teacher .qz-res td.qz-flag { background: #FDE2E1; color: #B42318; }
+html.teacher .qz-res tr.qz-going td { color: #666666; }
+html.teacher .qz-missing { margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -32,6 +67,7 @@ html.teacher .t-selfbox th { background: #F1F4EF; }
   <button role="tab" id="btBtn">Best times</button>
   <button role="tab" id="calBtn">Calendar</button>
   <button role="tab" id="pastBtn">Past lessons</button>
+  <button role="tab" id="qzBtn">Quizzes</button>
   <button role="tab" id="recBtn">Record a replay</button>
 </nav>
 
@@ -94,6 +130,16 @@ html.teacher .t-selfbox th { background: #F1F4EF; }
     <button class="t-small" id="btClear">Clear times</button>
   </header>
   <div class="t-home" id="btBody"></div>
+</section>
+
+<!-- quizzes: pasted in, assigned, and their answers -->
+<section id="qzView" class="t-wrap" hidden>
+  <header class="cl-top aero-header">
+    <h1 class="cl-title">Quizzes</h1>
+    <span class="cl-grow"></span>
+    <button class="t-small" id="qzNew">New quiz</button>
+  </header>
+  <div class="t-home" id="qzBody"></div>
 </section>
 
 <!-- past lessons: what each class did, with every answer -->
@@ -300,8 +346,8 @@ const tapi = (path, opts = {}) => api(path, { ...opts, headers: authHeaders(opts
   throw e;
 });
 
-const VIEWS = ["loginView", "homeView", "editView", "liveView", "studentsView", "progView", "btView", "pastView", "videosView", "calView"];
-const NAV = { liveView: "navLive", homeView: "navLessons", editView: "navLessons", studentsView: "studentsBtn", progView: "progBtn", btView: "btBtn", pastView: "pastBtn", videosView: "videosBtn", calView: "calBtn" };
+const VIEWS = ["loginView", "homeView", "editView", "liveView", "studentsView", "progView", "btView", "pastView", "videosView", "calView", "qzView"];
+const NAV = { liveView: "navLive", homeView: "navLessons", editView: "navLessons", studentsView: "studentsBtn", progView: "progBtn", btView: "btBtn", pastView: "pastBtn", videosView: "videosBtn", calView: "calBtn", qzView: "qzBtn" };
 function show(v) {
   for (const id of VIEWS) $(id).hidden = id !== v;
   if (v !== "liveView") document.body.classList.remove("t-inlesson");
@@ -330,6 +376,8 @@ async function route() {
   const gm = h.match(/^#\/progress(?:\/([^/]*)(?:\/([^/]*))?)?$/);
   if (gm) { if (gm[1]) prog.sim = decodeURIComponent(gm[1]); if (gm[2] !== undefined) prog.cls = decodeURIComponent(gm[2]); return showProgress(); }
   if (h === "#/videos") return showVideos();
+  const qm = h.match(/^#\/quizzes(?:\/(new|edit|results)(?:\/([a-z0-9]+))?)?$/);
+  if (qm) return showQuizzes(qm[1], qm[2]);
   const cm = h.match(/^#\/calendar(?:\/(day|week|month)\/(\d{4}-\d{2}-\d{2}))?$/);
   if (cm) return showCalendar(cm[1], cm[2]);
   const pm = h.match(/^#\/past(?:\/([a-z0-9]+))?/i);
@@ -3297,6 +3345,222 @@ function drawBestTimes() {
         } }))))) : el("p", { class: "t-hint", text: "No times for this class yet." })));
 }
 $("btRefresh").onclick = () => showBestTimes();
+
+// ---------------------------------------------------------------- quizzes
+// The teacher pastes a quiz as text, adds pictures, sets attempts and a time limit, and assigns it to blocks or students.
+// Answer keys are kept on the server only; students get the questions without them.
+let qzt = { quizzes: [], periods: [], edit: null, parsed: null, pics: [] };
+function qzParse(text) {
+  const lines = String(text || "").replace(/\r/g, "").split("\n");
+  const out = { title: "", intro: "", qs: [], errors: [] };
+  const head = [];
+  let q = null;
+  const finish = () => {
+    if (!q) return;
+    const n = "Question " + q.num + ": ";
+    q.prompt = q.prompt.join("\n").trim();
+    if (!q.prompt) out.errors.push(n + "no question text.");
+    if (q.choices.length) {
+      q.type = "mc";
+      const k = q.answerRaw === null ? -1 : LETTERS.indexOf(q.answerRaw.trim().toUpperCase().replace(/[.)]$/, ""));
+      if (q.choices.length < 2) out.errors.push(n + "needs at least 2 choices.");
+      if (k < 0 || k >= q.choices.length) out.errors.push(n + (q.answerRaw === null ? "add a line like Answer: C" : "Answer must be the letter of one of its choices."));
+      q.answer = k;
+    } else if (q.answerRaw !== null) {
+      q.type = "num";
+      const s = q.answerRaw.trim().replace(/[−–]/g, "-").replace(/,/g, "");
+      if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) out.errors.push(n + "Answer must be a number only (put the unit on a Unit: line).");
+      q.answer = s;
+    } else q.type = "text";
+    if (q.unit && q.type !== "num") out.errors.push(n + "only typed-number questions have a unit.");
+    out.qs.push({ type: q.type, prompt: q.prompt, choices: q.type === "mc" ? q.choices : undefined, answer: q.type === "text" ? undefined : q.answer, unit: q.type === "num" ? q.unit : undefined, num: q.num });
+    q = null;
+  };
+  for (const raw of lines) {
+    const line = raw.trim();
+    const qm = line.match(/^(\d+)[.)]\s+(.*)$/);
+    if (qm) { finish(); q = { num: qm[1], prompt: [qm[2]], choices: [], answerRaw: null, unit: "" }; continue; }
+    if (!q) { head.push(raw); continue; }
+    const cm = line.match(/^([A-J])[.)]\s+(.+)$/);
+    const am = line.match(/^answer:\s*(.*)$/i), um = line.match(/^unit:\s*(.*)$/i);
+    if (am) { q.answerRaw = am[1]; continue; }
+    if (um) { q.unit = um[1].trim(); continue; }
+    if (cm && cm[1] === LETTERS[q.choices.length] && (q.choices.length || q.prompt.join("").trim())) { q.choices.push(cm[2].trim()); continue; }
+    if (q.choices.length) { if (line) q.choices[q.choices.length - 1] += " " + line; continue; }
+    q.prompt.push(raw);
+  }
+  finish();
+  // before question 1: "Title: ..." and "Instructions: ..." (or the first line is the title and the rest are instructions)
+  const rest = [];
+  let inIntro = false;
+  for (const raw of head) {
+    const tm = raw.trim().match(/^title:\s*(.*)$/i), im = raw.trim().match(/^instructions:\s*(.*)$/i);
+    if (tm) { out.title = tm[1].trim(); inIntro = false; continue; }
+    if (im) { rest.push(im[1]); inIntro = true; continue; }
+    if (!out.title && !inIntro && raw.trim()) { out.title = raw.trim(); continue; }
+    rest.push(raw);
+  }
+  out.intro = rest.join("\n").trim();
+  if (!out.title) out.errors.push("Add a title line, like Title: Motion Practice Quiz");
+  if (!out.qs.length) out.errors.push("No questions found. Start each question with its number, like 1. or 2.");
+  return out;
+}
+function qzToText(z) {
+  const L = ["Title: " + z.title];
+  if (z.intro) L.push("Instructions: " + z.intro);
+  z.qs.forEach((q, i) => {
+    L.push("", (i + 1) + ". " + q.prompt);
+    if (q.type === "mc") { q.choices.forEach((c, k) => L.push(LETTERS[k] + ". " + c)); L.push("Answer: " + LETTERS[q.answer]); }
+    if (q.type === "num") { L.push("Answer: " + q.answer); if (q.unit) L.push("Unit: " + q.unit); }
+  });
+  return L.join("\n");
+}
+const qzName = (code) => (names[code] ? lastFirst(names[code]) : code);
+const qzKey = (q) => (q.type === "mc" ? LETTERS[q.answer] : q.type === "num" ? q.answer + (q.unit ? " " + q.unit : "") : "written");
+const qzWhen = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+function qzAssigned(z) {
+  const parts = qzt.periods.filter((p) => z.blocks.includes(p.id)).map((p) => p.name);
+  const extra = z.students.filter((c) => !qzt.periods.some((p) => z.blocks.includes(p.id) && p.students.some((s) => s.code === c)));
+  if (extra.length) parts.push(extra.length + " student" + (extra.length === 1 ? "" : "s"));
+  return parts.length ? parts.join(", ") : "nobody yet";
+}
+async function showQuizzes(sub, id) {
+  show("qzView");
+  const B = $("qzBody");
+  B.replaceChildren(el("p", { class: "t-hint", text: "Loading…" }));
+  try {
+    const [list, ro] = await Promise.all([tapi("/api/quizzes"), tapi("/api/roster")]);
+    qzt.quizzes = list; qzt.periods = ro.periods || [];
+  } catch (e) { return B.replaceChildren(el("p", { class: "t-hint", text: e.message })); }
+  if (sub === "new") return qzEditor(null);
+  if (sub === "edit") { const z = qzt.quizzes.find((x) => x.id === id); return z ? qzEditor(z) : B.replaceChildren(el("p", { class: "t-hint", text: "That quiz was not found." })); }
+  if (sub === "results") return qzResults(id);
+  $("qzNew").hidden = false;
+  if (!qzt.quizzes.length) return B.replaceChildren(el("div", { class: "aero-panel" }, el("p", { class: "t-hint", text: "No quizzes yet. Click New quiz and paste one in." })));
+  B.replaceChildren(el("div", { class: "aero-panel" }, el("table", { class: "t-act t-simprog qz-list" },
+    el("tr", {}, ...["Quiz", "Questions", "Assigned to", "Attempts", "Time limit", "Handed in", ""].map((t) => el("th", { text: t }))),
+    ...qzt.quizzes.map((z) => el("tr", {},
+      el("td", { text: z.title }),
+      el("td", { text: String(z.qs.length) }),
+      el("td", { text: qzAssigned(z) }),
+      el("td", { text: String(z.attempts) }),
+      el("td", { text: z.minutes ? z.minutes + " min" : "none" }),
+      el("td", { text: String(z.handedIn || 0) }),
+      el("td", { class: "qz-acts" },
+        el("button", { class: "t-small", text: "Results", onclick: () => (location.hash = "#/quizzes/results/" + z.id) }),
+        el("button", { class: "t-small", text: "Edit", onclick: () => (location.hash = "#/quizzes/edit/" + z.id) }),
+        el("button", { class: "t-small", text: "Delete", onclick: async () => {
+          if (!confirm("Delete " + z.title + " and every answer students handed in? This can't be undone.")) return;
+          try { await tapi("/api/quizzes/" + z.id, { method: "DELETE" }); } catch (e) { return alert(e.message); }
+          showQuizzes();
+        } })))))));
+}
+function qzEditor(z) {
+  $("qzNew").hidden = true;
+  qzt.edit = z;
+  qzt.pics = z ? z.qs.map((q) => q.imageId || "") : [];
+  const B = $("qzBody");
+  const paste = el("textarea", { class: "qz-paste", spellcheck: false, "aria-label": "The quiz", value: z ? qzToText(z) : "" });
+  const preview = el("div", { class: "qz-preview" });
+  const attempts = el("input", { type: "number", min: "1", max: "99", step: "1", class: "qz-small", value: z ? String(z.attempts) : "" });
+  const minutes = el("input", { type: "number", min: "1", max: "300", step: "1", class: "qz-small", value: z && z.minutes ? String(z.minutes) : "" });
+  const blocks = new Set(z ? z.blocks : []), studs = new Set(z ? z.students : []);
+  const err = el("span", { class: "aero-chip aero-chip-warn cl-error qz-err" });
+  const drawPreview = () => {
+    const p = (qzt.parsed = qzParse(paste.value));
+    preview.replaceChildren(
+      p.errors.length ? el("ul", { class: "qz-errs" }, ...p.errors.map((e) => el("li", { text: e }))) : null,
+      p.title ? el("div", { class: "qz-ptitle", text: p.title }) : null,
+      p.intro ? el("div", { class: "qz-pintro", text: p.intro }) : null,
+      ...p.qs.map((q, i) => el("div", { class: "qz-pq" },
+        el("div", { class: "qz-pqhead" }, el("b", { text: (i + 1) + ". " }), el("span", { class: "qz-kind", text: { mc: "Multiple choice", num: "Typed number", text: "Written" }[q.type] }),
+          q.type !== "text" ? el("span", { class: "qz-kind", text: "Key: " + (q.type === "mc" ? (q.answer >= 0 ? LETTERS[q.answer] : "?") : q.answer + (q.unit ? " " + q.unit : "")) }) : null),
+        el("div", { class: "qz-pprompt", text: q.prompt }),
+        q.type === "mc" ? el("div", {}, ...q.choices.map((c, k) => el("div", { class: k === q.answer ? "qz-pright" : "", text: LETTERS[k] + ". " + c }))) : null,
+        el("div", { class: "qz-pic" },
+          qzt.pics[i] ? el("img", { src: "/img/" + qzt.pics[i], alt: "" }) : null,
+          el("label", { class: "t-small qz-file" }, qzt.pics[i] ? "Replace picture" : "Add picture",
+            el("input", { type: "file", accept: "image/*", hidden: true, onchange: async (e) => {
+              const f = e.target.files[0]; if (!f) return;
+              try { qzt.pics[i] = await uploadImage(f); } catch (x) { return alert(x.message); }
+              drawPreview();
+            } })),
+          qzt.pics[i] ? el("button", { class: "t-small", text: "Remove picture", onclick: () => { qzt.pics[i] = ""; drawPreview(); } }) : null))));
+  };
+  paste.addEventListener("input", drawPreview);
+  const assign = el("div", { class: "qz-assign" }, ...qzt.periods.map((pd) => {
+    const all = el("input", { type: "checkbox", checked: blocks.has(pd.id), onchange: (e) => { if (e.target.checked) blocks.add(pd.id); else blocks.delete(pd.id); } });
+    const picked = pd.students.filter((s) => studs.has(s.code)).length;
+    return el("div", { class: "qz-block" },
+      el("label", { class: "qz-chk" }, all, " " + pd.name + " (whole class)"),
+      el("details", { open: picked > 0 }, el("summary", { text: "Students in " + pd.name }),
+        el("div", { class: "qz-studs" }, ...pd.students.slice().sort((a, b) => qzName(a.code).localeCompare(qzName(b.code))).map((s) => el("label", { class: "qz-chk" },
+          el("input", { type: "checkbox", checked: studs.has(s.code), onchange: (e) => { if (e.target.checked) studs.add(s.code); else studs.delete(s.code); } }), " " + qzName(s.code))))));
+  }));
+  const save = el("button", { class: "aero-btn-primary", text: "Save quiz", onclick: async () => {
+    err.textContent = "";
+    const p = qzParse(paste.value);
+    if (p.errors.length) { err.textContent = "Fix the problems listed above the questions first."; return; }
+    const body = { title: p.title, intro: p.intro, attempts: attempts.value === "" ? null : Number(attempts.value), minutes: minutes.value === "" ? "" : Number(minutes.value),
+      qs: p.qs.map((q, i) => ({ type: q.type, prompt: q.prompt, choices: q.choices, answer: q.answer, unit: q.unit, imageId: qzt.pics[i] || "" })),
+      blocks: [...blocks], students: [...studs] };
+    if (z && z.handedIn && !confirm(z.handedIn + " student" + (z.handedIn === 1 ? " has" : "s have") + " already handed this quiz in. Their answers stay and are marked with the new answer key. Save?")) return;
+    save.disabled = true;
+    try { await tapi(z ? "/api/quizzes/" + z.id : "/api/quizzes", { method: z ? "PUT" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); }
+    catch (e) { save.disabled = false; err.textContent = e.message; return; }
+    location.hash = "#/quizzes";
+  } });
+  B.replaceChildren(el("div", { class: "aero-panel qz-edit" },
+    el("div", { class: "qz-cols" },
+      el("div", { class: "qz-left" },
+        el("h3", { text: z ? "Edit " + z.title : "New quiz" }),
+        el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter. Typed number: Answer: with the number, and Unit: if it has one. No Answer: line means a written answer." }),
+        paste,
+        el("div", { class: "qz-settings" },
+          el("label", {}, "Attempts ", attempts),
+          el("label", {}, "Time limit ", minutes, " minutes (blank: no limit)")),
+        el("h3", { text: "Assign to" }), qzt.periods.length ? assign : el("p", { class: "t-hint", text: "No classes on the Students page yet." }),
+        el("div", { class: "qz-save" }, save, el("button", { class: "t-small", text: "Cancel", onclick: () => (location.hash = "#/quizzes") }), err)),
+      el("div", { class: "qz-right" }, el("h3", { text: "What students will get" }), preview))));
+  drawPreview();
+}
+async function qzResults(id) {
+  $("qzNew").hidden = true;
+  const B = $("qzBody");
+  let r;
+  try { r = await tapi("/api/quizresults?quiz=" + encodeURIComponent(id)); } catch (e) { return B.replaceChildren(el("p", { class: "t-hint", text: e.message })); }
+  const z = r.quiz;
+  const cls = Object.fromEntries(qzt.periods.flatMap((p) => p.students.map((s) => [s.code, p.name])));
+  const order = (code) => (cls[code] || "~") + "\u0000" + qzName(code);
+  const rows = r.rows.slice().sort((a, b) => order(a.code).localeCompare(order(b.code)));
+  const assigned = new Set([...qzt.periods.filter((p) => z.blocks.includes(p.id)).flatMap((p) => p.students.map((s) => s.code)), ...z.students]);
+  const missing = [...assigned].filter((c) => !r.rows.some((x) => x.code === c && x.tries.length)).sort((a, b) => order(a).localeCompare(order(b)));
+  const cell = (q, a, ok) => {
+    if (q.type === "text") return el("td", { class: "qz-written", text: a });
+    const shown = q.type === "mc" ? (a !== "" ? LETTERS[Number(a)] || a : "") : a + (a && q.unit ? " " + q.unit : "");
+    return ok ? el("td", { class: "qz-ok", text: shown + " ✓" }) : el("td", { class: "qz-flag", title: "Flagged: does not match the key", text: (shown || "(blank)") + " ⚑" });
+  };
+  const auto = z.qs.filter((q) => q.type !== "text").length;
+  const trs = rows.flatMap((x) => [
+    ...x.tries.map((t) => el("tr", {},
+      el("td", { text: qzName(x.code) }), el("td", { text: cls[x.code] || "" }), el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }),
+      el("td", { text: t.marks.filter((m) => m === true).length + " of " + auto }),
+      ...z.qs.map((q, i) => cell(q, t.answers[i], t.marks[i])))),
+    ...(x.draft ? [el("tr", { class: "qz-going" }, el("td", { text: qzName(x.code) }), el("td", { text: cls[x.code] || "" }), el("td", { text: "" }),
+      el("td", { colspan: String(2 + z.qs.length), text: "Working on it now (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" }))] : [])]);
+  B.replaceChildren(el("div", { class: "aero-panel" },
+    el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }),
+      el("button", { class: "t-small", text: "Refresh", onclick: () => qzResults(id) }),
+      el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
+    el("p", { class: "t-hint", text: "⚑ = flagged: a multiple choice or typed number answer that doesn't match the key (typed numbers count within 5%). Written answers are shown for you to read." }),
+    trs.length ? el("div", { class: "qz-scroll" }, el("table", { class: "t-act t-simprog qz-res" },
+      el("tr", {}, ...["Student", "Class", "Attempt", "Handed in", "Marked right"].map((t) => el("th", { text: t })),
+        ...z.qs.map((q, i) => el("th", { title: q.prompt, text: (i + 1) + " (" + qzKey(q) + ")" }))),
+      ...trs)) : el("p", { class: "t-hint", text: "Nobody has handed it in yet." }),
+    missing.length ? el("p", { class: "t-hint qz-missing", text: "Not handed in yet: " + missing.map(qzName).join(", ") }) : null));
+}
+$("qzBtn").onclick = () => (location.hash = "#/quizzes");
+$("qzNew").onclick = () => (location.hash = "#/quizzes/new");
 
 route(); // last, so everything above is defined before the first page draws
 </script>

@@ -417,6 +417,18 @@ export class Classroom extends DurableObject {
         if (!stu) return json({ error: "not signed in" }, 401);
         return this.exitAct(body, stu);
       }
+      // quizzes on the student dashboard (no answer keys are sent)
+      if (p === "/api/myquizzes" && m === "GET") {
+        const stu = this.studentFrom(url.searchParams.get("stoken"));
+        if (!stu) return json({ error: "not signed in" }, 401);
+        return json(await this.quizList(stu));
+      }
+      if (p === "/api/myquizzes" && m === "POST") {
+        const body = await request.json();
+        const stu = this.studentFrom(body.stoken);
+        if (!stu) return json({ error: "not signed in" }, 401);
+        return this.quizAct(body, stu);
+      }
       // self-paced lessons: a student works through a lesson alone, and it is saved under their login
       if (p === "/api/self" && m === "GET") {
         const stu = this.studentFrom(url.searchParams.get("stoken"));
@@ -551,6 +563,17 @@ export class Classroom extends DurableObject {
         if (!l) return json({ error: "That lesson was not found." }, 404);
         return json({ id: lid, title: l.title, pages: l.pages || [], progress: this.selfEmpty() });
       }
+      // quizzes: the teacher pastes them in, assigns them and reads the answers
+      if (p === "/api/quizzes" && m === "GET") {
+        const all = await this.quizAll();
+        for (const q of all) q.handedIn = new Set([...(await this.ctx.storage.list({ prefix: "qtry:" + q.id + ":" })).keys()].map((k) => k.split(":")[2])).size;
+        return json(all);
+      }
+      if (p === "/api/quizzes" && m === "POST") return this.quizSave(null, await request.json());
+      const qzm = p.match(/^\/api\/quizzes\/([a-z0-9]+)$/);
+      if (qzm && m === "PUT") return this.quizSave(qzm[1], await request.json());
+      if (qzm && m === "DELETE") return this.quizDelete(qzm[1]);
+      if (p === "/api/quizresults" && m === "GET") return this.quizResults(url.searchParams.get("quiz") || "");
       if (p === "/api/selfresults" && m === "GET") return json(await this.selfResults(url.searchParams.get("lesson") || ""));
       if (p === "/api/simprogress" && m === "GET") return json(await this.simProgress(url.searchParams.get("sim")));
       if (p === "/api/besttimes" && m === "GET") return json(await this.bestTimes(url.searchParams.get("sim")));
@@ -2021,6 +2044,151 @@ export class Classroom extends DurableObject {
         }
       }
     }
+  }
+
+  // ---------------------------------------------------------------- quizzes
+  // The teacher pastes a quiz on the teacher page. "quizzes" = list of ids; "quiz:<id>" = { id, title, intro, qs, attempts, minutes, blocks, students, at }.
+  // A question: { type: "mc" | "num" | "text", prompt, choices (mc), answer (mc: choice index; num: the number), unit (num), imageId }.
+  // Answer keys stay here: students get questions without them. Attempts: "qtry:<quiz>:<code>:<n>"; the one being typed: "qdraft:<quiz>:<code>".
+  async quizAll() {
+    const out = [];
+    for (const id of (await this.ctx.storage.get("quizzes")) || []) { const q = await this.ctx.storage.get("quiz:" + id); if (q) out.push(q); }
+    return out;
+  }
+  quizClean(b) {
+    const err = (e) => ({ error: e });
+    const title = String(b.title || "").trim().slice(0, 120);
+    if (!title) return err("The quiz needs a title.");
+    const intro = String(b.intro || "").trim().slice(0, 2000);
+    const attempts = Number(b.attempts);
+    if (!Number.isInteger(attempts) || attempts < 1 || attempts > 99) return err("Type how many attempts each student gets (1 to 99).");
+    const minutes = b.minutes === "" || b.minutes == null ? 0 : Number(b.minutes);
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 300) return err("The time limit must be a whole number of minutes (up to 300), or blank for no limit.");
+    if (!Array.isArray(b.qs) || !b.qs.length) return err("The quiz has no questions.");
+    if (b.qs.length > 100) return err("A quiz can have at most 100 questions.");
+    const qs = [];
+    for (const [i, r] of b.qs.entries()) {
+      const n = "Question " + (i + 1) + ": ";
+      const prompt = String((r && r.prompt) || "").trim().slice(0, 5000);
+      if (!prompt) return err(n + "it has no question text.");
+      const imageId = /^[a-z0-9]{6,24}$/.test(String(r.imageId || "")) ? r.imageId : "";
+      if (r.type === "mc") {
+        const choices = (Array.isArray(r.choices) ? r.choices : []).map((c) => String(c || "").trim().slice(0, 1000));
+        if (choices.length < 2 || choices.length > 10 || choices.some((c) => !c)) return err(n + "multiple choice needs 2 to 10 choices.");
+        const answer = Number(r.answer);
+        if (!Number.isInteger(answer) || answer < 0 || answer >= choices.length) return err(n + "it has no correct choice.");
+        qs.push({ type: "mc", prompt, choices, answer, imageId });
+      } else if (r.type === "num") {
+        const answer = Number(r.answer);
+        if (r.answer === "" || r.answer == null || !Number.isFinite(answer)) return err(n + "it has no correct number.");
+        qs.push({ type: "num", prompt, answer, unit: String(r.unit || "").trim().slice(0, 40), imageId });
+      } else if (r.type === "text") qs.push({ type: "text", prompt, imageId });
+      else return err(n + "unknown kind of question.");
+    }
+    const codes = new Set(this.roster.periods.flatMap((x) => x.students.map((s) => s.code)));
+    const blocks = [...new Set((Array.isArray(b.blocks) ? b.blocks : []).map(String))].filter((id) => this.roster.periods.some((x) => x.id === id));
+    const students = [...new Set((Array.isArray(b.students) ? b.students : []).map(String))].filter((c) => codes.has(c));
+    return { title, intro, attempts, minutes, qs, blocks, students };
+  }
+  async quizSave(id, b) {
+    const c = this.quizClean(b || {});
+    if (c.error) return json(c, 400);
+    const ids = (await this.ctx.storage.get("quizzes")) || [];
+    let q;
+    if (id) {
+      q = await this.ctx.storage.get("quiz:" + id);
+      if (!q) return json({ error: "That quiz was not found." }, 404);
+      Object.assign(q, c, { edited: Date.now() });
+    } else {
+      if (ids.length >= 300) return json({ error: "That is the most quizzes. Delete one first." }, 400);
+      q = { id: rid(10), ...c, at: Date.now() };
+      ids.unshift(q.id);
+      await this.ctx.storage.put("quizzes", ids);
+    }
+    await this.ctx.storage.put("quiz:" + q.id, q);
+    return json(q);
+  }
+  async quizDelete(id) {
+    for (const prefix of ["qtry:" + id + ":", "qdraft:" + id + ":"]) for (const k of (await this.ctx.storage.list({ prefix })).keys()) await this.ctx.storage.delete(k);
+    await this.ctx.storage.delete("quiz:" + id);
+    await this.ctx.storage.put("quizzes", ((await this.ctx.storage.get("quizzes")) || []).filter((x) => x !== id));
+    return json({ ok: true });
+  }
+  quizFor(q, stu) { return q.blocks.includes(stu.periodId) || q.students.includes(stu.name); }
+  async quizTries(qid, code) { return [...(await this.ctx.storage.list({ prefix: "qtry:" + qid + ":" + code + ":" })).values()]; }
+  async quizFinish(qid, code, d) {
+    await this.ctx.storage.put("qtry:" + qid + ":" + code + ":" + String(d.n).padStart(4, "0"), { n: d.n, startedAt: d.startedAt, at: d.endsAt ? Math.min(Date.now(), d.endsAt) : Date.now(), answers: d.answers });
+    await this.ctx.storage.delete("qdraft:" + qid + ":" + code);
+  }
+  // the attempt being typed; a timed one whose time has run out is handed in with whatever was saved
+  async quizDraft(qid, code) {
+    const d = await this.ctx.storage.get("qdraft:" + qid + ":" + code);
+    if (d && d.endsAt && Date.now() > d.endsAt + EXIT_LATE_MS) { await this.quizFinish(qid, code, d); return null; }
+    return d || null;
+  }
+  // what a student sees: never the answers. The questions come only during an attempt.
+  async quizView(q, stu) {
+    const d = await this.quizDraft(q.id, stu.name), used = (await this.quizTries(q.id, stu.name)).length;
+    return { id: q.id, title: q.title, intro: q.intro, minutes: q.minutes, attempts: q.attempts, used,
+      draft: d ? { endsAt: d.endsAt, answers: q.qs.map((_, i) => String(d.answers[i] || "")),
+        qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, unit: x.type === "num" ? x.unit : undefined, imageId: x.imageId || "" })) } : null };
+  }
+  async quizList(stu) {
+    const out = [];
+    for (const q of await this.quizAll()) if (this.quizFor(q, stu)) out.push(await this.quizView(q, stu));
+    return { quizzes: out, now: Date.now() };
+  }
+  // op: "start", "save" (keep what is typed), "submit"
+  async quizAct(b, stu) {
+    const qid = String(b.id || "").replace(/[^a-z0-9]/g, "").slice(0, 24), code = stu.name;
+    const q = qid && (await this.ctx.storage.get("quiz:" + qid));
+    if (!q || !this.quizFor(q, stu)) return json({ error: "That quiz was not found." }, 404);
+    const key = "qdraft:" + qid + ":" + code;
+    let d = await this.quizDraft(qid, code);
+    if (b.op === "start") {
+      if (!d) {
+        const tries = await this.quizTries(qid, code);
+        if (tries.length >= q.attempts) return json({ error: "You have used every attempt on this quiz." }, 400);
+        const now = Date.now();
+        d = { n: tries.reduce((m, x) => Math.max(m, x.n), 0) + 1, startedAt: now, endsAt: q.minutes ? now + q.minutes * 60000 : 0, answers: {} };
+        await this.ctx.storage.put(key, d);
+      }
+    } else if (b.op === "save" || b.op === "submit") {
+      if (d) { // (no draft: it was already handed in, or its time ran out)
+        const a = Array.isArray(b.answers) ? b.answers : [];
+        d.answers = Object.fromEntries(q.qs.map((x, i) => [i, String(a[i] == null ? "" : a[i]).slice(0, x.type === "text" ? 5000 : 40)]));
+        if (b.op === "submit") await this.quizFinish(qid, code, d);
+        else await this.ctx.storage.put(key, d);
+      }
+    } else return json({ error: "bad request" }, 400);
+    return json({ quiz: await this.quizView(q, stu), now: Date.now() });
+  }
+  // marking: multiple choice must match; a typed number counts if it is within 5% of the key; written answers are for the teacher to read (null)
+  quizMark(x, a) {
+    a = String(a || "").trim();
+    if (x.type === "mc") return a !== "" && Number(a) === x.answer;
+    if (x.type === "num") {
+      const s = a.replace(/[−–]/g, "-").replace(/[\s,]/g, "");
+      if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) return false;
+      return Math.abs(Number(s) - x.answer) <= Math.abs(x.answer) * 0.05 + 1e-9;
+    }
+    return null;
+  }
+  async quizResults(qid) {
+    const q = /^[a-z0-9]{1,24}$/.test(qid) ? await this.ctx.storage.get("quiz:" + qid) : null;
+    if (!q) return json({ error: "That quiz was not found." }, 404);
+    const by = {};
+    for (const k of (await this.ctx.storage.list({ prefix: "qdraft:" + qid + ":" })).keys()) await this.quizDraft(qid, k.split(":")[2]);
+    for (const [k, v] of await this.ctx.storage.list({ prefix: "qtry:" + qid + ":" })) {
+      const code = k.split(":")[2];
+      (by[code] ||= { code, tries: [], draft: null }).tries.push({ n: v.n, startedAt: v.startedAt, at: v.at,
+        answers: q.qs.map((_, i) => String(v.answers[i] || "")), marks: q.qs.map((x, i) => this.quizMark(x, v.answers[i])) });
+    }
+    for (const [k, v] of await this.ctx.storage.list({ prefix: "qdraft:" + qid + ":" })) {
+      const code = k.split(":")[2];
+      (by[code] ||= { code, tries: [], draft: null }).draft = { startedAt: v.startedAt, endsAt: v.endsAt };
+    }
+    return json({ quiz: q, rows: Object.values(by) });
   }
 
   // ---------------------------------------------------------------- past classes

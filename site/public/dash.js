@@ -1,4 +1,4 @@
-// Class Live — the student dashboard: past exit tickets, quizzes (to come) and the waiting-room trivia.
+// Class Live — the student dashboard: past exit tickets, quizzes and the waiting-room trivia.
 // Used by index.html when no class is running. Uses api, el, formatText, clockText (common.js) and stoken, signOut, showToast (index.html).
 const dash = { on: false, list: [], sel: "", editing: false, typed: {}, skew: 0, chain: Promise.resolve(), saveTimer: null, sending: new Set(), drawn: "" };
 const dashTicket = (id) => dash.list.find((t) => t.id === id);
@@ -16,8 +16,8 @@ function dashShow(on) {
   dash.on = on;
   document.getElementById("dash").hidden = !on;
   document.body.classList.toggle("cl-dash", on);
-  if (on && !was) dashLoad();
-  if (!on && was) dashSaveNow();
+  if (on && !was) { dashLoad(); quizLoad(); }
+  if (!on && was) { dashSaveNow(); quizSaveNow(); }
 }
 
 // one ticket from the server replaces the copy here
@@ -180,4 +180,153 @@ setInterval(() => {
     if (left <= 0) dashSubmit(t.id, true);
   }
 }, 250);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && dash.on) dashLoad(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && dash.on) { dashLoad(); quizLoad(); } });
+
+// ---------------------------------------------------------------- quizzes
+// The teacher assigns them to a block or to students. Students see the questions only once they start, and afterwards only "Submitted".
+const qz = { list: [], sel: "", typed: {}, skew: 0, chain: Promise.resolve(), saveTimer: null, sending: false, drawn: "" };
+const qzQuiz = (id) => qz.list.find((q) => q.id === id);
+const qzLeft = (q) => Math.max(0, Math.ceil((q.draft.endsAt - (Date.now() + qz.skew)) / 1000));
+function qzPut(r) {
+  qz.skew = r.now - Date.now();
+  const i = qz.list.findIndex((q) => q.id === r.quiz.id);
+  if (i >= 0) qz.list[i] = r.quiz;
+  if (!r.quiz.draft) delete qz.typed[r.quiz.id];
+}
+async function quizLoad() {
+  if (!stoken) return;
+  const asked = stoken;
+  try {
+    const r = await api("/api/myquizzes?stoken=" + encodeURIComponent(stoken));
+    if (stoken !== asked) return;
+    qz.skew = r.now - Date.now();
+    qz.list = r.quizzes;
+    for (const id of Object.keys(qz.typed)) { const q = qzQuiz(id); if (!q || !q.draft) delete qz.typed[id]; }
+    if (!qzQuiz(qz.sel)) qz.sel = "";
+    quizDraw();
+  } catch (x) {
+    if (x.status === 401) return signOut();
+    setTimeout(() => { if (dash.on) quizLoad(); }, 5000);
+  }
+}
+function qzPost(id, op, answers) {
+  const send = () => api("/api/myquizzes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stoken, id, op, answers }) });
+  const run = qz.chain.then(send);
+  qz.chain = run.catch(() => {});
+  return run;
+}
+const qzAnswers = (q) => q.draft.qs.map((_, i) => (qz.typed[q.id] || q.draft.answers)[i] || "");
+function qzType(q, i, v) { const now = qzAnswers(q); now[i] = v; qz.typed[q.id] = now; clearTimeout(qz.saveTimer); qz.saveTimer = setTimeout(quizSaveNow, 700); }
+function quizSaveNow() {
+  clearTimeout(qz.saveTimer); qz.saveTimer = null;
+  for (const id of Object.keys(qz.typed)) {
+    const q = qzQuiz(id);
+    if (!q || !q.draft || qz.sending) continue;
+    const now = qzAnswers(q);
+    if (JSON.stringify(now) === JSON.stringify(q.draft.answers)) continue;
+    qzPost(id, "save", now).then((r) => {
+      if (!r.quiz.draft) { qzPut(r); quizDraw(); } else q.draft.answers = now;
+    }).catch((x) => {
+      if (x.status === 401) return signOut();
+      if (x.status === 404) return quizLoad();
+      showToast("Your work could not be saved. Check your connection.", 4000);
+      qz.saveTimer = setTimeout(quizSaveNow, 3000);
+    });
+  }
+}
+window.addEventListener("pagehide", () => {
+  for (const id of Object.keys(qz.typed)) {
+    const q = qzQuiz(id);
+    if (q && q.draft) fetch("/api/myquizzes", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ stoken, id, op: "save", answers: qzAnswers(q) }) }).catch(() => {});
+  }
+});
+async function quizStart(q, btn) {
+  btn.disabled = true;
+  try {
+    if (!q.draft) qzPut(await qzPost(q.id, "start"));
+    quizDraw();
+  } catch (x) {
+    btn.disabled = false;
+    if (x.status === 401) return signOut();
+    if (x.status === 404) return quizLoad();
+    showToast(x.status === 400 ? x.message : "Could not start. Check your connection.", 4000);
+  }
+}
+async function quizSubmit(id, timeUp, btn) {
+  const q = qzQuiz(id);
+  if (!q || !q.draft || qz.sending) return;
+  qz.sending = true;
+  if (btn) { btn.classList.add("flash"); btn.disabled = true; }
+  try {
+    const r = await qzPost(id, "submit", qzAnswers(q));
+    await new Promise((ok) => setTimeout(ok, btn ? 250 : 0)); // the button is seen to turn green
+    qzPut(r);
+    qz.sending = false;
+    quizDraw();
+  } catch (x) {
+    qz.sending = false;
+    if (btn) { btn.classList.remove("flash"); btn.disabled = false; }
+    if (x.status === 401) return signOut();
+    if (x.status === 404) return quizLoad();
+    showToast("Your quiz was not sent. Check your connection.", 4000);
+    if (timeUp) setTimeout(() => quizSubmit(id, true), 3000);
+  }
+}
+function qzOpen(id) {
+  quizSaveNow();
+  qz.sel = qz.sel === id ? "" : id;
+  quizDraw();
+}
+function quizDraw() {
+  const list = document.getElementById("qList"), card = document.getElementById("dQuiz");
+  list.replaceChildren(...qz.list.map((q) => el("button", { text: q.title, "aria-pressed": String(q.id === qz.sel), onclick: () => qzOpen(q.id) })));
+  const q = qzQuiz(qz.sel), taking = !!(q && q.draft);
+  document.getElementById("dash").classList.toggle("dash-quizzing", taking);
+  card.hidden = !q;
+  // rebuilt only when it changes, so typing is never interrupted
+  const sig = q ? JSON.stringify([q.id, q.title, q.intro, q.used, q.attempts, q.minutes, !!q.draft, q.draft && q.draft.endsAt, q.draft && q.draft.qs]) : "";
+  if (sig === qz.drawn) return;
+  qz.drawn = sig;
+  if (!q) return card.replaceChildren();
+  const head = el("div", { class: "dash-date", text: q.title });
+  const intro = q.intro ? el("div", { class: "qz-intro" }, formatText(q.intro)) : null;
+  if (!taking) {
+    const left = q.attempts - q.used;
+    const facts = el("div", { class: "qz-facts" },
+      q.minutes ? el("div", { text: "Time limit: " + q.minutes + " minute" + (q.minutes === 1 ? "" : "s") }) : null,
+      el("div", { text: "Attempts: " + q.attempts + (q.used ? " (" + q.used + " used)" : "") }));
+    card.replaceChildren(...[head, q.used ? el("div", { class: "qz-done", text: "Submitted" }) : null, intro, facts,
+      left > 0 ? el("button", { class: "dash-go", id: "qGo", text: q.used ? "Start again" : "Start", onclick: (e) => quizStart(qzQuiz(q.id), e.currentTarget) }) : null].filter(Boolean));
+    return;
+  }
+  const answers = qzAnswers(q);
+  const rows = q.draft.qs.map((x, i) => {
+    let ans;
+    if (x.type === "mc") {
+      ans = el("div", { class: "qz-choices", role: "radiogroup" }, ...x.choices.map((c, k) => el("label", { class: "qz-choice" },
+        el("input", { type: "radio", name: "qz" + i, value: String(k), checked: answers[i] === String(k), onchange: () => qzType(qzQuiz(q.id), i, String(k)) }),
+        el("span", { class: "qz-letter", text: LETTERS[k] + "." }), el("span", { text: c }))));
+    } else if (x.type === "num") {
+      const box = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", spellcheck: false, maxLength: 20, class: "qz-num", "aria-label": "Your answer", value: answers[i],
+        oninput: () => { const v = box.value.replace(/[^0-9.\-]/g, ""); if (v !== box.value) box.value = v; qzType(qzQuiz(q.id), i, v); } });
+      ans = el("div", { class: "qz-numrow" }, box, x.unit ? el("span", { class: "qz-unit", text: x.unit }) : null);
+    } else {
+      const box = el("textarea", { maxLength: 5000, class: "qz-text", "aria-label": "Your answer", value: answers[i], oninput: () => qzType(qzQuiz(q.id), i, box.value) });
+      ans = box;
+    }
+    return el("div", { class: "dash-q qz-q" }, el("div", { class: "dash-prompt qz-prompt" }, el("span", { class: "qz-n", text: (i + 1) + "." }), el("div", {}, formatText(x.prompt))),
+      x.imageId ? el("div", { class: "dash-media" }, el("img", { src: "/img/" + x.imageId, alt: "" })) : null, ans);
+  });
+  const go = el("button", { class: "dash-submit", "aria-label": "Submit", onclick: (e) => quizSubmit(q.id, false, e.currentTarget) }, dashCheck());
+  card.replaceChildren(el("div", { class: "qz-top" }, head, q.draft.endsAt ? el("div", { class: "dash-clock", id: "qClock", text: clockText(qzLeft(q)) }) : null,
+    el("span", { class: "cl-grow" }), el("button", { class: "qz-back", text: "Back", onclick: () => qzOpen(q.id) })), ...[intro].filter(Boolean), ...rows, el("div", { class: "qz-end" }, go));
+}
+// the time limit: when it runs out, what is typed is handed in
+setInterval(() => {
+  for (const q of qz.list) {
+    if (!q.draft || !q.draft.endsAt) continue;
+    const left = qzLeft(q);
+    if (q.id === qz.sel) { const c = document.getElementById("qClock"); if (c) c.textContent = clockText(left); }
+    if (left <= 0) quizSubmit(q.id, true);
+  }
+}, 250);

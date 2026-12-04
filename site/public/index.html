@@ -6,7 +6,7 @@
 <title>Class Live</title>
 <link rel="stylesheet" href="app.css?v=69">
 <link rel="stylesheet" href="aerolab.css?v=6">
-<link rel="stylesheet" href="dash.css?v=1">
+<link rel="stylesheet" href="dash.css?v=2">
 </head>
 <body>
   <header class="cl-top aero-header">
@@ -38,8 +38,9 @@
         <div class="dash-cols">
           <section class="dash-card"><h2 class="dash-h">Exit tickets</h2><div id="dList"></div></section>
           <section class="dash-card" id="dTicket" hidden></section>
+          <section class="dash-card" id="dQuiz" hidden></section>
           <div class="dash-side">
-            <section class="dash-card"><h2 class="dash-h">Quizzes</h2></section>
+            <section class="dash-card"><h2 class="dash-h">Quizzes</h2><div id="qList"></div></section>
             <div class="cl-trivia dash-card" id="trivia" hidden>
               <div class="cl-trivia-label">While you wait</div>
               <div id="trQ"></div>
@@ -176,7 +177,7 @@
   </div>
 
 <script src="common.js?v=62"></script>
-<script src="dash.js?v=1"></script>
+<script src="dash.js?v=2"></script>
 <script>
 let sid = store("cl_sid");
 if (!sid) { sid = randomId(12); store("cl_sid", sid); }
