@@ -36,7 +36,6 @@ body.cl-dash .dash-prompt { font-size: 21px; font-weight: 600; line-height: 1.3;
 .dash-media iframe, .dash-media video { display: block; width: 560px; max-width: 100%; height: 315px; margin: 6px 0; border: 0; background: #000000; }
 .dash-label { color: #1450B8; font-size: 18px; font-weight: 700; margin: 8px 0 2px; }
 .dash-ans { font-size: 19px; white-space: pre-wrap; overflow-wrap: anywhere; border: 2px solid #111111; border-radius: 8px; padding: 4px 10px; width: fit-content; min-width: 60px; max-width: 420px; min-height: 36px; }
-.dash-fb { font-size: 19px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 420px; margin-top: 4px; }
 body.cl-dash #dTicket .dash-go { margin-top: 12px; }
 .dash-clock { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
 .dash-row { display: flex; align-items: stretch; gap: 8px; margin-top: 6px; }

@@ -162,7 +162,6 @@ function dashDraw() {
   const qs = t.qs.map((q, i) => el("div", { class: "dash-q" },
     el("div", { class: "dash-prompt" }, formatText(q.prompt)), dashMedia(q),
     q.text.trim() ? [el("div", { class: "dash-label", text: "Your answer" }), el("div", { class: "dash-ans", text: q.text })] : null,
-    q.fb ? el("div", { class: "dash-fb", text: "Feedback from your teacher: " + (q.fb.thumb ? "👍 " : "") + q.fb.text }) : null,
     ...t.retakes.flatMap((r, k) => !r.answers[i].trim() ? [] : [el("div", { class: "dash-label", text: "Retake " + (k + 1) }), el("div", { class: "dash-ans", text: r.answers[i] })])));
   const label = t.draft ? (t.draft.endsAt ? "Continue (" + clockText(dashLeft(t)) + " left)" : "Continue") : t.answered ? "Retake" : "Answer (5 minutes)";
   card.replaceChildren(head, ...qs, el("button", { class: "dash-go", id: "dGo", text: label, onclick: (e) => dashStart(dashTicket(t.id), e.currentTarget) }));

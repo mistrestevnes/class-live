@@ -1959,8 +1959,7 @@ export class Classroom extends DurableObject {
       answered: answeredInClass || !!first,
       qs: t.slots.map((s, i) => {
         const a = inClass[i];
-        return { prompt: s.prompt, imageId: s.imageId || "", sim: s.sim || "", text: a ? a.text : first ? String(first.answers[s.key] || "") : "",
-          fb: a && a.fb ? { text: a.fb.text || "", thumb: !!a.fb.thumb } : null };
+        return { prompt: s.prompt, imageId: s.imageId || "", sim: s.sim || "", text: a ? a.text : first ? String(first.answers[s.key] || "") : "" };
       }),
       retakes: tries.filter((x) => x !== first).map((x) => ({ at: x.at, answers: row(x) })),
       draft: draft ? { endsAt: draft.endsAt, answers: row(draft) } : null,
