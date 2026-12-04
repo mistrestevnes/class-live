@@ -92,3 +92,4 @@ body.cl-dash input.qz-num:focus, body.cl-dash input.qz-num:focus-visible, body.c
 .qz-q .dash-media img { margin-left: 28px; max-height: 40vh; }
 .qz-end { display: flex; justify-content: flex-end; margin-top: 16px; }
 body.cl-dash .qz-end button.dash-submit { height: 48px; }
+.qz-dirs { display: flex; gap: 18px; margin-left: 14px; }

@@ -2081,7 +2081,12 @@ export class Classroom extends DurableObject {
       } else if (r.type === "num") {
         const answer = Number(r.answer);
         if (r.answer === "" || r.answer == null || !Number.isFinite(answer)) return err(n + "it has no correct number.");
-        qs.push({ type: "num", prompt, answer, unit: String(r.unit || "").trim().slice(0, 40), imageId });
+        // directions (like north, south): the student types the size and picks one; both must match
+        const dirs = [...new Set((Array.isArray(r.dirs) ? r.dirs : []).map((d) => String(d || "").trim().slice(0, 30)).filter(Boolean))];
+        if (dirs.length === 1 || dirs.length > 8) return err(n + "give 2 to 8 directions, or none.");
+        const dir = dirs.length ? String(r.dir || "").trim() : "";
+        if (dirs.length && !dirs.includes(dir)) return err(n + "its answer needs one of its directions.");
+        qs.push({ type: "num", prompt, answer, unit: String(r.unit || "").trim().slice(0, 40), ...(dirs.length ? { dirs, dir } : {}), imageId });
       } else if (r.type === "text") qs.push({ type: "text", prompt, imageId });
       else return err(n + "unknown kind of question.");
     }
@@ -2131,7 +2136,7 @@ export class Classroom extends DurableObject {
     const d = await this.quizDraft(q.id, stu.name), used = (await this.quizTries(q.id, stu.name)).length;
     return { id: q.id, title: q.title, intro: q.intro, minutes: q.minutes, attempts: q.attempts, used,
       draft: d ? { endsAt: d.endsAt, answers: q.qs.map((_, i) => String(d.answers[i] || "")),
-        qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, unit: x.type === "num" ? x.unit : undefined, imageId: x.imageId || "" })) } : null };
+        qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, imageId: x.imageId || "" })) } : null };
   }
   async quizList(stu) {
     const out = [];
@@ -2168,7 +2173,11 @@ export class Classroom extends DurableObject {
     a = String(a || "").trim();
     if (x.type === "mc") return a !== "" && Number(a) === x.answer;
     if (x.type === "num") {
-      const s = a.replace(/[−–]/g, "-").replace(/[\s,]/g, "");
+      // with directions the answer is sent as "<number>|<direction>"
+      const bar = a.indexOf("|"), dir = bar >= 0 ? a.slice(bar + 1).trim() : "";
+      if (bar >= 0) a = a.slice(0, bar).trim();
+      if (x.dirs && dir !== x.dir) return false;
+      const s = a.replace(/[\u2212\u2013]/g, "-").replace(/[\s,]/g, "");
       if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) return false;
       return Math.abs(Number(s) - x.answer) <= Math.abs(x.answer) * 0.05 + 1e-9;
     }

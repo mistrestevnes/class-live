@@ -3368,23 +3368,33 @@ function qzParse(text) {
       q.answer = k;
     } else if (q.answerRaw !== null) {
       q.type = "num";
-      const s = q.answerRaw.trim().replace(/[−–]/g, "-").replace(/,/g, "");
-      if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) out.errors.push(n + "Answer must be a number only (put the unit on a Unit: line).");
+      let s = q.answerRaw.trim().replace(/[\u2212\u2013]/g, "-").replace(/,/g, "");
+      q.dir = "";
+      if (q.dirs.length) { // "Answer: 12 north"
+        const d = q.dirs.find((x) => s.toLowerCase().endsWith(" " + x.toLowerCase()));
+        if (!d) out.errors.push(n + "Answer must end with one of its directions (" + q.dirs.join(", ") + ").");
+        else { q.dir = d; s = s.slice(0, -d.length).trim(); }
+        if (q.dirs.length < 2) out.errors.push(n + "Directions: needs at least 2, separated by commas.");
+      }
+      if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) out.errors.push(n + "Answer must be a number" + (q.dirs.length ? " and a direction" : " only") + " (put the unit on a Unit: line).");
       q.answer = s;
     } else q.type = "text";
+    if (q.dirs.length && q.type !== "num") out.errors.push(n + "only typed-number questions have directions.");
     if (q.unit && q.type !== "num") out.errors.push(n + "only typed-number questions have a unit.");
-    out.qs.push({ type: q.type, prompt: q.prompt, choices: q.type === "mc" ? q.choices : undefined, answer: q.type === "text" ? undefined : q.answer, unit: q.type === "num" ? q.unit : undefined, num: q.num });
+    out.qs.push({ type: q.type, prompt: q.prompt, choices: q.type === "mc" ? q.choices : undefined, answer: q.type === "text" ? undefined : q.answer, unit: q.type === "num" ? q.unit : undefined, dirs: q.type === "num" && q.dirs.length ? q.dirs : undefined, dir: q.type === "num" ? q.dir : undefined, num: q.num });
     q = null;
   };
   for (const raw of lines) {
     const line = raw.trim();
     const qm = line.match(/^(\d+)[.)]\s+(.*)$/);
-    if (qm) { finish(); q = { num: qm[1], prompt: [qm[2]], choices: [], answerRaw: null, unit: "" }; continue; }
+    if (qm) { finish(); q = { num: qm[1], prompt: [qm[2]], choices: [], answerRaw: null, unit: "", dirs: [] }; continue; }
     if (!q) { head.push(raw); continue; }
     const cm = line.match(/^([A-J])[.)]\s+(.+)$/);
     const am = line.match(/^answer:\s*(.*)$/i), um = line.match(/^unit:\s*(.*)$/i);
     if (am) { q.answerRaw = am[1]; continue; }
     if (um) { q.unit = um[1].trim(); continue; }
+    const dm = line.match(/^directions:\s*(.*)$/i);
+    if (dm) { q.dirs = dm[1].split(",").map((x) => x.trim()).filter(Boolean); continue; }
     if (cm && cm[1] === LETTERS[q.choices.length] && (q.choices.length || q.prompt.join("").trim())) { q.choices.push(cm[2].trim()); continue; }
     if (q.choices.length) { if (line) q.choices[q.choices.length - 1] += " " + line; continue; }
     q.prompt.push(raw);
@@ -3411,12 +3421,12 @@ function qzToText(z) {
   z.qs.forEach((q, i) => {
     L.push("", (i + 1) + ". " + q.prompt);
     if (q.type === "mc") { q.choices.forEach((c, k) => L.push(LETTERS[k] + ". " + c)); L.push("Answer: " + LETTERS[q.answer]); }
-    if (q.type === "num") { L.push("Answer: " + q.answer); if (q.unit) L.push("Unit: " + q.unit); }
+    if (q.type === "num") { L.push("Answer: " + q.answer + (q.dirs ? " " + q.dir : "")); if (q.unit) L.push("Unit: " + q.unit); if (q.dirs) L.push("Directions: " + q.dirs.join(", ")); }
   });
   return L.join("\n");
 }
 const qzName = (code) => (names[code] ? lastFirst(names[code]) : code);
-const qzKey = (q) => (q.type === "mc" ? LETTERS[q.answer] : q.type === "num" ? q.answer + (q.unit ? " " + q.unit : "") : "written");
+const qzKey = (q) => (q.type === "mc" ? LETTERS[q.answer] : q.type === "num" ? q.answer + (q.unit ? " " + q.unit : "") + (q.dirs ? " " + q.dir : "") : "written");
 const qzWhen = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 function qzAssigned(z) {
   const parts = qzt.periods.filter((p) => z.blocks.includes(p.id)).map((p) => p.name);
@@ -3474,8 +3484,9 @@ function qzEditor(z) {
       p.intro ? el("div", { class: "qz-pintro", text: p.intro }) : null,
       ...p.qs.map((q, i) => el("div", { class: "qz-pq" },
         el("div", { class: "qz-pqhead" }, el("b", { text: (i + 1) + ". " }), el("span", { class: "qz-kind", text: { mc: "Multiple choice", num: "Typed number", text: "Written" }[q.type] }),
-          q.type !== "text" ? el("span", { class: "qz-kind", text: "Key: " + (q.type === "mc" ? (q.answer >= 0 ? LETTERS[q.answer] : "?") : q.answer + (q.unit ? " " + q.unit : "")) }) : null),
+          q.type !== "text" ? el("span", { class: "qz-kind", text: "Key: " + (q.type === "mc" ? (q.answer >= 0 ? LETTERS[q.answer] : "?") : q.answer + (q.unit ? " " + q.unit : "") + (q.dir ? " " + q.dir : "")) }) : null),
         el("div", { class: "qz-pprompt", text: q.prompt }),
+        q.dirs ? el("div", { text: "Directions to pick from: " + q.dirs.join(", ") }) : null,
         q.type === "mc" ? el("div", {}, ...q.choices.map((c, k) => el("div", { class: k === q.answer ? "qz-pright" : "", text: LETTERS[k] + ". " + c }))) : null,
         el("div", { class: "qz-pic" },
           qzt.pics[i] ? el("img", { src: "/img/" + qzt.pics[i], alt: "" }) : null,
@@ -3502,7 +3513,7 @@ function qzEditor(z) {
     const p = qzParse(paste.value);
     if (p.errors.length) { err.textContent = "Fix the problems listed above the questions first."; return; }
     const body = { title: p.title, intro: p.intro, attempts: attempts.value === "" ? null : Number(attempts.value), minutes: minutes.value === "" ? "" : Number(minutes.value),
-      qs: p.qs.map((q, i) => ({ type: q.type, prompt: q.prompt, choices: q.choices, answer: q.answer, unit: q.unit, imageId: qzt.pics[i] || "" })),
+      qs: p.qs.map((q, i) => ({ type: q.type, prompt: q.prompt, choices: q.choices, answer: q.answer, unit: q.unit, dirs: q.dirs, dir: q.dir, imageId: qzt.pics[i] || "" })),
       blocks: [...blocks], students: [...studs] };
     if (z && z.handedIn && !confirm(z.handedIn + " student" + (z.handedIn === 1 ? " has" : "s have") + " already handed this quiz in. Their answers stay and are marked with the new answer key. Save?")) return;
     save.disabled = true;
@@ -3514,7 +3525,7 @@ function qzEditor(z) {
     el("div", { class: "qz-cols" },
       el("div", { class: "qz-left" },
         el("h3", { text: z ? "Edit " + z.title : "New quiz" }),
-        el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter. Typed number: Answer: with the number, and Unit: if it has one. No Answer: line means a written answer." }),
+        el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter. Typed number: Answer: with the number, Unit: if it has one, and Directions: (like north, south) if students pick a direction; then Answer: ends with the direction, like 12 north. No Answer: line means a written answer." }),
         paste,
         el("div", { class: "qz-settings" },
           el("label", {}, "Attempts ", attempts),
@@ -3537,7 +3548,9 @@ async function qzResults(id) {
   const missing = [...assigned].filter((c) => !r.rows.some((x) => x.code === c && x.tries.length)).sort((a, b) => order(a).localeCompare(order(b)));
   const cell = (q, a, ok) => {
     if (q.type === "text") return el("td", { class: "qz-written", text: a });
-    const shown = q.type === "mc" ? (a !== "" ? LETTERS[Number(a)] || a : "") : a + (a && q.unit ? " " + q.unit : "");
+    let shown;
+    if (q.type === "mc") shown = a !== "" ? LETTERS[Number(a)] || a : "";
+    else { const [num, dir] = a.split("|"); shown = [num, num && q.unit, dir].filter(Boolean).join(" "); }
     return ok ? el("td", { class: "qz-ok", text: shown + " ✓" }) : el("td", { class: "qz-flag", title: "Flagged: does not match the key", text: (shown || "(blank)") + " ⚑" });
   };
   const auto = z.qs.filter((q) => q.type !== "text").length;

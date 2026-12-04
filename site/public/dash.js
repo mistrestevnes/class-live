@@ -307,9 +307,13 @@ function quizDraw() {
         el("input", { type: "radio", name: "qz" + i, value: String(k), checked: answers[i] === String(k), onchange: () => qzType(qzQuiz(q.id), i, String(k)) }),
         el("span", { class: "qz-letter", text: LETTERS[k] + "." }), el("span", { text: c }))));
     } else if (x.type === "num") {
-      const box = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", spellcheck: false, maxLength: 20, class: "qz-num", "aria-label": "Your answer", value: answers[i],
-        oninput: () => { const v = box.value.replace(/[^0-9.\-]/g, ""); if (v !== box.value) box.value = v; qzType(qzQuiz(q.id), i, v); } });
-      ans = el("div", { class: "qz-numrow" }, box, x.unit ? el("span", { class: "qz-unit", text: x.unit }) : null);
+      // with directions, the answer is kept as "<number>|<direction>"
+      const parts = answers[i].split("|"), cur = () => box.value + (x.dirs ? "|" + ((dirs && (dirs.querySelector("input:checked") || {}).value) || "") : "");
+      const box = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", spellcheck: false, maxLength: 20, class: "qz-num", "aria-label": "Your answer", value: parts[0],
+        oninput: () => { const v = box.value.replace(x.dirs ? /[^0-9.]/g : /[^0-9.\-]/g, ""); if (v !== box.value) box.value = v; qzType(qzQuiz(q.id), i, cur()); } });
+      const dirs = x.dirs ? el("span", { class: "qz-dirs", role: "radiogroup", "aria-label": "Direction" }, ...x.dirs.map((d) => el("label", { class: "qz-choice" },
+        el("input", { type: "radio", name: "qzd" + i, value: d, checked: parts[1] === d, onchange: () => qzType(qzQuiz(q.id), i, cur()) }), el("span", { text: d })))) : null;
+      ans = el("div", { class: "qz-numrow" }, box, x.unit ? el("span", { class: "qz-unit", text: x.unit }) : null, dirs);
     } else {
       const box = el("textarea", { maxLength: 5000, class: "qz-text", "aria-label": "Your answer", value: answers[i], oninput: () => qzType(qzQuiz(q.id), i, box.value) });
       ans = box;
