@@ -10,12 +10,17 @@
 </style>
 </head>
 <body>
+<!-- The sim's own list of events and commands. The Sim editor's question menus read it. -->
+<script type="application/json" id="classlive-events">
+{ "events": { "earth-action": "the student pressed the Earth button" }, "commands": { "unlock-earth": "opens the Earth area" } }
+</script>
+<p>Earth area: <b id="earth"></b> <button id="earthBtn">Do the Earth action</button></p>
 <p>Mass: <b id="m"></b> kg. Speed: <b id="v"></b> m/s. Gravity on: <b id="g"></b>. Mode: <b id="mode"></b>. Wall height: <b id="wh"></b> m.</p>
 <div id="ball"></div>
 
 <script>
 // PART 1: the sim's own values. These are the defaults, and what the Sim editor shows as "the sim's own values".
-const S = { mass: 10, speed: 5, gravity: true, mode: "easy", wall: { height: 4 } };
+const S = { mass: 10, speed: 5, gravity: true, mode: "easy", wall: { height: 4 }, earthStartsLocked: true, earthOpen: false };
 
 function draw() {
   document.getElementById("m").textContent = S.mass;
@@ -23,6 +28,9 @@ function draw() {
   document.getElementById("g").textContent = S.gravity ? "yes" : "no";
   document.getElementById("mode").textContent = S.mode;
   document.getElementById("wh").textContent = S.wall.height;
+  const open = S.earthOpen || !S.earthStartsLocked;
+  document.getElementById("earth").textContent = open ? "open" : "locked";
+  document.getElementById("earthBtn").disabled = !open;
   const b = document.getElementById("ball");
   b.style.width = b.style.height = (20 + S.mass * 4) + "px";
   b.style.left = (100 + S.speed * 30) + "px"; b.style.top = "160px";
@@ -35,12 +43,14 @@ const SCHEMA = {
     { key: "mass", label: "Mass", type: "number", default: 10, min: 1, max: 20, step: 1, unit: "kg", help: "Mass of the ball." },
     { key: "speed", label: "Speed", type: "number", default: 5, min: 0, max: 15, step: 0.5, unit: "m/s" },
     { key: "gravity", label: "Gravity on", type: "toggle", default: true },
-    { key: "mode", label: "Mode", type: "choice", default: "easy", options: [{ value: "easy", label: "Easy" }, { value: "hard", label: "Hard" }] }
+    { key: "mode", label: "Mode", type: "choice", default: "easy", options: [{ value: "easy", label: "Easy" }, { value: "hard", label: "Hard" }] },
+    { key: "earthStartsLocked", label: "Earth area starts locked", type: "toggle", default: true }
   ],
   objects: [
     { id: "wall", label: "Wall", values: [{ key: "height", label: "Height", type: "number", default: 4, min: 1, max: 10, step: 1, unit: "m" }] }
   ],
   events: [{ name: "work-complete", label: "the student has finished the page" }],
+  areas: [{ id: "earth", label: "Earth area", command: "unlock-earth", locked: true }],   // optional: areas that can start locked, and the command that opens each one
   states: [{ name: "mass", label: "Change the mass" }, { name: "speed", label: "Change the speed" }]   // optional: the sim's states, so the Sim editor can show how many
 };
 
@@ -57,8 +67,10 @@ addEventListener("message", (e) => {
   const d = e.data || {};
   if (d.classlive === "getSettingsSchema") sendSchema();
   if (d.classlive === "settings") applySettings(d);
+  if (d.classliveCommand === "unlock-earth") { S.earthOpen = true; draw(); }
 });
 if (window.classliveSettings) applySettings(window.classliveSettings); // saved settings that were in the page before the sim started
+document.getElementById("earthBtn").onclick = () => parent.postMessage({ classliveEvent: "earth-action" }, "*");
 draw();
 sendSchema();
 </script>

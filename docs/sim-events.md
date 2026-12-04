@@ -100,6 +100,7 @@ Send it when the sim loads, and again whenever Class Live asks (`{ classlive: "g
   values:  [ VALUE, ... ],                       // the sim's own editable values
   objects: [ { id: "wall", label: "Wall", values: [ VALUE, ... ] }, ... ],   // things with values of their own (each ramp, wall, ball...)
   events:  [ { name: "work-complete", label: "the student finished the page" }, ... ]   // read only: shown to the teacher so they can see what the sim reports
+  areas:   [ { id: "earth", label: "Earth area", command: "unlock-earth", locked: true }, ... ]   // optional: areas that can start locked, and the command that opens each one
   states:  [ { name: "mass", label: "Change the mass" }, ... ]   // optional, read only: the sim's states (like the lesson builder's state names); the editor shows how many
 }
 ```
@@ -113,7 +114,7 @@ Send it when the sim loads, and again whenever Class Live asks (`{ classlive: "g
 | `"choice"` | `options: [{ value, label }]` | one of the option values (a string) |
 | `"text"` | | a string of up to 200 characters |
 
-All types may also have `help` (one line shown under the field). `default` is the value the sim uses when nothing is set; always include it, because the editor shows it as "Sim's own". `key` and `id` use only letters, numbers, `_`, `.` and `-` (up to 40 characters). Limits (`min`, `max`, `options`) are the teacher's "rules": the editor will not accept a value outside them, and the server checks them again when it saves. Up to 60 values, 30 objects, 60 events, 40 states.
+All types may also have `help` (one line shown under the field). `default` is the value the sim uses when nothing is set; always include it, because the editor shows it as "Sim's own". `key` and `id` use only letters, numbers, `_`, `.` and `-` (up to 40 characters). Limits (`min`, `max`, `options`) are the teacher's "rules": the editor will not accept a value outside them, and the server checks them again when it saves. Up to 60 values, 30 objects, 60 events, 40 states, 30 areas.
 
 ### 2. Class Live gives the sim the settings
 
@@ -133,3 +134,21 @@ Rules for the sim side:
 ### What the server keeps (for whoever builds on this)
 
 Storage key `simset:<sim id>`: `{ schema, setups: [{ id, name, values, objects }], active, updated }`. `active` is the setup id students get ("" means the sim's own values). Routes (teacher token only): `GET /api/simsettings/<sim id>`, `PUT /api/simsettings/<sim id>` (the server drops unknown keys and clamps numbers). The saved setup is added to `/sim/<id>` pages; `/sim/<id>?nosettings=1` leaves it out (the editor uses that). Deleting a sim deletes its settings.
+
+### Questions inside the sim (Sim editor)
+
+The teacher can write questions for a sim in the Sim editor. They show **inside the sim's page** (a small panel at the bottom right, not the student sidebar), one at a time, only in the lessons the teacher ticks, and are saved with the setup. For each question the teacher picks, from menus built from what the sim reports:
+
+- **When it appears:** right away, after the previous question is submitted, or when the sim reports an event.
+- **What it unlocks:** one command, sent to the sim when the question is submitted: `{ classliveCommand: "unlock-earth" }`.
+
+What a sim has to do for this to work (nothing else is needed):
+
+- List its events and commands, in the `classlive-events` script near the top of this page (see "When a sim is uploaded"). The menus read that list, plus `events` and `areas` in the settings schema above.
+- Accept each unlock command and keep that area open. Class Live sends the command to the sim itself, and again after a reload for every question the student already submitted (about 0, 1.5 and 4 seconds after the page loads), so unlocking must be safe to repeat.
+- To start a question on an event, send that event as usual: `parent.postMessage({ classliveEvent: "earth-action" }, "*")`. The student page passes it on to the question panel.
+- A sim that has areas that start locked should make that a value (a `toggle`, for example `earthStartsLocked`), so the teacher can see and change it in the Values box. Ignore the unlock command's source (do not check `e.source`), as for `settings`.
+
+Answers are saved on the server under the student's login (a submitted answer cannot be changed), and the teacher reads them in the Control room's Responses tab ("Sim questions") for the lesson that is running. They work in Guided classes and Individual (self-paced) lessons. Outside a ticked lesson, in the lesson builder, on the TV page and in a teacher's preview, no question shows (a teacher's "Preview as student" shows them as a test, nothing saved).
+
+Server: questions and the ticked lessons are stored inside each setup (`simset:<sim id>`), and a student's answers under `simq:<lesson id>:<sim id>:<login code>`. Routes: `GET/POST /api/simq` (the question panel, student token) and `GET /api/simqanswers?lesson=<lesson id>` (teacher token). The panel script is `server/src/simq.js`, added to `/sim/<id>` only when the active setup has questions.
