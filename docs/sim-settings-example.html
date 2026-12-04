@@ -14,13 +14,14 @@
 <script type="application/json" id="classlive-events">
 { "events": { "earth-action": "the student pressed the Earth button" }, "commands": { "unlock-earth": "opens the Earth area" } }
 </script>
+<p>State: <b id="stateName"></b></p>
 <p>Earth area: <b id="earth"></b> <button id="earthBtn">Do the Earth action</button></p>
 <p>Mass: <b id="m"></b> kg. Speed: <b id="v"></b> m/s. Gravity on: <b id="g"></b>. Mode: <b id="mode"></b>. Wall height: <b id="wh"></b> m.</p>
 <div id="ball"></div>
 
 <script>
 // PART 1: the sim's own values. These are the defaults, and what the Sim editor shows as "the sim's own values".
-const S = { mass: 10, speed: 5, gravity: true, mode: "easy", wall: { height: 4 }, earthStartsLocked: true, earthOpen: false };
+const S = { mass: 10, speed: 5, gravity: true, mode: "easy", wall: { height: 4 }, earthStartsLocked: true, earthOpen: false, state: "mass" };
 
 function draw() {
   document.getElementById("m").textContent = S.mass;
@@ -29,6 +30,7 @@ function draw() {
   document.getElementById("mode").textContent = S.mode;
   document.getElementById("wh").textContent = S.wall.height;
   const open = S.earthOpen || !S.earthStartsLocked;
+  document.getElementById("stateName").textContent = S.state;
   document.getElementById("earth").textContent = open ? "open" : "locked";
   document.getElementById("earthBtn").disabled = !open;
   const b = document.getElementById("ball");
@@ -68,6 +70,10 @@ addEventListener("message", (e) => {
   if (d.classlive === "getSettingsSchema") sendSchema();
   if (d.classlive === "settings") applySettings(d);
   if (d.classliveCommand === "unlock-earth") { S.earthOpen = true; draw(); }
+  if (d.classlive === "state") { // the page (or the Sim editor) says which state to show, by number (n, counting from 1) or by name
+    const i = Number.isInteger(d.n) ? d.n - 1 : SCHEMA.states.findIndex((x) => x.name === d.state);
+    if (SCHEMA.states[i]) { S.state = SCHEMA.states[i].name; draw(); parent.postMessage({ classliveEvent: "state-changed", data: { n: i + 1, state: S.state } }, "*"); }
+  }
 });
 if (window.classliveSettings) applySettings(window.classliveSettings); // saved settings that were in the page before the sim started
 document.getElementById("earthBtn").onclick = () => parent.postMessage({ classliveEvent: "earth-action" }, "*");
