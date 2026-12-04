@@ -299,7 +299,7 @@ function simManifest(html) {
   const out = { events: [], commands: [] };
   let listed = { events: {}, commands: {} };
   const m = html.match(/<script[^>]*id=["']classlive-events["'][^>]*>([\s\S]*?)<\/script>/i);
-  if (m) { try { const j = JSON.parse(m[1]); listed = { events: j.events || {}, commands: j.commands || {} }; } catch {} }
+  if (m) { try { const j = JSON.parse(m[1]); listed = { events: j.events || {}, commands: j.commands || {} }; if (j.questions && Number(j.questions.version) === 1) out.questions = true; } catch {} } // "questions": {"version": 1}: the sim draws its own question card
   const name = (x) => /^[A-Za-z][\w-]{0,40}$/.test(x);
   const scan = (res) => { const set = new Set(); for (const re of res) for (const r of html.matchAll(re)) if (name(r[1])) set.add(r[1]); return set; };
   const foundE = scan([/classliveEvent\s*:\s*["'`]([\w-]+)["'`]/g]);
@@ -1069,7 +1069,8 @@ export class Classroom extends DurableObject {
     id = String(id).replace(/[^a-z0-9]/g, "");
     let out = "";
     // the editor's test copy: the question panel that only shows what the editor sends it, and saves nothing
-    if (test) out += "<script>window.__clSimQ={sim:" + jsonInScript(id) + ",test:true};" + SIMQ_JS + "</script>";
+    const own = !!(((await this.ctx.storage.get("sims")) || []).find((x) => x.id === id) || {}).questions;
+    if (test) out += "<script>window.__clSimQ={sim:" + jsonInScript(id) + ",test:true,own:" + own + "};" + SIMQ_JS + "</script>";
     if (skip) return out;
     const rec = await this.ctx.storage.get("simset:" + id);
     const u = rec && rec.setups.find((x) => x.id === rec.active);
@@ -1077,7 +1078,7 @@ export class Classroom extends DurableObject {
     const msg = { classlive: "settings", setup: u.name, values: u.values, objects: u.objects };
     out += "<script>/* Class Live settings */window.classliveSettings=" + jsonInScript(msg) + ";addEventListener('load',function(){setTimeout(function(){postMessage(window.classliveSettings,'*')},0)});</script>";
     // the sim has questions in this setup: the panel asks the page which lesson it is in, and the server decides whether they show
-    if (u.questions && u.questions.length) out += "<script>window.__clSimQ={sim:" + jsonInScript(id) + "};" + SIMQ_JS + "</script>";
+    if (u.questions && u.questions.length) out += "<script>window.__clSimQ={sim:" + jsonInScript(id) + ",own:" + own + "};" + SIMQ_JS + "</script>";
     return out;
   }
   async serveSim(id, skipSettings, test) {

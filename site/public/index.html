@@ -797,7 +797,7 @@ window.addEventListener("message", (e) => {
   if (typeof name !== "string" || !state.pages) return;
   const fr = [...document.querySelectorAll(".cl-sim iframe")].find((f) => f.contentWindow === e.source);
   if (!fr) return; // only the sim on this page counts
-  try { fr.contentWindow.postMessage({ classlive: "event", name: name.slice(0, 40) }, "*"); } catch {} // the sim's own questions (Sim editor) start on events
+  try { fr.contentWindow.postMessage({ classlive: "event", name: name.slice(0, 40), data: name === "sim-answer" ? d.data : undefined }, "*"); } catch {} // the sim's questions (Sim editor) start on events; a sim's own question card sends its answer as sim-answer
   const pg = state.pages[page];
   if (!pg) return;
   if (name === "table-row" || name === "table-clear") { dtFromSim(name, d.data); return; } // a sim fills in (or empties) a data table
@@ -1524,6 +1524,13 @@ $("login").onsubmit = async (e) => {
 };
 // ---------- tell every sim which way the lesson is being run: {classlive:"mode", mode:"class"} or "individual" (self-paced)
 // lessonId lets a sim's own questions (written in the Sim editor) know which lesson they are in
+// the questions written in the Sim editor reach a sim that draws its own card through here, so the sim sees them come from this page
+window.addEventListener("message", (e) => {
+  const d = e.data;
+  if (!d || d.classlive !== "relayToSim" || !d.msg || !["question", "answer-result", "question-close"].includes(d.msg.classlive)) return;
+  const fr = [...document.querySelectorAll(".cl-sim iframe")].find((f) => f.contentWindow === e.source);
+  if (fr) { try { fr.contentWindow.postMessage(d.msg, "*"); } catch {} }
+});
 function simModeMsg() { return { classlive: "mode", mode: SELF ? "individual" : "class", lessonId: SELF || (state && state.lid) || "" }; }
 window.addEventListener("message", (e) => {
   if (!e.data || e.data.classlive !== "getState") return;

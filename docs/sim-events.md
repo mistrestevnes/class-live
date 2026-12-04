@@ -156,3 +156,20 @@ Server: questions are stored inside each setup (`simset:<sim id>`), and a studen
 ### Showing which state the sim is in (Sim editor)
 
 The editor lists the sim's `states` (see the schema above) as buttons. Clicking one sends the sim `{ classlive: "state", n: 2, state: "speed" }` (`n` counts from 1, in the order of the `states` list; `state` is that state's `name`), and the editor shows the state's number in large type in the bottom right corner of the sim (editor only; students never see it). A sim should switch to that state, and should tell the editor when it changes state on its own with `parent.postMessage({ classliveEvent: "state-changed", data: { n: 2, state: "speed" } }, "*")`. Either `n` or `state` is enough. Without `states` there are no buttons and no number.
+
+### A sim that draws its own question card (Sim editor)
+
+If the sim has its own question card, declare it in the `classlive-events` block:
+
+```json
+"questions": {"version": 1}
+```
+
+Class Live then does not draw its panel in that sim. It sends the sim each question, one at a time, through the parent page:
+
+- `{classlive:"question", qid, kind:"choice"|"text", text, choices?, maxLength?}`
+- The sim answers with `{classliveEvent:"sim-answer", data:{sim, qid, kind, value}}`. For a choice, `value` is the letter (A, B, ...). For text, it is the typed text.
+- Class Live saves the answer and replies `{classlive:"answer-result", qid, correct:null, retry:false}`. If saving failed, `retry:true` and a `note`.
+- Unlock commands arrive as `{classliveCommand:"unlock-earth"}`, as before.
+
+Messages reach the sim from its parent window, so check `e.source === parent`. There are no correct answers or grading yet (`correct` is always null). The Number kind is not sent. `docs/sim-own-card-example.html` is a working stand-in.

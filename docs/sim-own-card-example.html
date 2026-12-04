@@ -1,0 +1,70 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Own question card example sim</title>
+<!-- A sim that draws its own question card. The Sim editor's questions then appear on this card, not in a panel Class Live adds.
+     Copy the three marked parts. See "Questions inside the sim" and "A sim that draws its own question card" in docs/sim-events.md. -->
+<style>
+  body { font: 20px sans-serif; margin: 0; padding: 24px; background: #fff; }
+  #card { display: none; position: fixed; left: 24px; top: 140px; width: 420px; border: 2px solid #0b6b4f; border-radius: 8px; padding: 12px; background: #fff; }
+  #card textarea { width: 100%; box-sizing: border-box; font: 18px sans-serif; min-height: 70px; }
+  #card button { font: 18px sans-serif; padding: 4px 14px; }
+</style>
+</head>
+<body>
+<!-- PART 1: say that this sim draws its own question card, and list its events and commands (the editor's menus read this) -->
+<script type="application/json" id="classlive-events">
+{ "questions": { "version": 1 },
+  "events": { "earth-action": "the student pressed the Earth button", "released": "the student released the ball" },
+  "commands": { "unlock-earth": "opens the Earth area" } }
+</script>
+<p>Earth area: <b id="earth">locked</b> <button id="earthBtn" disabled>Do the Earth action</button> <button id="relBtn">Release</button></p>
+<div id="card"><div id="qtext" style="font-weight:600;margin-bottom:8px"></div><div id="qbody"></div><div id="qnote" style="color:#a00;font-size:16px"></div><button id="qsubmit">Submit</button></div>
+
+<script>
+// PART 2: the card. Class Live sends { classlive: "question", qid, kind: "choice" | "text", text, choices?, maxLength? }, one at a time.
+// Only accept it from the page around the sim (e.source === parent).
+let current = null, picked = "";
+function showQuestion(q) {
+  current = q; picked = "";
+  document.getElementById("qtext").textContent = q.text;
+  document.getElementById("qnote").textContent = "";
+  const body = document.getElementById("qbody"); body.replaceChildren();
+  if (q.kind === "choice") {
+    (q.choices || []).forEach((c, i) => {
+      const letter = String.fromCharCode(65 + i);
+      const lab = document.createElement("label"); lab.style.display = "block";
+      const r = document.createElement("input"); r.type = "radio"; r.name = "q"; r.onchange = () => { picked = letter; };
+      lab.append(r, " " + letter + ". " + c); body.append(lab);
+    });
+  } else {
+    const t = document.createElement("textarea"); t.maxLength = q.maxLength || 1000; t.oninput = () => { picked = t.value; }; body.append(t);
+  }
+  document.getElementById("card").style.display = "block";
+}
+document.getElementById("qsubmit").onclick = () => {
+  if (!current || !String(picked).trim()) return;
+  // the answer: the letter for a choice, the typed text for text
+  parent.postMessage({ classliveEvent: "sim-answer", data: { sim: "own-card-example", qid: current.qid, kind: current.kind, value: picked } }, "*");
+};
+// PART 3: listen. answer-result closes the card (retry: true keeps it open and shows the note).
+addEventListener("message", (e) => {
+  if (e.source !== parent) return;
+  const d = e.data || {};
+  if (d.classlive === "question") showQuestion(d);
+  if (d.classlive === "answer-result" && current && d.qid === current.qid) {
+    if (d.retry) document.getElementById("qnote").textContent = d.note || "Try again.";
+    else { document.getElementById("card").style.display = "none"; current = null; }
+  }
+  if (d.classlive === "question-close") { document.getElementById("card").style.display = "none"; current = null; }
+});
+// the unlock command comes from Class Live too (it may arrive from the sim's own window, so do not check the source for it)
+addEventListener("message", (e) => {
+  if ((e.data || {}).classliveCommand === "unlock-earth") { document.getElementById("earth").textContent = "open"; document.getElementById("earthBtn").disabled = false; }
+});
+document.getElementById("earthBtn").onclick = () => parent.postMessage({ classliveEvent: "earth-action" }, "*");
+document.getElementById("relBtn").onclick = () => parent.postMessage({ classliveEvent: "released" }, "*");
+</script>
+</body>
+</html>

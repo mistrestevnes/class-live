@@ -3732,8 +3732,9 @@ function sedAskSchema() { if (sed.frame && sed.frame.contentWindow) sed.frame.co
 window.addEventListener("message", (e) => {
   if (!sed.frame || e.source !== sed.frame.contentWindow) return;
   const d = e.data;
+  if (d && d.classlive === "relayToSim" && d.msg && ["question", "answer-result", "question-close"].includes(d.msg.classlive)) { try { sed.frame.contentWindow.postMessage(d.msg, "*"); } catch {} return; } // the sim's own question card (Preview)
   if (d && d.classliveEvent === "state-changed" && d.data) { sedSetState(d.data); return; } // the sim says which of its states it is showing
-  if (d && typeof d.classliveEvent === "string" && d.classliveEvent !== "settings-schema") { try { sed.frame.contentWindow.postMessage({ classlive: "event", name: d.classliveEvent.slice(0, 40) }, "*"); } catch {} return; } // the sim's own questions start on events
+  if (d && typeof d.classliveEvent === "string" && d.classliveEvent !== "settings-schema") { try { sed.frame.contentWindow.postMessage({ classlive: "event", name: d.classliveEvent.slice(0, 40), data: d.classliveEvent === "sim-answer" ? d.data : undefined }, "*"); } catch {} return; } // the sim's own questions start on events
   if (!d || d.classliveEvent !== "settings-schema" || !d.data) return;
   sed.schema = { values: Array.isArray(d.data.values) ? d.data.values : [], objects: Array.isArray(d.data.objects) ? d.data.objects : [], events: Array.isArray(d.data.events) ? d.data.events : [], areas: Array.isArray(d.data.areas) ? d.data.areas : [], states: Array.isArray(d.data.states) ? d.data.states : [] };
   sed.gotSchema = true;
@@ -3874,7 +3875,8 @@ function sedQuestions() {
   const qs = u ? (u.questions = u.questions || []) : [];
   const head = el("div", { class: "sed-qhead" }, el("strong", { text: u ? "Questions in this sim (setup: " + u.name + ")" : "Questions in this sim" }),
     el("button", { class: "t-small", text: "Add question", onclick: () => { const v = sedEnsureSetup(); v.questions = v.questions || []; v.questions.push({ id: sedId(), text: "", kind: "written", choices: [], when: { type: v.questions.length ? "after" : "first" }, unlock: "" }); touch(); sedQuestions(); } }));
-  const kids = [head, el("p", { class: "aero-muted", text: "These questions belong to this sim. They show inside the sim, not in the sidebar, wherever this sim runs in a lesson. A student sees one at a time, and a submitted answer cannot be changed. Menus list what the sim reports." })];
+  const own = ((sed.sims.find((x) => x.id === sed.id) || {}).questions);
+  const kids = [head, own ? el("p", { class: "aero-muted", text: "This sim shows its own question card, so these questions appear on that card." }) : null, el("p", { class: "aero-muted", text: "These questions belong to this sim. They show inside the sim, not in the sidebar, wherever this sim runs in a lesson. A student sees one at a time, and a submitted answer cannot be changed. Menus list what the sim reports." })];
   qs.forEach((q, i) => {
     const sel = (opts, cur, on) => el("select", { onchange: (e) => on(e.target.value) }, ...opts.map(([v, t]) => el("option", { value: v, text: t, selected: v === cur })));
     const when = q.when && q.when.type === "event" ? "event" : q.when && q.when.type === "after" ? "after" : "first";
@@ -3899,7 +3901,7 @@ function sedQuestions() {
     kids.push(card);
   });
   if (!qs.length) kids.push(el("p", { class: "aero-muted", text: "No questions yet." }));
-  Q.replaceChildren(...kids);
+  Q.replaceChildren(...kids.filter(Boolean));
 }
 // the facts shown for the open sim: [label, value]. To show something else later, add a line here.
 const sedDate = (ms) => (ms ? new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "unknown");
