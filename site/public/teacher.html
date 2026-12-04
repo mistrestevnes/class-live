@@ -33,6 +33,7 @@ html.teacher .qz-block { margin-bottom: 6px; }
 html.teacher .qz-chk { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 html.teacher .qz-studs { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 0 4px 16px; }
 html.teacher .qz-import { margin: 0 0 6px; }
+html.teacher .qz-repo { margin-top: 12px; }
 html.teacher .qz-save { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 html.teacher .qz-errs { color: #B42318; margin: 0 0 8px; padding-left: 18px; }
 html.teacher .qz-ptitle { font-size: 14px; margin-bottom: 4px; }
@@ -3469,14 +3470,26 @@ async function showQuizzes(sub, id) {
   const B = $("qzBody");
   B.replaceChildren(el("p", { class: "t-hint", text: "Loading…" }));
   try {
-    const [list, ro] = await Promise.all([tapi("/api/quizzes"), tapi("/api/roster")]);
-    qzt.quizzes = list; qzt.periods = ro.periods || [];
+    const [list, ro, repo] = await Promise.all([tapi("/api/quizzes"), tapi("/api/roster"), sub ? null : tapi("/api/quizrepo").catch((e) => ({ ready: true, files: [], error: e.message }))]);
+    qzt.quizzes = list; qzt.periods = ro.periods || []; qzt.repo = repo;
   } catch (e) { return B.replaceChildren(el("p", { class: "t-hint", text: e.message })); }
   if (sub === "new") return qzEditor(null);
   if (sub === "edit") { const z = qzt.quizzes.find((x) => x.id === id); return z ? qzEditor(z) : B.replaceChildren(el("p", { class: "t-hint", text: "That quiz was not found." })); }
   if (sub === "results") return qzResults(id);
   $("qzNew").hidden = false;
-  if (!qzt.quizzes.length) return B.replaceChildren(el("div", { class: "aero-panel" }, el("p", { class: "t-hint", text: "No quizzes yet. Click New quiz and paste one in." })));
+  // the quiz files in the private quiz repo: Set up opens a new quiz filled from the file (no download); it can be set up again for another class
+  const repo = qzt.repo || { ready: false, files: [] };
+  const fromRepo = el("div", { class: "aero-panel qz-repo" }, el("h3", { text: "In your quiz repo" }),
+    !repo.ready ? el("p", { class: "t-hint", text: "Not connected yet: the server needs its QUIZ_REPO_TOKEN key." })
+      : repo.error ? el("p", { class: "t-hint", text: repo.error })
+      : !repo.files.length ? el("p", { class: "t-hint", text: "No quiz files in the repo yet." })
+      : el("table", { class: "t-act t-simprog qz-list" }, el("tr", {}, ...["File", "Set up for", ""].map((t) => el("th", { text: t }))),
+        ...repo.files.map((f) => {
+          const made = qzt.quizzes.filter((z) => z.source === f.path);
+          return el("tr", {}, el("td", { text: f.path.replace(/\.html?$/i, "") }), el("td", { text: made.length ? made.map(qzAssigned).join("; ") : "not set up" }),
+            el("td", { class: "qz-acts" }, el("button", { class: "t-small", text: "Set up", onclick: () => { qzt.pendingRepo = f.path; location.hash = "#/quizzes/new"; } })));
+        })));
+  if (!qzt.quizzes.length) return B.replaceChildren(el("div", { class: "aero-panel" }, el("p", { class: "t-hint", text: "No quizzes yet. Click New quiz and paste one in." })), fromRepo);
   B.replaceChildren(el("div", { class: "aero-panel" }, el("table", { class: "t-act t-simprog qz-list" },
     el("tr", {}, ...["Quiz", "Questions", "Assigned to", "Attempts", "Time limit", "Handed in", ""].map((t) => el("th", { text: t }))),
     ...qzt.quizzes.map((z) => el("tr", {},
@@ -3493,7 +3506,7 @@ async function showQuizzes(sub, id) {
           if (!confirm("Delete " + z.title + " and every answer students handed in? This can't be undone.")) return;
           try { await tapi("/api/quizzes/" + z.id, { method: "DELETE" }); } catch (e) { return alert(e.message); }
           showQuizzes();
-        } })))))));
+        } })))))), fromRepo);
 }
 function qzEditor(z) {
   $("qzNew").hidden = true;
@@ -3531,17 +3544,22 @@ function qzEditor(z) {
   paste.addEventListener("input", drawPreview);
   // a quiz file (.html): its questions fill the box above, its pictures are uploaded, and its answer key goes into the
   // Answer: lines here, so it is saved on the server only; the file itself is not kept
-  const importer = el("label", { class: "t-small qz-file" }, "Import quiz file (.html)", el("input", { type: "file", accept: ".html,.htm,text/html", hidden: true, onchange: async (e) => {
-    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  let source = z ? z.source || "" : "";
+  const loadHtml = async (html) => {
     err.textContent = "";
     let r;
-    try { r = qzFromHtml(await f.text()); } catch (x) { err.textContent = x.message; return; }
+    try { r = qzFromHtml(html); } catch (x) { err.textContent = x.message; return; }
     const pics = [];
     try { for (const src of r.images) pics.push(src ? await uploadImage(await (await fetch(src)).blob()) : ""); }
     catch (x) { err.textContent = "A picture in that file could not be uploaded: " + x.message; return; }
     paste.value = r.text; qzt.pics = pics; growBox(paste);
     drawPreview();
     if (r.problems.length) err.textContent = r.problems.join(" ");
+  };
+  const importer = el("label", { class: "t-small qz-file" }, "Import quiz file (.html)", el("input", { type: "file", accept: ".html,.htm,text/html", hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    source = "";
+    await loadHtml(await f.text());
   } }));
   const assign = el("div", { class: "qz-assign" }, ...qzt.periods.map((pd) => {
     const all = el("input", { type: "checkbox", checked: blocks.has(pd.id), onchange: (e) => { if (e.target.checked) blocks.add(pd.id); else blocks.delete(pd.id); } });
@@ -3558,7 +3576,7 @@ function qzEditor(z) {
     if (p.errors.length) { err.textContent = "Fix the problems listed above the questions first."; return; }
     const body = { title: p.title, intro: p.intro, attempts: attempts.value === "" ? null : Number(attempts.value), minutes: minutes.value === "" ? "" : Number(minutes.value),
       qs: p.qs.map((q, i) => ({ type: q.type, prompt: q.prompt, choices: q.choices, answer: q.answer, unit: q.unit, dirs: q.dirs, dir: q.dir, imageId: qzt.pics[i] || "" })),
-      blocks: [...blocks], students: [...studs] };
+      blocks: [...blocks], students: [...studs], source };
     if (z && z.handedIn && !confirm(z.handedIn + " student" + (z.handedIn === 1 ? " has" : "s have") + " already handed this quiz in. Their answers stay and are marked with the new answer key. Save?")) return;
     save.disabled = true;
     try { await tapi(z ? "/api/quizzes/" + z.id : "/api/quizzes", { method: z ? "PUT" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); }
@@ -3578,6 +3596,11 @@ function qzEditor(z) {
         el("div", { class: "qz-save" }, save, el("button", { class: "t-small", text: "Cancel", onclick: () => (location.hash = "#/quizzes") }), err)),
       el("div", { class: "qz-right" }, el("h3", { text: "What students will get" }), preview))));
   drawPreview();
+  if (!z && qzt.pendingRepo) { // Set up from the quiz repo: the file comes straight from GitHub through the server
+    const path = qzt.pendingRepo; qzt.pendingRepo = "";
+    err.textContent = "Loading " + path + "…";
+    tapi("/api/quizrepo/file?path=" + encodeURIComponent(path)).then((r) => { source = path; return loadHtml(r.html); }).catch((x) => { err.textContent = x.message; });
+  }
 }
 async function qzResults(id) {
   $("qzNew").hidden = true;

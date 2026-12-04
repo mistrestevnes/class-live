@@ -132,6 +132,7 @@ async function serveVideo(request, env, rawId) {
 
 const POLL_PRESENT_MS = 12000; // a polling student counts as connected for this long after each check
 const MAX_IMAGE_BYTES = 1_800_000;
+const QUIZ_REPO = "mistrestevnes/class-live-quizzes"; // private; Joseph's quiz files
 // a random order of n questions, and a check that a saved order still fits the quiz
 function quizShuffle(n) {
   const o = [...Array(n).keys()], r = new Uint32Array(n);
@@ -582,6 +583,9 @@ export class Classroom extends DurableObject {
       if (qzm && m === "PUT") return this.quizSave(qzm[1], await request.json());
       if (qzm && m === "DELETE") return this.quizDelete(qzm[1]);
       if (p === "/api/quizresults" && m === "GET") return this.quizResults(url.searchParams.get("quiz") || "");
+      // the teacher's private quiz repo on GitHub: the quiz files in it, and one file's text (read with the QUIZ_REPO_TOKEN secret)
+      if (p === "/api/quizrepo" && m === "GET") return this.quizRepoList();
+      if (p === "/api/quizrepo/file" && m === "GET") return this.quizRepoFile(url.searchParams.get("path") || "");
       if (p === "/api/selfresults" && m === "GET") return json(await this.selfResults(url.searchParams.get("lesson") || ""));
       if (p === "/api/simprogress" && m === "GET") return json(await this.simProgress(url.searchParams.get("sim")));
       if (p === "/api/besttimes" && m === "GET") return json(await this.bestTimes(url.searchParams.get("sim")));
@@ -2101,7 +2105,8 @@ export class Classroom extends DurableObject {
     const codes = new Set(this.roster.periods.flatMap((x) => x.students.map((s) => s.code)));
     const blocks = [...new Set((Array.isArray(b.blocks) ? b.blocks : []).map(String))].filter((id) => this.roster.periods.some((x) => x.id === id));
     const students = [...new Set((Array.isArray(b.students) ? b.students : []).map(String))].filter((c) => codes.has(c));
-    return { title, intro, attempts, minutes, qs, blocks, students };
+    const source = String(b.source || "").slice(0, 300); // the quiz repo file it was set up from, if any
+    return { title, intro, attempts, minutes, qs, blocks, students, source };
   }
   async quizSave(id, b) {
     const c = this.quizClean(b || {});
@@ -2196,6 +2201,29 @@ export class Classroom extends DurableObject {
       return Math.abs(Number(s) - x.answer) <= Math.abs(x.answer) * 0.05 + 1e-9;
     }
     return null;
+  }
+  // GitHub's API, with the read-only key Joseph saved in Cloudflare (Workers > class-live > Settings > Variables and Secrets)
+  async quizRepoFetch(path, accept) {
+    const tok = this.env.QUIZ_REPO_TOKEN;
+    if (!tok) return { ready: false };
+    const r = await fetch((this.env.QUIZ_REPO_API || "https://api.github.com") + "/repos/" + QUIZ_REPO + path, { headers: {
+      authorization: "Bearer " + tok, accept, "user-agent": "class-live", "x-github-api-version": "2022-11-28" } });
+    return { ready: true, r };
+  }
+  async quizRepoList() {
+    const { ready, r } = await this.quizRepoFetch("/git/trees/HEAD?recursive=1", "application/vnd.github+json");
+    if (!ready) return json({ ready: false, files: [] });
+    if (!r.ok) return json({ ready: true, files: [], error: r.status === 401 ? "The quiz repo key was refused. It may have expired: make a new one and save it in Cloudflare." : "The quiz repo could not be read (GitHub said " + r.status + ")." });
+    const t = await r.json();
+    const files = (t.tree || []).filter((x) => x.type === "blob" && /\.html?$/i.test(x.path)).map((x) => ({ path: x.path }));
+    return json({ ready: true, files });
+  }
+  async quizRepoFile(path) {
+    if (!/^[A-Za-z0-9 ._\/()-]{1,300}\.html?$/i.test(path) || path.split("/").includes("..")) return json({ error: "bad path" }, 400);
+    const { ready, r } = await this.quizRepoFetch("/contents/" + path.split("/").map(encodeURIComponent).join("/"), "application/vnd.github.raw");
+    if (!ready) return json({ error: "The quiz repo isn't connected yet." }, 400);
+    if (!r.ok) return json({ error: "That file could not be read from the quiz repo (GitHub said " + r.status + ")." }, 502);
+    return json({ path, html: await r.text() });
   }
   async quizResults(qid) {
     const q = /^[a-z0-9]{1,24}$/.test(qid) ? await this.ctx.storage.get("quiz:" + qid) : null;
