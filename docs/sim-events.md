@@ -81,3 +81,54 @@ What a sim has to do (every new sim should):
 - List `work-complete` in the sim's `classlive-events` block so the builder knows about it.
 
 Group chat questions and polls need a class, so they do not appear in a self-paced lesson. `docs/sim-template.html` is a small sim that already does all of this: start new sims from it.
+
+## Editable settings (the Sim editor)
+
+The **Sim editor** tab on the teacher page lets the teacher change a sim's values and save them on the server, so students get them without the sim being uploaded again. Only the teacher can open the editor or read what a sim lets them edit; students only receive the saved values. A working copy of a sim that does this is `docs/sim-settings-example.html`.
+
+Settings travel by `postMessage`, like the other events. A sim that does nothing here still works; the editor says it has nothing to edit.
+
+### 1. The sim tells the page what can be edited
+
+`parent.postMessage({ classliveEvent: "settings-schema", data: SCHEMA }, "*")`
+
+Send it when the sim loads, and again whenever Class Live asks (`{ classlive: "getSettingsSchema" }`). `SCHEMA`:
+
+```js
+{
+  version: 1,
+  values:  [ VALUE, ... ],                       // the sim's own editable values
+  objects: [ { id: "wall", label: "Wall", values: [ VALUE, ... ] }, ... ],   // things with values of their own (each ramp, wall, ball...)
+  events:  [ { name: "work-complete", label: "the student finished the page" }, ... ]   // read only: shown to the teacher so they can see what the sim reports
+}
+```
+
+`VALUE` is `{ key, label, type, default, ...limits }`:
+
+| type | extra fields | the sim receives |
+| --- | --- | --- |
+| `"number"` | `min`, `max`, `step`, `unit` | a number, kept between `min` and `max` |
+| `"toggle"` | | `true` or `false` |
+| `"choice"` | `options: [{ value, label }]` | one of the option values (a string) |
+| `"text"` | | a string of up to 200 characters |
+
+All types may also have `help` (one line shown under the field). `default` is the value the sim uses when nothing is set; always include it, because the editor shows it as "Sim's own". `key` and `id` use only letters, numbers, `_`, `.` and `-` (up to 40 characters). Limits (`min`, `max`, `options`) are the teacher's "rules": the editor will not accept a value outside them, and the server checks them again when it saves. Up to 60 values, 30 objects, 60 events.
+
+### 2. Class Live gives the sim the settings
+
+`{ classlive: "settings", values: { mass: 12 }, objects: { wall: { height: 6 } }, setup: "Easy mode" }`
+
+The sim applies every key it receives, right away, without restarting (a key that is missing keeps the sim's own default). `setup` is the saved setup's name (only on a student's page). Class Live sends this:
+
+- to the sim in the editor, each time the teacher changes a value (always every value, so switching setups leaves nothing behind);
+- to a student's sim: the saved setup is put in the page before the sim starts as `window.classliveSettings` (the same object as the message), and posted once as a message after the page loads. **Apply `window.classliveSettings` if it exists when the sim starts, and also handle the message.** Do not check `e.source` or origin for this message: on a student's page it is sent from the sim's own window.
+
+Rules for the sim side:
+
+- Values from the settings must never make the sim break; clamp to your own safe range as well.
+- Do not save settings in the sim. The server keeps them.
+- If a lesson already sends `unlock-next`, `trials` or `mode` messages, those still apply; settings do not replace them.
+
+### What the server keeps (for whoever builds on this)
+
+Storage key `simset:<sim id>`: `{ schema, setups: [{ id, name, values, objects }], active, updated }`. `active` is the setup id students get ("" means the sim's own values). Routes (teacher token only): `GET /api/simsettings/<sim id>`, `PUT /api/simsettings/<sim id>` (the server drops unknown keys and clamps numbers). The saved setup is added to `/sim/<id>` pages; `/sim/<id>?nosettings=1` leaves it out (the editor uses that). Deleting a sim deletes its settings.
