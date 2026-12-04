@@ -17,6 +17,22 @@ html.teacher .t-selfbox .t-selfscroll { overflow: auto; max-height: 340px; }
 html.teacher .t-selfbox table { border-collapse: collapse; }
 html.teacher .t-selfbox th, html.teacher .t-selfbox td { border: 1px solid var(--aero-line); padding: 3px 8px; text-align: left; vertical-align: top; font-size: 12px; font-weight: 700; max-width: 260px; overflow-wrap: anywhere; }
 html.teacher .t-selfbox th { background: #F1F4EF; }
+/* sim editor */
+html.teacher #sedBody { font-size: 12px; font-weight: 700; }
+html.teacher .sed-cols { display: flex; gap: 16px; align-items: flex-start; }
+html.teacher .sed-sims { width: 190px; flex: none; display: flex; flex-direction: column; gap: 4px; }
+html.teacher .sed-sims button { text-align: left; }
+html.teacher .sed-sims button[aria-current="true"] { background: var(--aero-line); }
+html.teacher .sed-main { flex: 1; min-width: 0; }
+html.teacher .sed-bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; }
+html.teacher .sed-work { display: flex; gap: 12px; align-items: flex-start; }
+html.teacher .sed-frame { flex: 1; min-width: 0; height: calc(100vh - 230px); min-height: 300px; border: 1px solid var(--aero-line); background: #fff; }
+html.teacher .sed-panel { width: 330px; flex: none; max-height: calc(100vh - 230px); overflow: auto; }
+html.teacher .sed-panel h3 { margin: 10px 0 4px; font-size: 12px; }
+html.teacher .sed-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--aero-line); }
+html.teacher .sed-row .t-hint { grid-column: 1 / -1; margin: 0; }
+html.teacher .sed-row input[type=number], html.teacher .sed-row input[type=text], html.teacher .sed-row select { font: inherit; width: 110px; padding: 2px 4px; }
+html.teacher .sed-ev { margin: 0; padding-left: 16px; }
 /* quizzes */
 html.teacher #qzBody { font-size: 12px; font-weight: 700; }
 html.teacher #qzBody h3 { margin: 0 0 6px; }
@@ -68,6 +84,7 @@ html.teacher .qz-missing { margin-top: 8px; }
   <button role="tab" id="calBtn">Calendar</button>
   <button role="tab" id="pastBtn">Past lessons</button>
   <button role="tab" id="qzBtn">Quizzes</button>
+  <button role="tab" id="sedBtn">Sim editor</button>
   <button role="tab" id="recBtn">Record a replay</button>
 </nav>
 
@@ -140,6 +157,15 @@ html.teacher .qz-missing { margin-top: 8px; }
     <button class="t-small" id="qzNew">New quiz</button>
   </header>
   <div class="t-home" id="qzBody"></div>
+</section>
+
+<!-- sim editor: the teacher changes a sim's values and saves them for students (teacher only: every route behind it needs the teacher token) -->
+<section id="sedView" class="t-wrap" hidden>
+  <header class="cl-top aero-header">
+    <h1 class="cl-title">Sim editor</h1>
+    <span class="cl-grow"></span>
+  </header>
+  <div class="t-home" id="sedBody"></div>
 </section>
 
 <!-- past lessons: what each class did, with every answer -->
@@ -346,8 +372,8 @@ const tapi = (path, opts = {}) => api(path, { ...opts, headers: authHeaders(opts
   throw e;
 });
 
-const VIEWS = ["loginView", "homeView", "editView", "liveView", "studentsView", "progView", "btView", "pastView", "videosView", "calView", "qzView"];
-const NAV = { liveView: "navLive", homeView: "navLessons", editView: "navLessons", studentsView: "studentsBtn", progView: "progBtn", btView: "btBtn", pastView: "pastBtn", videosView: "videosBtn", calView: "calBtn", qzView: "qzBtn" };
+const VIEWS = ["loginView", "homeView", "editView", "liveView", "studentsView", "progView", "btView", "pastView", "videosView", "calView", "qzView", "sedView"];
+const NAV = { liveView: "navLive", homeView: "navLessons", editView: "navLessons", studentsView: "studentsBtn", progView: "progBtn", btView: "btBtn", pastView: "pastBtn", videosView: "videosBtn", calView: "calBtn", qzView: "qzBtn", sedView: "sedBtn" };
 function show(v) {
   for (const id of VIEWS) $(id).hidden = id !== v;
   if (v !== "liveView") document.body.classList.remove("t-inlesson");
@@ -378,6 +404,8 @@ async function route() {
   if (h === "#/videos") return showVideos();
   const qm = h.match(/^#\/quizzes(?:\/(new|edit|results)(?:\/([a-z0-9]+))?)?$/);
   if (qm) return showQuizzes(qm[1], qm[2]);
+  const sm2 = h.match(/^#\/simeditor(?:\/([a-z0-9]+))?$/);
+  if (sm2) return showSimEditor(sm2[1]);
   const cm = h.match(/^#\/calendar(?:\/(day|week|month)\/(\d{4}-\d{2}-\d{2}))?$/);
   if (cm) return showCalendar(cm[1], cm[2]);
   const pm = h.match(/^#\/past(?:\/([a-z0-9]+))?/i);
@@ -3572,6 +3600,143 @@ async function qzResults(id) {
       ...trs)) : el("p", { class: "t-hint", text: "Nobody has handed it in yet." }),
     missing.length ? el("p", { class: "t-hint qz-missing", text: "Not handed in yet: " + missing.map(qzName).join(", ") }) : null));
 }
+// ---------------------------------------------------------------- sim editor
+// Lists the uploaded sims, loads one in a frame, shows the editable values the sim reports (postMessage, see docs/sim-events.md)
+// and saves named setups on the server. The setup marked "Students get" is added to the sim whenever it is served.
+const sed = { sims: [], id: "", frame: null, schema: null, setups: [], active: "", cur: "", dirty: false, ev: [], gotSchema: false };
+const sedKey = (g, k) => (g ? g + "." : "") + k;
+function sedCur() { return sed.setups.find((u) => u.id === sed.cur) || null; }
+function sedGet(group, d) { // the value in the open setup, else the sim's own default
+  const u = sedCur();
+  const bag = u ? (group ? (u.objects[group] || {}) : u.values) : {};
+  return d.key in bag ? bag[d.key] : d.default;
+}
+function sedFull() { // every value, so switching setups never leaves an old value in the sim
+  const values = {}, objects = {};
+  const sc = sed.schema || { values: [], objects: [] };
+  for (const d of sc.values || []) { const v = sedGet("", d); if (v !== undefined) values[d.key] = v; }
+  for (const o of sc.objects || []) { objects[o.id] = {}; for (const d of o.values || []) { const v = sedGet(o.id, d); if (v !== undefined) objects[o.id][d.key] = v; } }
+  return { classlive: "settings", values, objects };
+}
+function sedPush() { if (sed.frame && sed.frame.contentWindow && sed.schema) sed.frame.contentWindow.postMessage(sedFull(), "*"); }
+function sedAskSchema() { if (sed.frame && sed.frame.contentWindow) sed.frame.contentWindow.postMessage({ classlive: "getSettingsSchema" }, "*"); }
+window.addEventListener("message", (e) => {
+  if (!sed.frame || e.source !== sed.frame.contentWindow) return;
+  const d = e.data;
+  if (!d || d.classliveEvent !== "settings-schema" || !d.data) return;
+  sed.schema = { values: Array.isArray(d.data.values) ? d.data.values : [], objects: Array.isArray(d.data.objects) ? d.data.objects : [], events: Array.isArray(d.data.events) ? d.data.events : [] };
+  sed.gotSchema = true;
+  sedPanel(); sedPush();
+});
+function sedSetDirty(v) { sed.dirty = v; const s = $("sedState"); if (s) s.textContent = v ? "Not saved yet" : "Saved"; }
+function sedEnsureSetup() { // changing a value with no setup open starts one
+  if (sedCur()) return sedCur();
+  const u = { id: Math.random().toString(36).slice(2, 10), name: "Setup " + (sed.setups.length + 1), values: {}, objects: {} };
+  sed.setups.push(u); sed.cur = u.id; sedBar();
+  return u;
+}
+function sedField(group, d) {
+  const label = d.label || d.key;
+  const unit = d.unit ? " (" + d.unit + ")" : "";
+  const set = (v) => { const u = sedEnsureSetup(); const bag = group ? (u.objects[group] = u.objects[group] || {}) : u.values; bag[d.key] = v; sedSetDirty(true); sedPush(); };
+  let input;
+  const cur = sedGet(group, d);
+  if (d.type === "toggle") input = el("input", { type: "checkbox", checked: !!cur, onchange: (e) => set(e.target.checked) });
+  else if (d.type === "choice") input = el("select", { onchange: (e) => set(e.target.value) }, ...(d.options || []).map((o) => { const v = typeof o === "object" ? o.value : o; return el("option", { value: String(v), text: String(typeof o === "object" ? (o.label || o.value) : o), selected: String(v) === String(cur) }); }));
+  else if (d.type === "text") input = el("input", { type: "text", value: cur === undefined ? "" : String(cur), maxLength: 200, onchange: (e) => set(e.target.value) });
+  else {
+    input = el("input", { type: "number", value: cur === undefined ? "" : cur, min: d.min, max: d.max, step: d.step || "any", onchange: (e) => {
+      let n = Number(e.target.value);
+      if (e.target.value === "" || !Number.isFinite(n)) { e.target.value = d.default === undefined ? "" : d.default; return; }
+      if (d.min !== undefined && n < d.min) n = d.min;
+      if (d.max !== undefined && n > d.max) n = d.max;
+      e.target.value = n; set(n);
+    } });
+  }
+  const range = d.type === "number" && (d.min !== undefined || d.max !== undefined) ? "Allowed: " + (d.min !== undefined ? d.min : "any") + " to " + (d.max !== undefined ? d.max : "any") + (d.unit ? " " + d.unit : "") + ". " : "";
+  const hint = range + (d.help || "") + (d.default !== undefined && d.type !== "toggle" ? " Sim's own: " + d.default + "." : "");
+  return el("div", { class: "sed-row" }, el("span", { text: label + unit }), input, hint.trim() ? el("p", { class: "t-hint", text: hint.trim() }) : null);
+}
+function sedPanel() {
+  const P = $("sedPanel"); if (!P) return;
+  const sc = sed.schema;
+  const evs = (sc && sc.events && sc.events.length) ? sc.events.map((x) => ({ name: x.name, says: x.label || "" })) : (sed.ev || []);
+  const kids = [];
+  if (!sc || (!(sc.values || []).length && !(sc.objects || []).length)) {
+    kids.push(el("p", { class: "t-hint", text: sed.gotSchema ? "This sim reported no editable values." : "Waiting for the sim to report its editable values. Sims that have not been updated for the editor report nothing, and then there is nothing to edit here." }));
+  } else {
+    if ((sc.values || []).length) { kids.push(el("h3", { text: "Values" })); for (const d of sc.values) kids.push(sedField("", d)); }
+    for (const o of sc.objects || []) { kids.push(el("h3", { text: "Object: " + (o.label || o.id) })); for (const d of o.values || []) kids.push(sedField(o.id, d)); }
+  }
+  kids.push(el("h3", { text: "Events this sim reports (read only)" }));
+  kids.push(evs.length ? el("ul", { class: "sed-ev" }, ...evs.map((x) => el("li", { text: x.name + (x.says ? ": " + x.says : "") }))) : el("p", { class: "t-hint", text: "None found." }));
+  P.replaceChildren(...kids);
+}
+function sedBar() {
+  const B = $("sedBar"); if (!B) return;
+  const sel = el("select", { onchange: (e) => { sed.cur = e.target.value; sedPanel(); sedPush(); } },
+    el("option", { value: "", text: "The sim's own values", selected: !sed.cur }),
+    ...sed.setups.map((u) => el("option", { value: u.id, text: u.name, selected: u.id === sed.cur })));
+  const act = el("select", { onchange: (e) => { sed.active = e.target.value; sedSetDirty(true); } },
+    el("option", { value: "", text: "The sim's own values", selected: !sed.active }),
+    ...sed.setups.map((u) => el("option", { value: u.id, text: u.name, selected: u.id === sed.active })));
+  const addSetup = (name, from) => {
+    if (sed.setups.length >= 20) return alert("That is the most setups one sim can have (20).");
+    const u = { id: Math.random().toString(36).slice(2, 10), name, values: from ? JSON.parse(JSON.stringify(from.values)) : {}, objects: from ? JSON.parse(JSON.stringify(from.objects)) : {} };
+    sed.setups.push(u); sed.cur = u.id; sedSetDirty(true); sedBar(); sedPanel(); sedPush();
+  };
+  B.replaceChildren(
+    el("span", { text: "Setup:" }), sel,
+    el("button", { class: "t-small", text: "New", onclick: () => { const n = prompt("Name for the new setup (it starts with the sim's own values):"); if (n && n.trim()) addSetup(n.trim().slice(0, 40), null); } }),
+    el("button", { class: "t-small", text: "Duplicate", disabled: !sedCur(), onclick: () => { const u = sedCur(); const n = prompt("Name for the copy:", u.name + " copy"); if (n && n.trim()) addSetup(n.trim().slice(0, 40), u); } }),
+    el("button", { class: "t-small", text: "Rename", disabled: !sedCur(), onclick: () => { const u = sedCur(); const n = prompt("New name:", u.name); if (n && n.trim()) { u.name = n.trim().slice(0, 40); sedSetDirty(true); sedBar(); } } }),
+    el("button", { class: "t-small", text: "Delete", disabled: !sedCur(), onclick: () => {
+      const u = sedCur();
+      if (!confirm("Delete the setup “" + u.name + "”?" + (sed.active === u.id ? " Students will get the sim's own values until you pick another." : ""))) return;
+      sed.setups = sed.setups.filter((x) => x.id !== u.id); if (sed.active === u.id) sed.active = ""; sed.cur = ""; sedSetDirty(true); sedBar(); sedPanel(); sedPush();
+    } }),
+    el("button", { class: "t-small", text: "Reset this setup to the sim's own values", disabled: !sedCur(), onclick: () => { const u = sedCur(); u.values = {}; u.objects = {}; sedSetDirty(true); sedPanel(); sedPush(); } }),
+    el("span", { class: "cl-grow" }),
+    el("span", { text: "Students get:" }), act,
+    el("button", { class: "t-small aero-btn-primary", text: "Save for students", onclick: sedSave }),
+    el("span", { id: "sedState", class: "aero-muted", text: sed.dirty ? "Not saved yet" : "Saved" }));
+}
+async function sedSave() {
+  try {
+    const rec = await tapi("/api/simsettings/" + sed.id, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ schema: sed.schema || { values: [], objects: [], events: [] }, setups: sed.setups, active: sed.active }) });
+    sed.setups = rec.setups; sed.active = rec.active; if (!sed.setups.some((u) => u.id === sed.cur)) sed.cur = "";
+    sedSetDirty(false); sedBar();
+  } catch (e) { alert(e.message); }
+}
+function sedGo(id) {
+  if (sed.dirty && !confirm("You have changes that are not saved. Leave them behind?")) return;
+  sed.dirty = false; location.hash = "#/simeditor/" + id;
+}
+async function showSimEditor(id) {
+  show("sedView");
+  const B = $("sedBody");
+  B.replaceChildren(el("p", { class: "t-hint", text: "Loading…" }));
+  try { sed.sims = await tapi("/api/sims"); } catch (e) { return B.replaceChildren(el("p", { class: "t-hint", text: e.message })); }
+  const list = el("div", { class: "sed-sims" }, ...sed.sims.map((x) => el("button", { class: "t-small", text: x.name, "aria-current": x.id === id ? "true" : "false", onclick: () => sedGo(x.id) })));
+  if (!sed.sims.length) return B.replaceChildren(el("div", { class: "aero-panel" }, el("p", { class: "t-hint", text: "No sims yet. Upload one in a lesson first." })));
+  if (!id) return B.replaceChildren(el("div", { class: "sed-cols" }, list, el("p", { class: "t-hint", text: "Pick a sim to edit." })));
+  const sim = sed.sims.find((x) => x.id === id);
+  if (!sim) return B.replaceChildren(el("div", { class: "sed-cols" }, list, el("p", { class: "t-hint", text: "That sim was not found." })));
+  let rec;
+  try { rec = await tapi("/api/simsettings/" + id); } catch (e) { return B.replaceChildren(el("p", { class: "t-hint", text: e.message })); }
+  Object.assign(sed, { id, schema: null, gotSchema: false, setups: rec.setups || [], active: rec.active || "", cur: rec.active || "", dirty: false, ev: sim.events || [] });
+  const frame = el("iframe", { class: "sed-frame", title: sim.name, src: "/sim/" + id + "?nosettings=1" });
+  sed.frame = frame;
+  frame.addEventListener("load", () => { sedAskSchema(); setTimeout(sedAskSchema, 600); setTimeout(() => { if (!sed.gotSchema) sedPanel(); }, 1500); });
+  B.replaceChildren(el("div", { class: "sed-cols" }, list,
+    el("div", { class: "sed-main" },
+      el("p", { class: "aero-muted", text: sim.name + ". Changes show in the sim right away. Students see only what you save, and only the setup chosen under “Students get”." }),
+      el("div", { class: "sed-bar", id: "sedBar" }),
+      el("div", { class: "sed-work" }, frame, el("div", { class: "aero-panel sed-panel", id: "sedPanel" })))));
+  sedBar(); sedPanel();
+}
+$("sedBtn").onclick = () => (location.hash = "#/simeditor");
+
 $("qzBtn").onclick = () => (location.hash = "#/quizzes");
 $("qzNew").onclick = () => (location.hash = "#/quizzes/new");
 

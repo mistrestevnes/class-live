@@ -304,6 +304,74 @@ function simManifest(html) {
   return out;
 }
 
+// ---- sim settings: the teacher edits a sim's values on the Sim editor tab; saved per sim, applied when the sim is served
+const SET_KEY = /^[A-Za-z0-9_.-]{1,40}$/;
+function cleanSettingDefs(list) {
+  const out = [];
+  for (const v of Array.isArray(list) ? list.slice(0, 60) : []) {
+    if (!v || !SET_KEY.test(String(v.key))) continue;
+    const type = ["number", "toggle", "choice", "text"].includes(v.type) ? v.type : "number";
+    const d = { key: String(v.key), label: String(v.label || v.key).slice(0, 80), type, help: String(v.help || "").slice(0, 200), unit: String(v.unit || "").slice(0, 12) };
+    if (type === "number") for (const k of ["min", "max", "step", "default"]) { const n = Number(v[k]); if (v[k] !== undefined && v[k] !== null && v[k] !== "" && Number.isFinite(n)) d[k] = n; }
+    if (type === "toggle") d.default = !!v.default;
+    if (type === "text") d.default = String(v.default || "").slice(0, 200);
+    if (type === "choice") {
+      d.options = (Array.isArray(v.options) ? v.options : []).slice(0, 30).map((o) => (o && typeof o === "object" ? { value: String(o.value).slice(0, 60), label: String(o.label || o.value).slice(0, 60) } : { value: String(o).slice(0, 60), label: String(o).slice(0, 60) }));
+      d.default = v.default === undefined ? "" : String(v.default).slice(0, 60);
+    }
+    out.push(d);
+  }
+  return out;
+}
+function cleanSettingsSchema(sc) {
+  sc = sc && typeof sc === "object" ? sc : {};
+  const objects = [];
+  for (const o of Array.isArray(sc.objects) ? sc.objects.slice(0, 30) : []) {
+    if (o && SET_KEY.test(String(o.id))) objects.push({ id: String(o.id), label: String(o.label || o.id).slice(0, 80), values: cleanSettingDefs(o.values) });
+  }
+  const events = (Array.isArray(sc.events) ? sc.events.slice(0, 60) : []).filter((e) => e && SET_KEY.test(String(e.name))).map((e) => ({ name: String(e.name), label: String(e.label || "").slice(0, 120) }));
+  return { version: 1, values: cleanSettingDefs(sc.values), objects, events };
+}
+// keep only keys the schema lists, as the right type and inside its limits
+function cleanSettingValues(defs, vals) {
+  const out = {};
+  vals = vals && typeof vals === "object" ? vals : {};
+  for (const d of defs) {
+    if (!(d.key in vals)) continue;
+    const v = vals[d.key];
+    if (d.type === "number") {
+      let n = Number(v);
+      if (!Number.isFinite(n)) continue;
+      if (d.min !== undefined) n = Math.max(d.min, n);
+      if (d.max !== undefined) n = Math.min(d.max, n);
+      out[d.key] = n;
+    } else if (d.type === "toggle") out[d.key] = !!v;
+    else if (d.type === "choice") { if (d.options.some((o) => o.value === String(v))) out[d.key] = String(v); }
+    else out[d.key] = String(v).slice(0, 200);
+  }
+  return out;
+}
+function cleanSimSettings(b) {
+  b = b && typeof b === "object" ? b : {};
+  const schema = cleanSettingsSchema(b.schema);
+  const setups = [];
+  const seen = new Set();
+  for (const u of Array.isArray(b.setups) ? b.setups.slice(0, 20) : []) {
+    let id = String((u && u.id) || "").replace(/[^a-z0-9]/g, "").slice(0, 12);
+    if (!id || seen.has(id)) id = rid(8).toLowerCase().replace(/[^a-z0-9]/g, "a");
+    seen.add(id);
+    const objects = {};
+    for (const o of schema.objects) {
+      const vals = cleanSettingValues(o.values, u && u.objects && u.objects[o.id]);
+      if (Object.keys(vals).length) objects[o.id] = vals;
+    }
+    setups.push({ id, name: String((u && u.name) || "Setup").replace(/\s+/g, " ").trim().slice(0, 40) || "Setup", values: cleanSettingValues(schema.values, u && u.values), objects });
+  }
+  const active = setups.some((u) => u.id === b.active) ? b.active : "";
+  return { schema, setups, active, updated: Date.now() };
+}
+const jsonInScript = (o) => JSON.stringify(o).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+
 // ---- sim leaderboards (best times with gamer tags)
 const simSlug = (name) => String(name || "").replace(/\s+/g, " ").trim().slice(0, 60).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 const TAG_OK = /^[A-Za-z0-9 _.\-]{3,14}$/;
@@ -388,7 +456,7 @@ export class Classroom extends DurableObject {
       if (p.startsWith("/img/") && m === "GET") return this.getImage(p.slice(5));
       const snapGet = p.match(/^\/sim\/([a-z0-9]+)\.jpg$/);
       if (snapGet && m === "GET") return this.serveSimSnap(snapGet[1], url.searchParams.get("s"));
-      if (p.startsWith("/sim/") && m === "GET") return this.serveSim(p.slice(5));
+      if (p.startsWith("/sim/") && m === "GET") return this.serveSim(p.slice(5), url.searchParams.get("nosettings") === "1");
 
       // students (no login)
       if (p === "/api/s" && m === "GET") {
@@ -596,6 +664,15 @@ export class Classroom extends DurableObject {
       // sims the teacher uploads (single .html files), shown in lessons from /sim/<id>
       if (p === "/api/sims" && m === "GET") return json(await this.simIndex());
       if (p === "/api/sims" && m === "POST") return this.saveSim(request, null);
+      // sim editor: the editable values the sim reported, and the teacher's saved setups. Teacher only (this sits below the token check).
+      const ss = p.match(/^\/api\/simsettings\/([a-z0-9]+)$/);
+      if (ss && m === "GET") return json((await this.ctx.storage.get("simset:" + ss[1])) || { schema: null, setups: [], active: "" });
+      if (ss && m === "PUT") {
+        if (!((await this.ctx.storage.get("sims")) || []).some((x) => x.id === ss[1])) return json({ error: "That sim isn't there." }, 404);
+        const rec = cleanSimSettings(await request.json());
+        await this.ctx.storage.put("simset:" + ss[1], rec);
+        return json(rec);
+      }
       const sm = p.match(/^\/api\/sims\/([a-z0-9]+)$/);
       if (sm && m === "PUT") return this.saveSim(request, sm[1]);
       const sn = p.match(/^\/api\/sims\/([a-z0-9]+)\/snap$/);
@@ -938,34 +1015,48 @@ export class Classroom extends DurableObject {
     await this.ctx.storage.delete("sim:" + id);
     if (this.env.VIDEOS) await this.env.VIDEOS.delete("s/" + id);
     await this.ctx.storage.put("sims", ((await this.ctx.storage.get("sims")) || []).filter((x) => x.id !== id));
+    await this.ctx.storage.delete("simset:" + id);
     return json({ ok: true });
   }
 
   // Serves the page with the Class Live freeze script added at the top, so Pause and
   // pushed questions freeze it (skipped only when the sim already has the freeze script pasted in).
-  async serveSim(id) {
+  // the saved setup students get, as a script placed in the sim's head: window.classliveSettings is set before the sim starts,
+  // and the same values are posted as a "settings" message once the page has loaded. Only the values go out, never the editable list.
+  async settingsTag(id, skip) {
+    if (skip) return "";
+    const rec = await this.ctx.storage.get("simset:" + String(id).replace(/[^a-z0-9]/g, ""));
+    const u = rec && rec.setups.find((x) => x.id === rec.active);
+    if (!u) return "";
+    const msg = { classlive: "settings", setup: u.name, values: u.values, objects: u.objects };
+    return "<script>/* Class Live settings */window.classliveSettings=" + jsonInScript(msg) + ";addEventListener('load',function(){setTimeout(function(){postMessage(window.classliveSettings,'*')},0)});</script>";
+  }
+  async serveSim(id, skipSettings) {
+    id = String(id).replace(/[^a-z0-9]/g, "");
+    const extra = await this.settingsTag(id, skipSettings);
     // a big sim (one with a video built into it) is sent in pieces: turning it all into text and back used up the server's memory (error 1101)
     if (this.env.VIDEOS && !(await this.ctx.storage.get("sim:" + String(id).replace(/[^a-z0-9]/g, "")))) {
       const obj = await this.env.VIDEOS.get("s/" + String(id).replace(/[^a-z0-9]/g, ""));
-      if (obj && obj.size > 3000000) return this.serveBigSim(obj);
-      if (obj) { const html = await obj.text(); return this.serveSimHtml(html); }
+      if (obj && obj.size > 3000000) return this.serveBigSim(obj, extra);
+      if (obj) { const html = await obj.text(); return this.serveSimHtml(html, extra); }
     }
     const sim = await this.getSimHtml(id);
     if (!sim) return new Response("That sim was not found.", { status: 404 });
-    return this.serveSimHtml(sim.html);
+    return this.serveSimHtml(sim.html, extra);
   }
   // where the two Class Live scripts go in a page's beginning, and which of them it still needs
-  simInjection(head) {
+  simInjection(head, extra) {
     const tags = []; // freeze first, then roundRect: the same order the in-memory path gives
     if (!/Class Live freeze/.test(head)) tags.push("<script>" + FREEZE_JS + "</script>");
     if (!/Class Live roundRect/.test(head)) tags.push("<script>" + ROUNDRECT_JS + "</script>");
+    if (extra) tags.push(extra);
     let at = 0;
     let m = head.match(/<head[^>]*>/i) || head.match(/<html[^>]*>/i);
     if (m) at = m.index + m[0].length;
     else { m = head.match(/^\s*<!doctype[^>]*>/i); if (m) at = m[0].length; }
     return { at, tag: tags.join("") };
   }
-  async serveBigSim(obj) {
+  async serveBigSim(obj, extra) {
     const reader = obj.body.getReader();
     let first = new Uint8Array(0);
     while (first.length < 65536) {
@@ -974,7 +1065,7 @@ export class Classroom extends DurableObject {
       const n = new Uint8Array(first.length + value.length); n.set(first); n.set(value, first.length); first = n;
     }
     // one character per byte, so a position in this text is a position in the bytes
-    const { at, tag } = this.simInjection(new TextDecoder("latin1").decode(first));
+    const { at, tag } = this.simInjection(new TextDecoder("latin1").decode(first), extra);
     const tb = new TextEncoder().encode(tag);
     const out = new Uint8Array(first.length + tb.length);
     out.set(first.subarray(0, at)); out.set(tb, at); out.set(first.subarray(at), at + tb.length);
@@ -985,7 +1076,7 @@ export class Classroom extends DurableObject {
     });
     return new Response(body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
   }
-  serveSimHtml(html) {
+  serveSimHtml(html, extra) {
     // older school Chromebooks (Chrome before 99) have no canvas roundRect; without it a sim that uses it stops drawing
     if (!/Class Live roundRect/.test(html)) {
       const tag = "<script>" + ROUNDRECT_JS + "</script>";
@@ -1002,6 +1093,13 @@ export class Classroom extends DurableObject {
       if (m) at = m.index + m[0].length;
       else { m = html.match(/^\s*<!doctype[^>]*>/i); if (m) at = m[0].length; }
       html = html.slice(0, at) + tag + html.slice(at);
+    }
+    if (extra) { // after the freeze script, at the same place in the head
+      let at = 0;
+      let m = html.match(/<head[^>]*>/i) || html.match(/<html[^>]*>/i);
+      if (m) at = m.index + m[0].length;
+      else { m = html.match(/^\s*<!doctype[^>]*>/i); if (m) at = m[0].length; }
+      html = html.slice(0, at) + extra + html.slice(at);
     }
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
   }

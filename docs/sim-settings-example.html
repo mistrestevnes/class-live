@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Settings example sim</title>
+<!-- Example of a sim the Sim editor can edit. Copy the three marked parts into a real sim. See "Editable settings" in docs/sim-events.md. -->
+<style>
+  body { font: 20px sans-serif; margin: 0; padding: 24px; background: #fff; }
+  #ball { position: absolute; border-radius: 50%; background: #0a7; }
+</style>
+</head>
+<body>
+<p>Mass: <b id="m"></b> kg. Speed: <b id="v"></b> m/s. Gravity on: <b id="g"></b>. Mode: <b id="mode"></b>. Wall height: <b id="wh"></b> m.</p>
+<div id="ball"></div>
+
+<script>
+// PART 1: the sim's own values. These are the defaults, and what the Sim editor shows as "the sim's own values".
+const S = { mass: 10, speed: 5, gravity: true, mode: "easy", wall: { height: 4 } };
+
+function draw() {
+  document.getElementById("m").textContent = S.mass;
+  document.getElementById("v").textContent = S.speed;
+  document.getElementById("g").textContent = S.gravity ? "yes" : "no";
+  document.getElementById("mode").textContent = S.mode;
+  document.getElementById("wh").textContent = S.wall.height;
+  const b = document.getElementById("ball");
+  b.style.width = b.style.height = (20 + S.mass * 4) + "px";
+  b.style.left = (100 + S.speed * 30) + "px"; b.style.top = "160px";
+}
+
+// PART 2: what the Sim editor may change. Anything missing here cannot be edited.
+const SCHEMA = {
+  version: 1,
+  values: [
+    { key: "mass", label: "Mass", type: "number", default: 10, min: 1, max: 20, step: 1, unit: "kg", help: "Mass of the ball." },
+    { key: "speed", label: "Speed", type: "number", default: 5, min: 0, max: 15, step: 0.5, unit: "m/s" },
+    { key: "gravity", label: "Gravity on", type: "toggle", default: true },
+    { key: "mode", label: "Mode", type: "choice", default: "easy", options: [{ value: "easy", label: "Easy" }, { value: "hard", label: "Hard" }] }
+  ],
+  objects: [
+    { id: "wall", label: "Wall", values: [{ key: "height", label: "Height", type: "number", default: 4, min: 1, max: 10, step: 1, unit: "m" }] }
+  ],
+  events: [{ name: "work-complete", label: "the student has finished the page" }]
+};
+
+function applySettings(msg) {
+  const v = msg.values || {}, o = msg.objects || {};
+  for (const d of SCHEMA.values) if (d.key in v) S[d.key] = v[d.key];
+  if (o.wall && "height" in o.wall) S.wall.height = o.wall.height;
+  draw();
+}
+
+// PART 3: talk to Class Live. Do not check e.source for "settings": Class Live may send it from the page itself.
+function sendSchema() { parent.postMessage({ classliveEvent: "settings-schema", data: SCHEMA }, "*"); }
+addEventListener("message", (e) => {
+  const d = e.data || {};
+  if (d.classlive === "getSettingsSchema") sendSchema();
+  if (d.classlive === "settings") applySettings(d);
+});
+if (window.classliveSettings) applySettings(window.classliveSettings); // saved settings that were in the page before the sim started
+draw();
+sendSchema();
+</script>
+</body>
+</html>
