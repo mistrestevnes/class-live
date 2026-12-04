@@ -6,6 +6,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { FREEZE_JS } from "./freeze.js";
+import { SIMQ_JS } from "./simq.js";
 
 // Class Live roundRect: draws rounded rectangles on browsers that lack ctx.roundRect
 const ROUNDRECT_JS = `/* Class Live roundRect */(function () {
@@ -340,7 +341,9 @@ function cleanSettingsSchema(sc) {
   }
   const events = (Array.isArray(sc.events) ? sc.events.slice(0, 60) : []).filter((e) => e && SET_KEY.test(String(e.name))).map((e) => ({ name: String(e.name), label: String(e.label || "").slice(0, 120) }));
   const states = (Array.isArray(sc.states) ? sc.states.slice(0, 40) : []).map((x) => (x && typeof x === "object" ? { name: String(x.name || "").slice(0, 40), label: String(x.label || "").slice(0, 80) } : { name: String(x).slice(0, 40), label: "" })).filter((x) => x.name);
-  return { version: 1, values: cleanSettingDefs(sc.values), objects, events, states };
+  // areas of the sim that can start locked, each opened by a command the sim accepts (for example unlock-earth)
+  const areas = (Array.isArray(sc.areas) ? sc.areas.slice(0, 30) : []).filter((a) => a && SET_KEY.test(String(a.id)) && SET_KEY.test(String(a.command))).map((a) => ({ id: String(a.id), label: String(a.label || a.id).slice(0, 80), command: String(a.command), locked: !!a.locked }));
+  return { version: 1, values: cleanSettingDefs(sc.values), objects, events, states, areas };
 }
 // keep only keys the schema lists, as the right type and inside its limits
 function cleanSettingValues(defs, vals) {
@@ -361,6 +364,27 @@ function cleanSettingValues(defs, vals) {
   }
   return out;
 }
+// questions written in the Sim editor: text, the kind of answer, when it shows (right away, after the one before it, or when the sim
+// reports an event) and the command sent to the sim once it is submitted
+function cleanSimQuestions(list) {
+  const out = [];
+  const seen = new Set();
+  const word = (v) => (/^[A-Za-z0-9_.-]{1,40}$/.test(String(v || "")) ? String(v) : "");
+  for (const q of Array.isArray(list) ? list.slice(0, 30) : []) {
+    const text = String((q && q.text) || "").trim().slice(0, 1500);
+    if (!text) continue;
+    let id = String((q && q.id) || "").replace(/[^a-z0-9]/g, "").slice(0, 12);
+    if (id.length < 4 || seen.has(id)) id = rid(8).toLowerCase().replace(/[^a-z0-9]/g, "a");
+    seen.add(id);
+    const kind = q.kind === "choice" ? "choice" : "written";
+    const choices = kind === "choice" ? (Array.isArray(q.choices) ? q.choices : []).map((c) => String(c).trim().slice(0, 200)).filter(Boolean).slice(0, 6) : [];
+    if (kind === "choice" && choices.length < 2) continue;
+    const wt = q.when && q.when.type;
+    const when = wt === "event" && word(q.when.event) ? { type: "event", event: word(q.when.event) } : wt === "after" ? { type: "after" } : { type: "first" };
+    out.push({ id, text, kind, choices, when, unlock: word(q.unlock) });
+  }
+  return out;
+}
 function cleanSimSettings(b) {
   b = b && typeof b === "object" ? b : {};
   const schema = cleanSettingsSchema(b.schema);
@@ -375,7 +399,8 @@ function cleanSimSettings(b) {
       const vals = cleanSettingValues(o.values, u && u.objects && u.objects[o.id]);
       if (Object.keys(vals).length) objects[o.id] = vals;
     }
-    setups.push({ id, name: String((u && u.name) || "Setup").replace(/\s+/g, " ").trim().slice(0, 40) || "Setup", values: cleanSettingValues(schema.values, u && u.values), objects });
+    setups.push({ id, name: String((u && u.name) || "Setup").replace(/\s+/g, " ").trim().slice(0, 40) || "Setup", values: cleanSettingValues(schema.values, u && u.values), objects,
+      questions: cleanSimQuestions(u && u.questions), lessons: (Array.isArray(u && u.lessons) ? u.lessons : []).map((x) => String(x)).filter((x) => /^[a-z0-9]{1,20}$/.test(x)).slice(0, 60) });
   }
   const active = setups.some((u) => u.id === b.active) ? b.active : "";
   return { schema, setups, active, updated: Date.now() };
@@ -466,7 +491,7 @@ export class Classroom extends DurableObject {
       if (p.startsWith("/img/") && m === "GET") return this.getImage(p.slice(5));
       const snapGet = p.match(/^\/sim\/([a-z0-9]+)\.jpg$/);
       if (snapGet && m === "GET") return this.serveSimSnap(snapGet[1], url.searchParams.get("s"));
-      if (p.startsWith("/sim/") && m === "GET") return this.serveSim(p.slice(5), url.searchParams.get("nosettings") === "1");
+      if (p.startsWith("/sim/") && m === "GET") return this.serveSim(p.slice(5), url.searchParams.get("nosettings") === "1", url.searchParams.get("qtest") === "1");
 
       // students (no login)
       if (p === "/api/s" && m === "GET") {
@@ -519,6 +544,9 @@ export class Classroom extends DurableObject {
         if (!stu) return json({ error: "not signed in" }, 401);
         return this.selfSave(body, stu);
       }
+      // questions written in the Sim editor, shown inside the sim: read them, save a student's answers
+      if (p === "/api/simq" && m === "GET") return this.simqGet(url);
+      if (p === "/api/simq" && m === "POST") return this.simqPost(await request.json());
       if (p === "/api/s" && m === "POST") {
         const body = await request.json();
         const sid = String(body.sid || "").slice(0, 40);
@@ -686,6 +714,7 @@ export class Classroom extends DurableObject {
         await this.ctx.storage.put("simset:" + ss[1], rec);
         return json(rec);
       }
+      if (p === "/api/simqanswers" && m === "GET") return json(await this.simqAnswers(url.searchParams.get("lesson") || ""));
       const sm = p.match(/^\/api\/sims\/([a-z0-9]+)$/);
       if (sm && m === "PUT") return this.saveSim(request, sm[1]);
       const sn = p.match(/^\/api\/sims\/([a-z0-9]+)\/snap$/);
@@ -1036,17 +1065,24 @@ export class Classroom extends DurableObject {
   // pushed questions freeze it (skipped only when the sim already has the freeze script pasted in).
   // the saved setup students get, as a script placed in the sim's head: window.classliveSettings is set before the sim starts,
   // and the same values are posted as a "settings" message once the page has loaded. Only the values go out, never the editable list.
-  async settingsTag(id, skip) {
-    if (skip) return "";
-    const rec = await this.ctx.storage.get("simset:" + String(id).replace(/[^a-z0-9]/g, ""));
-    const u = rec && rec.setups.find((x) => x.id === rec.active);
-    if (!u) return "";
-    const msg = { classlive: "settings", setup: u.name, values: u.values, objects: u.objects };
-    return "<script>/* Class Live settings */window.classliveSettings=" + jsonInScript(msg) + ";addEventListener('load',function(){setTimeout(function(){postMessage(window.classliveSettings,'*')},0)});</script>";
-  }
-  async serveSim(id, skipSettings) {
+  async settingsTag(id, skip, test) {
     id = String(id).replace(/[^a-z0-9]/g, "");
-    const extra = await this.settingsTag(id, skipSettings);
+    let out = "";
+    // the editor's test copy: the question panel that only shows what the editor sends it, and saves nothing
+    if (test) out += "<script>window.__clSimQ={sim:" + jsonInScript(id) + ",test:true};" + SIMQ_JS + "</script>";
+    if (skip) return out;
+    const rec = await this.ctx.storage.get("simset:" + id);
+    const u = rec && rec.setups.find((x) => x.id === rec.active);
+    if (!u) return out;
+    const msg = { classlive: "settings", setup: u.name, values: u.values, objects: u.objects };
+    out += "<script>/* Class Live settings */window.classliveSettings=" + jsonInScript(msg) + ";addEventListener('load',function(){setTimeout(function(){postMessage(window.classliveSettings,'*')},0)});</script>";
+    // the sim has questions in this setup: the panel asks the page which lesson it is in, and the server decides whether they show
+    if (u.questions && u.questions.length) out += "<script>window.__clSimQ={sim:" + jsonInScript(id) + "};" + SIMQ_JS + "</script>";
+    return out;
+  }
+  async serveSim(id, skipSettings, test) {
+    id = String(id).replace(/[^a-z0-9]/g, "");
+    const extra = await this.settingsTag(id, skipSettings, test);
     // a big sim (one with a video built into it) is sent in pieces: turning it all into text and back used up the server's memory (error 1101)
     if (this.env.VIDEOS && !(await this.ctx.storage.get("sim:" + String(id).replace(/[^a-z0-9]/g, "")))) {
       const obj = await this.env.VIDEOS.get("s/" + String(id).replace(/[^a-z0-9]/g, ""));
@@ -1876,6 +1912,74 @@ export class Classroom extends DurableObject {
     students.sort((a, c) => a.code.localeCompare(c.code));
     return { id, title: l.title, pages: l.pages || [], students };
   }
+  // ---- questions inside a sim (Sim editor). Storage simq:<lesson>:<sim>:<code> = { periodId, answers: {qid: {a, i?, at}}, events: {name: at} }
+  async simqSetup(simId, lessonId) { // the active setup of a sim, only when the teacher chose this lesson for it and it has questions
+    if (!/^[a-z0-9]{1,24}$/.test(simId) || !/^[a-z0-9]{1,20}$/.test(lessonId)) return null;
+    const rec = await this.ctx.storage.get("simset:" + simId);
+    const u = rec && rec.setups.find((x) => x.id === rec.active);
+    return u && u.questions && u.questions.length && (u.lessons || []).includes(lessonId) ? u : null;
+  }
+  async simqGet(url) {
+    const sim = url.searchParams.get("sim") || "", lesson = url.searchParams.get("lesson") || "";
+    const u = await this.simqSetup(sim, lesson);
+    if (!u) return json({ questions: [] });
+    const stu = this.studentFrom(url.searchParams.get("stoken"));
+    const mine = stu ? (await this.ctx.storage.get("simq:" + lesson + ":" + sim + ":" + stu.name)) || {} : {};
+    const answers = {};
+    for (const [k, v] of Object.entries(mine.answers || {})) answers[k] = { a: v.a };
+    return json({ questions: u.questions.map((q) => ({ id: q.id, text: q.text, kind: q.kind, choices: q.choices, when: q.when, unlock: q.unlock })), answers, events: mine.events || {}, signedIn: !!stu });
+  }
+  async simqPost(b) {
+    const stu = this.studentFrom(b && b.stoken);
+    if (!stu) return json({ error: "not signed in" }, 401);
+    const sim = String(b.sim || ""), lesson = String(b.lesson || "");
+    const u = await this.simqSetup(sim, lesson);
+    if (!u) return json({ error: "These questions are not turned on for this lesson." }, 400);
+    const key = "simq:" + lesson + ":" + sim + ":" + stu.name;
+    const rec = (await this.ctx.storage.get(key)) || { periodId: stu.periodId, answers: {}, events: {} };
+    rec.periodId = stu.periodId;
+    if (b.kind === "event") {
+      const name = String(b.name || "");
+      if (!/^[A-Za-z][\w-]{0,39}$/.test(name)) return json({ error: "bad event" }, 400);
+      if (!rec.events[name] && Object.keys(rec.events).length < 60) { rec.events[name] = Date.now(); await this.ctx.storage.put(key, rec); }
+      return json({ ok: true });
+    }
+    const q = u.questions.find((x) => x.id === b.qid);
+    if (!q) return json({ error: "That question is not there." }, 400);
+    if (rec.answers[q.id]) return json({ ok: true, already: true }); // a submitted answer is kept as it was
+    let ans;
+    if (q.kind === "choice") {
+      const i = Number(b.a);
+      if (!Number.isInteger(i) || i < 0 || i >= q.choices.length) return json({ error: "Pick a choice first." }, 400);
+      ans = { a: q.choices[i], i, at: Date.now() };
+    } else {
+      const t = String(b.a || "").trim().slice(0, 2000);
+      if (!t) return json({ error: "Write an answer first." }, 400);
+      ans = { a: t, at: Date.now() };
+    }
+    rec.answers[q.id] = ans;
+    await this.ctx.storage.put(key, rec);
+    return json({ ok: true });
+  }
+  // teacher: every student's answers to the sim questions of one lesson, grouped by sim
+  async simqAnswers(lessonId) {
+    if (!/^[a-z0-9]{1,20}$/.test(lessonId)) return { sims: [] };
+    const sims = ((await this.ctx.storage.get("sims")) || []);
+    const all = await this.ctx.storage.list({ prefix: "simq:" + lessonId + ":" });
+    const out = [];
+    for (const [simId, name] of sims.map((x) => [x.id, x.name])) {
+      const rec = await this.ctx.storage.get("simset:" + simId);
+      const u = rec && rec.setups.find((x) => x.id === rec.active);
+      if (!u || !u.questions || !u.questions.length || !(u.lessons || []).includes(lessonId)) continue;
+      const pre = "simq:" + lessonId + ":" + simId + ":";
+      const students = [];
+      for (const [k, v] of all) if (k.startsWith(pre)) students.push({ code: k.slice(pre.length), periodId: v.periodId, answers: v.answers || {} });
+      students.sort((a, c) => a.code.localeCompare(c.code));
+      out.push({ simId, name, setup: u.name, questions: u.questions.map((q) => ({ id: q.id, text: q.text, kind: q.kind })), students });
+    }
+    return { sims: out };
+  }
+
   // a sim on a lesson page reported an event (e.g. "level2Done"): remember it for the teacher's progress table
   async noteSimEvent(msg, stu) {
     if (!stu || !this.live || !this.inBlock(stu)) return;
@@ -3068,6 +3172,7 @@ export class Classroom extends DurableObject {
       live: true,
       sessionId: this.live.sessionId,
       title: this.liveLesson.title,
+      lid: this.live.lessonId || "",
       unlocked,
       from: this.live.from || 0,
       total: this.pages().length,
