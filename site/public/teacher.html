@@ -917,7 +917,9 @@ window.addEventListener("beforeunload", (e) => { if (edSaveTimer) { saveNow(); e
 $("edTitle").oninput = () => { ed.title = $("edTitle").value; changed(); };
 $("edLevel").onchange = () => { ed.level = $("edLevel").value; changed(); };
 let edItem = null;          // the plan item open in the editor (its id), or null when a page is open
-const newItem = (title) => ({ id: randomId(8), title, notes: "", pageId: "", questions: [] });
+const newItem = (title) => ({ id: randomId(8), title, notes: "", pageId: "", questions: [], ...(title === "Exit Ticket" ? { kind: "exit" } : {}) });
+// questions sent from these show on the student dashboard afterwards (the server uses the same test)
+const isExitItem = (it) => !!it && (it.kind === "exit" || /exit\s*ticket/i.test(String(it.title || "")));
 function addItem(title) { const it = newItem(title); ed.plan.push(it); edItem = it.id; edPreview = false; changed(); renderEditor(); }
 $("itAdd").onclick = () => addItem("New item");
 $("itIntro").onclick = () => addItem("Intro");
@@ -937,7 +939,7 @@ function questionForPage(page) {
     if (after.length) at = after[after.length - 1][0] + 1; else if (before >= 0) at = before;
     ed.plan.splice(at, 0, item);
   }
-  (item.questions ||= []).push(newPrepared());
+  (item.questions ||= []).push(newPrepared(item));
   edItem = item.id; edPreview = false; changed(); renderEditor();
   setTimeout(() => { const t = [...document.querySelectorAll("#edBody .t-pq textarea")].pop(); if (t) { t.scrollIntoView({ block: "center" }); t.focus(); } }, 0);
 }
@@ -1040,8 +1042,8 @@ function itemEditor(item, lesson, H, onDelete) {
 }
 
 // ---------- questions prepared for a plan item: sent from the control room with one click
-function newPrepared() {
-  return { id: randomId(6), parts: [{ prompt: "", min: Number(store("cl_askMin")) || 2, imageId: "", sim: "" }] };
+function newPrepared(item) {
+  return { id: randomId(6), parts: [{ prompt: "", min: isExitItem(item) ? 5 : Number(store("cl_askMin")) || 2, imageId: "", sim: "" }] };
 }
 
 // a picture or an animation (an uploaded .html file) that goes with one part of a question
@@ -1190,7 +1192,7 @@ function questionsPanel(page, H = EDH) {
     panel.append(box);
   });
   panel.append(el("div", { class: "t-row" }, el("button", { class: "t-small", text: "+ Add a question",
-    onclick: () => { (page.questions ||= []).push(newPrepared()); H.changed(); H.render(); } })));
+    onclick: () => { (page.questions ||= []).push(newPrepared(page)); H.changed(); H.render(); } })));
   return panel;
 }
 
@@ -2686,18 +2688,23 @@ async function showPast(id) {
     for (const q of r.questions) {
       const ans = Object.entries(q.answers || {}).filter(([, v]) => (v.text || "").trim());
       const nDone = ans.filter(([, v]) => v.done).length;
+      // exit tickets: what students answered later from their dashboard, under their class answer (which never changes)
+      const later = q.later || {};
+      const rows = [...ans, ...Object.keys(later).filter((c) => !ans.some(([a]) => a === c)).map((c) => [c, null])];
       parts.push(el("div", { class: "aero-panel t-ask", style: "margin-bottom:12px" },
         el("div", { class: "t-row" },
-          el("h3", { style: "flex:1;margin:0", text: "Question" + (q.parts > 1 ? " · part " + q.part + " of " + q.parts : "") + (q.sp ? " · started on its own" : "") + " · " + new Date(q.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) }),
+          el("h3", { style: "flex:1;margin:0", text: (q.exit ? "Exit ticket question" : "Question") + (q.parts > 1 ? " · part " + q.part + " of " + q.parts : "") + (q.sp ? " · started on its own" : "") + " · " + new Date(q.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) }),
           el("span", { class: "t-who-count", text: ans.length + " answers · " + nDone + " submitted" }),
           named ? el("button", { text: "Download", onclick: () => downloadAnswers(q, q.answers || {}) }) : null),
         el("div", { class: "t-ask-prompt" }, formatText(q.prompt)),
-        el("ul", { class: "t-answers", style: "max-height:none" }, ...ans
-          .map(([code, v]) => ({ name: who(code), text: v.text, done: !!v.done, fb: v.fb }))
+        el("ul", { class: "t-answers", style: "max-height:none" }, ...rows
+          .map(([code, v]) => ({ name: who(code), text: v ? v.text : "", done: !!(v && v.done), fb: v && v.fb, later: later[code] || [] }))
           .sort((x, y) => x.name.localeCompare(y.name))
           .map((x) => el("li", { class: x.done ? "done" : "" },
             el("div", { class: "t-ans-text" }, el("span", { class: "t-who-name" }, x.name, x.done ? el("span", { class: "t-done", text: " · ✓ Submitted" }) : null), x.text,
-              x.fb ? el("div", { class: "t-sqreply", text: "Feedback: " + (x.fb.thumb ? "👍 " : "") + (x.fb.text || "") }) : null))))));
+              x.fb ? el("div", { class: "t-sqreply", text: "Feedback: " + (x.fb.thumb ? "👍 " : "") + (x.fb.text || "") }) : null,
+              ...x.later.map((t) => el("div", { class: "t-later", style: "margin-top:6px;white-space:pre-wrap" },
+                el("strong", { text: t.label + " · " + when(t.at) + ": " }), t.text.trim() || "(nothing written)"))))))));
     }
     for (const p of r.polls || []) {
       parts.push(el("div", { class: "aero-panel", style: "margin-bottom:12px" },
@@ -2737,7 +2744,7 @@ async function showPast(id) {
     if (!r.questions.length && !(r.polls || []).length && !(r.sq || []).length && !(r.gc || []).length && !(r.tables || []).length) parts.push(el("div", { class: "aero-panel" }, el("p", { text: "No questions, polls or student questions in this class." })));
     parts.push(el("div", { class: "t-row" }, el("span", { class: "cl-grow" }),
       r.loose ? null : el("button", { text: "Delete this record", onclick: async () => {
-        if (!confirm("Delete this past lesson record? The answers stay in your Questions list.")) return;
+        if (!confirm("Delete this past lesson record? The answers stay in your Questions list." + (r.questions.some((q) => q.exit) ? " Its exit ticket, and any retakes, will be removed." : ""))) return;
         await tapi("/api/past/" + id, { method: "DELETE" }); location.hash = "#/past";
       } })));
     B.replaceChildren(...parts);

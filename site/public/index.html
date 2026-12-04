@@ -6,6 +6,7 @@
 <title>Class Live</title>
 <link rel="stylesheet" href="app.css?v=69">
 <link rel="stylesheet" href="aerolab.css?v=6">
+<link rel="stylesheet" href="dash.css?v=1">
 </head>
 <body>
   <header class="cl-top aero-header">
@@ -31,17 +32,28 @@
         <h1>Waiting for your teacher</h1>
         <p class="aero-muted">Keep this page open. It will change on its own when class starts.</p>
         <button id="waitOut">Sign out</button>
-        <div class="cl-trivia" id="trivia" hidden>
-          <div class="cl-trivia-label">While you wait</div>
-          <div id="trQ"></div>
-          <div class="cl-options" id="trOpts"></div>
-          <div id="trAfter" hidden>
-            <p id="trVerdict" class="cl-trivia-verdict"></p>
-            <p id="trWhy" class="aero-muted"></p>
-            <button class="aero-btn-primary" id="trNext">Another question</button>
+      </section>
+      <!-- the dashboard: what a signed-in student sees when no class is running -->
+      <div id="dash" hidden>
+        <div class="dash-cols">
+          <section class="dash-card"><h2 class="dash-h">Exit tickets</h2><div id="dList"></div></section>
+          <section class="dash-card" id="dTicket" hidden></section>
+          <div class="dash-side">
+            <section class="dash-card"><h2 class="dash-h">Quizzes</h2></section>
+            <div class="cl-trivia dash-card" id="trivia" hidden>
+              <div class="cl-trivia-label">While you wait</div>
+              <div id="trQ"></div>
+              <div class="cl-options" id="trOpts"></div>
+              <div id="trAfter" hidden>
+                <p id="trVerdict" class="cl-trivia-verdict"></p>
+                <p id="trWhy" class="aero-muted"></p>
+                <button class="aero-btn-primary" id="trNext">Another question</button>
+              </div>
+            </div>
           </div>
         </div>
-      </section>
+        <button id="dashOut">Sign out</button>
+      </div>
       <section class="cl-canvasbox" id="pageBox" hidden></section>
     </div>
   </main>
@@ -164,6 +176,7 @@
   </div>
 
 <script src="common.js?v=62"></script>
+<script src="dash.js?v=1"></script>
 <script>
 let sid = store("cl_sid");
 if (!sid) { sid = randomId(12); store("cl_sid", sid); }
@@ -268,6 +281,7 @@ $("next").onclick = () => go(1);
 
 
 // ---- questions to answer while waiting for class to start
+let dashClass = "";
 let triviaList = null, triviaSeen = (() => { try { return JSON.parse(localStorage.getItem("cl_trivia_seen") || "[]"); } catch { return []; } })(), triviaCur = null;
 async function loadTrivia() {
   if (triviaList) return;
@@ -311,7 +325,13 @@ $("trNext").onclick = showTrivia;
 function render() {
   $("login").hidden = true;
   const live = state.live && state.pages && state.pages.length;
-  $("waiting").hidden = !!live;
+  const home = !live && !SELF && !PREVIEW; // signed in, no class running: the dashboard
+  $("waiting").hidden = !!live || home;
+  // a class started, changed or ended: the exit tickets may have too
+  const classKey = state.live ? String(state.sessionId) : "";
+  if (home && dash.on && classKey !== dashClass) dashLoad();
+  dashClass = classKey;
+  dashShow(home);
   if (!live && !triviaCur) showTrivia();
   $("pageBox").hidden = !live;
   document.body.classList.toggle("cl-paged", !!live); // the page fills the space between the header and the buttons
@@ -1479,8 +1499,8 @@ setInterval(actCheck, 3000);
 
 // ---------- sign in: the student's code alone
 function signOut() { store("cl_stoken", null); location.reload(); }
-$("waitOut").onclick = async () => {
-  $("waitOut").disabled = true;
+$("waitOut").onclick = $("dashOut").onclick = async () => {
+  $("waitOut").disabled = $("dashOut").disabled = true;
   try { await api("/api/slogout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: stoken }) }); } catch {}
   signOut();
 };
@@ -1493,7 +1513,8 @@ $("login").onsubmit = async (e) => {
       body: JSON.stringify({ code: $("code").value, sid }) });
     stoken = r.token; store("cl_stoken", stoken);
     $("code").value = "";
-    $("login").hidden = true; $("waiting").hidden = false;
+    $("login").hidden = true;
+    if (SELF) $("waiting").hidden = false; else dashShow(true);
     link.start();
   } catch (x) { $("loginErr").textContent = x.message; }
   $("signIn").disabled = false;
@@ -1665,6 +1686,8 @@ if (SELF) enterSelf();
 function enterIndividual(id) {
   SELF = String(id).replace(/[^A-Za-z0-9]/g, ""); SELFCLASS = true;
   enterSelf();
+  dashShow(false);
+  $("login").hidden = true; $("waiting").hidden = false;
   selfStart();
 }
 // while a student works in an individual class: if the teacher starts a different lesson, this page goes back to following the class
@@ -1683,7 +1706,7 @@ if (PREVIEW) {
   });
   showMode("live");
   parent.postMessage({ clPreviewReady: true }, location.origin);
-} else if (stoken || (TPREV && SELF)) { $("waiting").hidden = false; link.start(); }
+} else if (stoken || (TPREV && SELF)) { if (SELF) $("waiting").hidden = false; else dashShow(true); link.start(); }
 else { $("login").hidden = false; $("code").focus(); }
 </script>
 </body>

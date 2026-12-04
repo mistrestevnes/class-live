@@ -245,6 +245,7 @@ function cleanPlan(plan, pages) {
     notes: String(x.notes || "").slice(0, 4000),
     pageId: ids.has(x.pageId) ? x.pageId : "",
     questions: Array.isArray(x.questions) ? x.questions.slice(0, 40) : [],
+    ...(x.kind === "exit" ? { kind: "exit" } : {}),
   }));
 }
 function withPlan(lesson) {
@@ -257,6 +258,11 @@ function withPlan(lesson) {
   });
   return { ...lesson, plan, pages: pages.map(({ questions, ...pg }) => pg) };
 }
+// ---- exit tickets: questions sent from a plan item made with "+ Exit Ticket" (or named like one)
+const isExitItem = (it) => !!it && (it.kind === "exit" || /exit\s*ticket/i.test(String(it.title || "")));
+const EXIT_FIRST_MS = 5 * 60000; // a student who missed it gets 5 minutes for the first answer; retakes have no limit
+const EXIT_LATE_MS = 5000;       // text still on its way when time runs out is accepted
+
 // which level a block teaches: the first number in its name (1st and 5th honors, 2nd enriched)
 const BLOCK_LEVEL = { 1: "honors", 5: "honors", 2: "enriched" };
 function levelOfBlock(name) { const m = String(name || "").match(/\d/); return (m && BLOCK_LEVEL[m[0]]) || ""; }
@@ -398,6 +404,18 @@ export class Classroom extends DurableObject {
         const stu = this.studentFrom(((await request.clone().json()) || {}).stoken);
         if (!stu) return json({ error: "not signed in" }, 401);
         return json(await this.boardRequest(await request.json(), stu));
+      }
+      // exit tickets on the student dashboard: past ones, a first answer for students who missed it, and retakes
+      if (p === "/api/exits" && m === "GET") {
+        const stu = this.studentFrom(url.searchParams.get("stoken"));
+        if (!stu) return json({ error: "not signed in" }, 401);
+        return json(await this.exitList(stu));
+      }
+      if (p === "/api/exits" && m === "POST") {
+        const body = await request.json();
+        const stu = this.studentFrom(body.stoken);
+        if (!stu) return json({ error: "not signed in" }, 401);
+        return this.exitAct(body, stu);
       }
       // self-paced lessons: a student works through a lesson alone, and it is saved under their login
       if (p === "/api/self" && m === "GET") {
@@ -585,6 +603,7 @@ export class Classroom extends DurableObject {
       if (pm && m === "GET") { const r = await this.pastClass(pm[1]); return r ? json(r) : json({ error: "not found" }, 404); }
       if (pm && m === "DELETE") {
         await this.ctx.storage.delete("past:" + pm[1]);
+        await this.exitDropSession(pm[1]);
         await this.ctx.storage.put("pastIndex", ((await this.ctx.storage.get("pastIndex")) || []).filter((x) => x.id !== pm[1]));
         return json({ ok: true });
       }
@@ -1168,6 +1187,9 @@ export class Classroom extends DurableObject {
         this.live.staged = null; // a question shown and waiting for its timer has now started (or another took its place)
         if (msg.preparedId) (this.live.sent ||= {})[String(msg.preparedId).replace(/[^a-z0-9]/gi, "").slice(0, 20)] = Date.now(); // for the "asked" mark
         this.live.askSet = { setId: rid(6), parts, i: 0, allowSim: !!msg.allowSim };
+        const prepared = String(msg.preparedId || "");
+        const exitItem = prepared && (this.live.plan || []).find((x) => isExitItem(x) && (x.questions || []).some((q) => q && q.id === prepared));
+        if (exitItem) this.live.askSet.exit = { itemId: exitItem.id, slot: prepared };
         await this.startPart(0);
         break;
       }
@@ -1273,6 +1295,7 @@ export class Classroom extends DurableObject {
       }
       case "qDelete": {
         const qid = String(msg.qid || "");
+        await this.exitDropQuestion(qid);
         this.qs = this.qs.filter((q) => q.id !== qid);
         delete this.qa[qid];
         await this.ctx.storage.put("qs", this.qs);
@@ -1400,10 +1423,12 @@ export class Classroom extends DurableObject {
     }
     this.live.show = null; // a new question takes the middle of the screen
     this.qa[id] = {};
+    const exit = set.exit ? await this.exitAdd(set.exit.itemId, set.exit.slot + "." + i, { qid: id, prompt: p.prompt, imageId: p.imageId || "", sim: p.sim || "" }) : "";
     this.qs.unshift({ id, prompt: p.prompt, seconds: p.seconds, startedAt: now, lesson: this.liveLesson ? this.liveLesson.title : "",
       block: this.live.periodName || "", part: i + 1, parts: set.parts.length, setId: set.setId, sessionId: this.live.sessionId,
+      ...(exit ? { exit } : {}),
       ...(p.blockId ? { blockId: p.blockId, round, options: p.options || [] } : {}) });
-    if (this.qs.length > 500) for (const old of this.qs.splice(500)) await this.ctx.storage.delete("qa:" + old.id);
+    await this.trimQs();
     await this.ctx.storage.put("qs", this.qs);
     await this.ctx.storage.put("live", this.live);
   }
@@ -1559,9 +1584,12 @@ export class Classroom extends DurableObject {
     const cur = this.qa[id][stu.name];
     if (cur && cur.done) return; // submitted answers are final
     if (!this.qs.some((q) => q.id === id)) {
+      const exitItem = (this.live.plan || []).find((x) => isExitItem(x) && (x.questions || []).includes(hit.q));
+      const part = hit.q.parts[idx];
+      const exit = exitItem ? await this.exitAdd(exitItem.id, hit.q.id + "." + idx, { qid: id, prompt: prompt.slice(0, 2000), imageId: part.imageId || "", sim: part.sim || "" }) : "";
       this.qs.unshift({ id, prompt: prompt.slice(0, 2000), seconds: 0, startedAt: Date.now(), lesson: this.liveLesson ? this.liveLesson.title : "",
-        block: this.live.periodName || "", part: idx + 1, parts: hit.q.parts.length, setId: "", sp: true, sessionId: this.live.sessionId });
-      if (this.qs.length > 500) for (const old of this.qs.splice(500)) await this.ctx.storage.delete("qa:" + old.id);
+        block: this.live.periodName || "", part: idx + 1, parts: hit.q.parts.length, setId: "", sp: true, sessionId: this.live.sessionId, ...(exit ? { exit } : {}) });
+      await this.trimQs();
       await this.ctx.storage.put("qs", this.qs);
     }
     this.qa[id][stu.name] = { text: String(msg.text || "").slice(0, 5000), at: Date.now(), done: !!submit };
@@ -1853,6 +1881,149 @@ export class Classroom extends DurableObject {
     return out;
   }
 
+  // ---------------------------------------------------------------- exit tickets
+  // One record for each exit ticket in each class: "exit:<session>_<plan item>" = { id, sessionId, periodId, at, slots }.
+  // A slot is one question part; it lists every saved question (qa:<qid>) it was sent as. Class answers stay in those,
+  // so they are never overwritten. What is answered later is kept apart: "xtry:<ticket>:<code>:<n>" for each attempt,
+  // "xdraft:<ticket>:<code>" for the one being typed.
+  async exitAdd(itemId, slotKey, q) {
+    const L = this.live;
+    const id = (L.sessionId + "_" + itemId).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+    const t = (await this.ctx.storage.get("exit:" + id)) || { id, sessionId: L.sessionId, periodId: L.periodId || "", at: Date.now(), slots: [] };
+    let slot = t.slots.find((x) => x.key === slotKey);
+    if (!slot) t.slots.push((slot = { key: slotKey, qids: [] }));
+    Object.assign(slot, { prompt: q.prompt, imageId: q.imageId, sim: q.sim });
+    if (!slot.qids.includes(q.qid)) slot.qids.push(q.qid);
+    await this.ctx.storage.put("exit:" + id, t);
+    return id;
+  }
+  async exitAll() { return [...(await this.ctx.storage.list({ prefix: "exit:" })).values()]; }
+  // the saved question list keeps the newest 500; answers to exit tickets are kept, because students still see them
+  async trimQs() {
+    if (this.qs.length > 500) for (const old of this.qs.splice(500)) if (!old.exit) await this.ctx.storage.delete("qa:" + old.id);
+  }
+  async exitWipe(tid) {
+    for (const prefix of ["xtry:" + tid + ":", "xdraft:" + tid + ":"]) for (const k of (await this.ctx.storage.list({ prefix })).keys()) await this.ctx.storage.delete(k);
+    await this.ctx.storage.delete("exit:" + tid);
+  }
+  async exitDropSession(sessionId) {
+    for (const t of await this.exitAll()) if (t.sessionId === sessionId) await this.exitWipe(t.id);
+  }
+  async exitDropQuestion(qid) {
+    for (const t of await this.exitAll()) {
+      const i = t.slots.findIndex((x) => x.qids.includes(qid));
+      if (i < 0) continue;
+      const slot = t.slots[i];
+      slot.qids = slot.qids.filter((x) => x !== qid);
+      if (slot.qids.length) { await this.ctx.storage.put("exit:" + t.id, t); continue; }
+      // the whole question goes: attempts lose that answer too, so the others stay beside their own questions
+      t.slots.splice(i, 1);
+      if (!t.slots.length) { await this.exitWipe(t.id); continue; }
+      await this.ctx.storage.put("exit:" + t.id, t);
+      for (const prefix of ["xtry:" + t.id + ":", "xdraft:" + t.id + ":"]) for (const [k, v] of await this.ctx.storage.list({ prefix })) { delete v.answers[slot.key]; await this.ctx.storage.put(k, v); }
+    }
+  }
+  // this student's answer in class to one slot: the latest one with something written
+  async exitClassAnswer(slot, code) {
+    for (let i = slot.qids.length - 1; i >= 0; i--) {
+      const a = (await this.loadQA(slot.qids[i]))[code];
+      if (a && String(a.text || "").trim()) return a;
+    }
+    return null;
+  }
+  async exitTries(tid, code) { return [...(await this.ctx.storage.list({ prefix: "xtry:" + tid + ":" + code + ":" })).values()]; }
+  // the draft becomes a finished attempt
+  async exitFinish(tid, code, d) {
+    await this.ctx.storage.put("xtry:" + tid + ":" + code + ":" + String(d.n).padStart(6, "0"), { n: d.n, at: d.endsAt ? Math.min(Date.now(), d.endsAt) : Date.now(), first: !!d.first, answers: d.answers });
+    await this.ctx.storage.delete("xdraft:" + tid + ":" + code);
+  }
+  // the draft being typed; a timed one whose time has run out is finished with whatever was saved
+  async exitDraft(tid, code) {
+    const d = await this.ctx.storage.get("xdraft:" + tid + ":" + code);
+    if (d && d.endsAt && Date.now() > d.endsAt + EXIT_LATE_MS) { await this.exitFinish(tid, code, d); return null; }
+    return d || null;
+  }
+  exitVisible(t, stu) {
+    return (!t.periodId || t.periodId === stu.periodId) && !(this.live && this.live.sessionId === t.sessionId); // today's shows once class is over
+  }
+  // what one student may see of one ticket
+  async exitView(t, stu) {
+    const code = stu.name, draft = await this.exitDraft(t.id, code), tries = await this.exitTries(t.id, code);
+    const inClass = [];
+    for (const s of t.slots) inClass.push(await this.exitClassAnswer(s, code));
+    const answeredInClass = inClass.some(Boolean);
+    const first = !answeredInClass ? tries.find((x) => x.first) : null; // a student who missed it: that attempt is their original
+    const row = (a) => t.slots.map((s) => String(a.answers[s.key] || ""));
+    return {
+      id: t.id, at: t.at,
+      answered: answeredInClass || !!first,
+      qs: t.slots.map((s, i) => {
+        const a = inClass[i];
+        return { prompt: s.prompt, imageId: s.imageId || "", sim: s.sim || "", text: a ? a.text : first ? String(first.answers[s.key] || "") : "",
+          fb: a && a.fb ? { text: a.fb.text || "", thumb: !!a.fb.thumb } : null };
+      }),
+      retakes: tries.filter((x) => x !== first).map((x) => ({ at: x.at, answers: row(x) })),
+      draft: draft ? { endsAt: draft.endsAt, answers: row(draft) } : null,
+    };
+  }
+  async exitList(stu) {
+    const mine = (await this.exitAll()).filter((t) => this.exitVisible(t, stu)).sort((a, b) => b.at - a.at);
+    const tickets = [];
+    for (const t of mine) tickets.push(await this.exitView(t, stu));
+    return { tickets, now: Date.now() };
+  }
+  // op: "start" (begin an attempt), "save" (keep what is typed), "submit"
+  async exitAct(b, stu) {
+    const tid = String(b.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60), code = stu.name;
+    const t = tid && (await this.ctx.storage.get("exit:" + tid));
+    if (!t || !this.exitVisible(t, stu)) return json({ error: "That exit ticket was not found." }, 404);
+    const key = "xdraft:" + tid + ":" + code;
+    let d = await this.exitDraft(tid, code);
+    const typed = () => Object.fromEntries(t.slots.map((s, i) => [s.key, String((Array.isArray(b.answers) ? b.answers[i] : "") || "").slice(0, 5000)]));
+    if (b.op === "start") {
+      if (!d) {
+        const tries = await this.exitTries(tid, code);
+        let any = tries.length > 0;
+        for (const s of t.slots) if (!any && (await this.exitClassAnswer(s, code))) any = true;
+        const now = Date.now();
+        d = { n: tries.reduce((m, x) => Math.max(m, x.n), 0) + 1, startedAt: now, first: !any, endsAt: any ? 0 : now + EXIT_FIRST_MS, answers: {} };
+        await this.ctx.storage.put(key, d);
+      }
+    } else if (b.op === "save" || b.op === "submit") {
+      if (d) { // (no draft: it was already submitted, or its time ran out)
+        d.answers = typed();
+        const empty = !Object.values(d.answers).some((x) => x.trim());
+        if (b.op === "submit" && empty && !(d.endsAt && Date.now() >= d.endsAt - 1000)) return json({ error: "Write an answer first." }, 400);
+        if (b.op === "submit") await this.exitFinish(tid, code, d);
+        else await this.ctx.storage.put(key, d);
+      }
+    } else return json({ error: "bad request" }, 400);
+    return json({ ticket: await this.exitView(t, stu), now: Date.now() });
+  }
+  // for Past lessons: each exit ticket question carries what was answered after class
+  async exitAttach(questions) {
+    const seen = new Map();
+    for (const q of questions) if (q.exit && !seen.has(q.exit)) seen.set(q.exit, await this.ctx.storage.get("exit:" + q.exit));
+    for (const [tid, t] of seen) {
+      if (!t) continue;
+      for (const k of (await this.ctx.storage.list({ prefix: "xdraft:" + tid + ":" })).keys()) await this.exitDraft(tid, k.split(":")[2]);
+      const tries = [...(await this.ctx.storage.list({ prefix: "xtry:" + tid + ":" }))];
+      for (const s of t.slots) {
+        // beside the last time this question was sent
+        const q = [...questions].reverse().find((x) => s.qids.includes(x.id));
+        if (!q) continue;
+        q.later = {};
+        const count = {};
+        for (const [k, v] of tries) {
+          const code = k.split(":")[2];
+          const missed = v.first;
+          if (!missed) count[code] = (count[code] || 0) + 1;
+          (q.later[code] ||= []).push({ at: v.at, text: String(v.answers[s.key] || ""), label: missed ? "First answer, after class" : "Retake " + count[code] });
+        }
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- past classes
   // When a class ends, keep a record: the lesson, the block, when, poll results and the questions students sent.
   // Written answers are already kept with each question; they are found again by the class's session.
@@ -1933,6 +2104,7 @@ export class Classroom extends DurableObject {
       if (!g) return null;
       const questions = [];
       for (const q of g.qs.slice().reverse()) questions.push({ ...q, answers: await this.loadQA(q.id) });
+      await this.exitAttach(questions);
       return { id, title: g.title, block: g.block, startedAt: g.startedAt, endedAt: g.endedAt, pages: null, polls: [], sq: [], act: {}, loose: true, questions };
     }
     const rec = await this.ctx.storage.get("past:" + id);
@@ -1942,6 +2114,7 @@ export class Classroom extends DurableObject {
       : q.block === rec.block && q.lesson === rec.title && q.startedAt >= rec.startedAt && q.startedAt <= rec.endedAt);
     const questions = [];
     for (const q of qs.slice().reverse()) questions.push({ ...q, answers: await this.loadQA(q.id) });
+    await this.exitAttach(questions);
     return { ...rec, questions };
   }
 
