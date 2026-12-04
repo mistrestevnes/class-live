@@ -185,9 +185,9 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && da
 // ---------------------------------------------------------------- quizzes
 // The teacher assigns them to a block or to students. Students see the questions only once they start, and afterwards only "Submitted".
 const qz = { list: [], sel: "", typed: {}, skew: 0, chain: Promise.resolve(), saveTimer: null, sending: false, drawn: "", pos: {}, lock: {} };
-// One question at a time, in the attempt's own random order (draft.order). A question answered and then left is locked;
-// questions left unanswered can be gone back to. qz.pos = the position shown; qz.lock = locks not yet saved.
-const qzLocked = (q) => new Set([...(q.draft.locked || []), ...(qz.lock[q.id] || [])]);
+// One question at a time, in the attempt's own random order (draft.order). Before Submit, a student can go back to any
+// question (answered or not). qz.pos = the position shown.
+const qzLocked = () => new Set(); // nothing is locked: before Submit, any question can be gone back to
 function qzAnswered(x, a) {
   a = String(a || "");
   if (x.type === "num") { const [n, d] = a.split("|"); return !!n && (!x.dirs || !!d); }
@@ -312,15 +312,13 @@ function quizDraw() {
   let pos = qz.pos[q.id];
   if (pos === undefined || locked.has(order[pos])) pos = qz.pos[q.id] = open.length ? open[0] : 0;
   const i = order[pos], x = q.draft.qs[i];
-  // leaving the question shown: if it is answered, it locks
   const goTo = (p) => {
     const qq = qzQuiz(q.id);
-    if (qzAnswered(x, qzAnswers(qq)[i])) { (qz.lock[q.id] ||= []).push(i); if (!qz.typed[q.id]) qz.typed[q.id] = qzAnswers(qq); }
     qz.pos[q.id] = p;
     quizSaveNow();
     quizDraw();
   };
-  const next = open.find((p) => p > pos) ?? open.find((p) => p < pos);
+  const next = pos < order.length - 1 ? pos + 1 : undefined;
   let ans;
   if (x.type === "mc") {
     ans = el("div", { class: "qz-choices", role: "radiogroup" }, ...x.choices.map((c, k) => el("label", { class: "qz-choice" },
@@ -340,7 +338,7 @@ function quizDraw() {
   }
   const row = el("div", { class: "dash-q qz-q" }, el("div", { class: "dash-prompt qz-prompt" }, el("span", { class: "qz-n", text: (pos + 1) + "." }), el("div", {}, formatText(x.prompt))),
     x.imageId ? el("div", { class: "dash-media" }, el("img", { src: "/img/" + x.imageId, alt: "" })) : null, ans);
-  // the question numbers: locked ones are greyed; the others can be gone to
+  // the question numbers: any of them can be gone to
   const strip = el("div", { class: "qz-strip", "aria-label": "Questions" }, ...order.map((qi, p) => el("button", {
     class: "qz-pn" + (p === pos ? " cur" : "") + (locked.has(qi) ? " done" : ""), text: String(p + 1), disabled: p === pos || locked.has(qi),
     "aria-current": p === pos ? "step" : undefined, onclick: () => goTo(p) })));
