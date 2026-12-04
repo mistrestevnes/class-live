@@ -3351,7 +3351,7 @@ $("btRefresh").onclick = () => showBestTimes();
 // Answer keys are kept on the server only; students get the questions without them.
 let qzt = { quizzes: [], periods: [], edit: null, parsed: null, pics: [] };
 function qzParse(text) {
-  const lines = String(text || "").replace(/\r/g, "").split("\n");
+  const lines = String(text || "").split(/\r\n|\r|\n|\u2028|\u2029/); // Windows, old Mac and Unix line endings
   const out = { title: "", intro: "", qs: [], errors: [] };
   const head = [];
   let q = null;
@@ -3386,8 +3386,8 @@ function qzParse(text) {
   };
   for (const raw of lines) {
     const line = raw.trim();
-    const qm = line.match(/^(\d+)[.)]\s+(.*)$/);
-    if (qm) { finish(); q = { num: qm[1], prompt: [qm[2]], choices: [], answerRaw: null, unit: "", dirs: [] }; continue; }
+    const qm = line.match(/^(\d+)[.)](?:\s+(.*))?$/); // the question can start on the number's line or the next one
+    if (qm) { finish(); q = { num: qm[1], prompt: [qm[2] || ""], choices: [], answerRaw: null, unit: "", dirs: [] }; continue; }
     if (!q) { head.push(raw); continue; }
     const cm = line.match(/^([A-J])[.)]\s+(.+)$/);
     const am = line.match(/^answer:\s*(.*)$/i), um = line.match(/^unit:\s*(.*)$/i);
@@ -3478,7 +3478,7 @@ function qzEditor(z) {
   const err = el("span", { class: "aero-chip aero-chip-warn cl-error qz-err" });
   const drawPreview = () => {
     const p = (qzt.parsed = qzParse(paste.value));
-    preview.replaceChildren(
+    preview.replaceChildren(...[
       p.errors.length ? el("ul", { class: "qz-errs" }, ...p.errors.map((e) => el("li", { text: e }))) : null,
       p.title ? el("div", { class: "qz-ptitle", text: p.title }) : null,
       p.intro ? el("div", { class: "qz-pintro", text: p.intro }) : null,
@@ -3496,7 +3496,7 @@ function qzEditor(z) {
               try { qzt.pics[i] = await uploadImage(f); } catch (x) { return alert(x.message); }
               drawPreview();
             } })),
-          qzt.pics[i] ? el("button", { class: "t-small", text: "Remove picture", onclick: () => { qzt.pics[i] = ""; drawPreview(); } }) : null))));
+          qzt.pics[i] ? el("button", { class: "t-small", text: "Remove picture", onclick: () => { qzt.pics[i] = ""; drawPreview(); } }) : null)))].filter(Boolean));
   };
   paste.addEventListener("input", drawPreview);
   const assign = el("div", { class: "qz-assign" }, ...qzt.periods.map((pd) => {
