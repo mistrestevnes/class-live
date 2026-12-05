@@ -380,8 +380,9 @@ function cleanSimQuestions(list) {
     const choices = kind === "choice" ? (Array.isArray(q.choices) ? q.choices : []).map((c) => String(c).trim().slice(0, 200)).filter(Boolean).slice(0, 6) : [];
     if (kind === "choice" && choices.length < 2) continue;
     const wt = q.when && q.when.type;
-    const when = wt === "event" && word(q.when.event) ? { type: "event", event: word(q.when.event) } : wt === "after" ? { type: "after" } : { type: "first" };
-    out.push({ id, text, kind, choices, when, unlock: word(q.unlock) });
+    const when = wt === "event" && word(q.when.event) ? { type: "event", event: word(q.when.event) } : wt === "after" ? { type: "after" } : wt === "manual" ? { type: "manual" } : { type: "first" };
+    const wait = Math.max(0, Math.min(Math.round(Number(q.wait) || 0), 600)); // seconds the student can read the question before the answer box opens
+    out.push({ id, text, kind, choices, when, wait, unlock: word(q.unlock) });
   }
   return out;
 }
@@ -404,6 +405,10 @@ function cleanSimSettings(b) {
   }
   const active = setups.some((u) => u.id === b.active) ? b.active : "";
   return { schema, setups, active, updated: Date.now() };
+}
+async function simHash(html) { // tells identical uploads apart from different ones
+  const d = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(html));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 const jsonInScript = (o) => JSON.stringify(o).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
@@ -719,6 +724,7 @@ export class Classroom extends DurableObject {
       if (sm && m === "PUT") return this.saveSim(request, sm[1]);
       const sn = p.match(/^\/api\/sims\/([a-z0-9]+)\/snap$/);
       if (sn && m === "PUT") return this.saveSimSnap(request, sn[1], url.searchParams.get("s"));
+      if (sm && m === "DELETE" && url.searchParams.get("safe")) return this.deleteSimSafe(sm[1], url.searchParams.get("swap") || "");
       if (sm && m === "DELETE") return this.deleteSim(sm[1]);
 
       // waiting-room questions
@@ -942,7 +948,7 @@ export class Classroom extends DurableObject {
     const updated = Date.now();
     await this.putSimHtml(sid, html, updated);
     if (old) await this.deleteSnaps(sid); // a replaced sim gets new pictures
-    const entry = { id: sid, name, size: html.length, updated, ...simManifest(html) };
+    const entry = { id: sid, name, size: html.length, updated, hash: await simHash(html), ...simManifest(html) };
     await this.ctx.storage.put("sims", [entry, ...index.filter((x) => x.id !== sid)]);
     return json(entry);
   }
@@ -956,6 +962,12 @@ export class Classroom extends DurableObject {
       const rec = await this.getSimHtml(e.id);
       Object.assign(e, rec ? simManifest(rec.html) : { events: [], commands: [] });
       changed = true;
+    }
+    let hashed = 0; // older sims get their fingerprint a few at a time
+    for (const e of index) {
+      if (e.hash || hashed >= 3) continue;
+      const rec = await this.getSimHtml(e.id);
+      if (rec) { e.hash = await simHash(rec.html); hashed++; changed = true; }
     }
     if (changed) await this.ctx.storage.put("sims", index);
     return index;
@@ -1050,6 +1062,25 @@ export class Classroom extends DurableObject {
   async deleteSnaps(id) {
     const keys = [...(await this.ctx.storage.list({ prefix: "snap:" + id + ":" })).keys(), "snap:" + id];
     for (let i = 0; i < keys.length; i += 128) await this.ctx.storage.delete(keys.slice(i, i + 128));
+  }
+
+  // the Sim editor's delete: a sim that lessons use is only deleted after those lessons are switched to an identical copy
+  async deleteSimSafe(id, swap) {
+    const index = await this.simIndex();
+    const me = index.find((x) => x.id === id);
+    if (!me) return json({ error: "That sim isn't there any more." }, 404);
+    const re = new RegExp("/sim/" + id + "(?![a-z0-9])");
+    const used = [];
+    for (const [k, l] of await this.ctx.storage.list({ prefix: "lesson:" })) if (re.test(JSON.stringify(l))) used.push({ key: k, id: k.slice(7), title: l.title || "Lesson" });
+    if (used.length) {
+      const twin = swap && index.find((x) => x.id === swap && x.id !== id && x.hash && x.hash === me.hash);
+      if (!twin) return json({ error: "Lessons use this sim.", lessons: used.map((x) => x.title), twins: index.filter((x) => x.id !== id && x.hash && x.hash === me.hash).map((x) => ({ id: x.id, name: x.name })) }, 409);
+      for (const u of used) {
+        const l = await this.ctx.storage.get(u.key);
+        await this.ctx.storage.put(u.key, JSON.parse(JSON.stringify(l).replace(new RegExp("/sim/" + id + "(?![a-z0-9])", "g"), "/sim/" + twin.id)));
+      }
+    }
+    return this.deleteSim(id);
   }
 
   async deleteSim(id) {
@@ -1325,6 +1356,15 @@ export class Classroom extends DurableObject {
         delete this.live.revealed[ck];
         await this.ctx.storage.put("live", this.live);
         await this.ctx.storage.put("votes:" + this.live.sessionId, this.votes);
+        break;
+      }
+      // opens a sim question the teacher set to "When I trigger it"; its wait time starts now
+      case "simTrigger": {
+        if (!this.live) return;
+        const item = (await this.simTrigList()).find((x) => x.qid === String(msg.qid || "") && x.sim === String(msg.sim || ""));
+        if (!item) return;
+        this.live.simTrig = this.live.simTrig || {};
+        if (!this.live.simTrig[item.qid]) { this.live.simTrig[item.qid] = Date.now(); await this.ctx.storage.put("live", this.live); }
         break;
       }
       // pause: covers every student's screen and asks sims that know how to freeze
@@ -1928,7 +1968,7 @@ export class Classroom extends DurableObject {
     const mine = stu ? (await this.ctx.storage.get("simq:" + lesson + ":" + sim + ":" + stu.name)) || {} : {};
     const answers = {};
     for (const [k, v] of Object.entries(mine.answers || {})) answers[k] = { a: v.a };
-    return json({ questions: u.questions.map((q) => ({ id: q.id, text: q.text, kind: q.kind, choices: q.choices, when: q.when, unlock: q.unlock })), answers, events: mine.events || {}, signedIn: !!stu });
+    return json({ questions: u.questions.map((q) => ({ id: q.id, text: q.text, kind: q.kind, choices: q.choices, when: q.when, wait: q.wait || 0, unlock: q.unlock })), answers, events: mine.events || {}, signedIn: !!stu });
   }
   async simqPost(b) {
     const stu = this.studentFrom(b && b.stoken);
@@ -1948,6 +1988,11 @@ export class Classroom extends DurableObject {
     const q = u.questions.find((x) => x.id === b.qid);
     if (!q) return json({ error: "That question is not there." }, 400);
     if (rec.answers[q.id]) return json({ ok: true, already: true }); // a submitted answer is kept as it was
+    if (q.when && q.when.type === "manual" && this.live && this.live.lessonId === lesson) { // the teacher's button starts it, then the wait runs
+      const at = (this.live.simTrig || {})[q.id];
+      if (!at) return json({ error: "That question has not been opened yet." }, 400);
+      if (Date.now() < at + (q.wait || 0) * 1000 - 1500) return json({ error: "Wait for the timer to finish." }, 400);
+    }
     let ans;
     if (q.kind === "choice") {
       const i = Number(b.a);
@@ -3185,7 +3230,23 @@ export class Classroom extends DurableObject {
       goto: this.live.goto || null,
       stateOf: this.live.states || {},
       staged: this.live.staged || null,
+      simTrig: this.live.simTrig || {}, // sim questions the teacher has opened (qid -> time)
     };
+  }
+
+  // sims on the running lesson's pages that have questions the teacher opens by hand, for the Control room buttons
+  async simTrigList() {
+    if (!this.live || !this.liveLesson) return [];
+    const ids = [...new Set((JSON.stringify(this.pages()).match(/\/sim\/[a-z0-9]+/g) || []).map((x) => x.slice(5)))];
+    const index = (await this.ctx.storage.get("sims")) || [];
+    const out = [];
+    for (const id of ids) {
+      const rec = await this.ctx.storage.get("simset:" + id);
+      const u = rec && rec.setups.find((x) => x.id === rec.active);
+      if (!u) continue;
+      u.questions.forEach((q, i) => { if (q.when && q.when.type === "manual") out.push({ sim: id, name: (index.find((x) => x.id === id) || {}).name || "Sim", qid: q.id, n: i + 1, text: q.text, wait: q.wait || 0, at: (this.live.simTrig || {})[q.id] || 0 }); });
+    }
+    return out;
   }
 
   presence() {
@@ -3254,6 +3315,7 @@ export class Classroom extends DurableObject {
       sq: this.live ? this.sq : [],
       act: this.live ? this.act || {} : {},
       sev: this.live ? this.sev || {} : {},
+      simTrigs: await this.simTrigList(),
       sky: await this.skyTeacherState(),
     };
   }

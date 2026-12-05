@@ -227,6 +227,7 @@ function apply(s) {
   const prevUnlocked = lastUnlocked;
   state = s;
   if (typeof s.now === "number") clockSkew = s.now - Date.now();
+  if (s.simTrig && !SELF) for (const [qid, at] of Object.entries(s.simTrig)) for (const f of document.querySelectorAll(".cl-sim iframe")) { try { f.contentWindow.postMessage({ classlive: "simTrigger", qid, at, now: s.now }, "*"); } catch {} } // the teacher opened a sim question
   applyCover();
   renderSp();
   renderQ();
@@ -1531,7 +1532,7 @@ window.addEventListener("message", (e) => {
   const fr = [...document.querySelectorAll(".cl-sim iframe")].find((f) => f.contentWindow === e.source);
   if (fr) { try { fr.contentWindow.postMessage(d.msg, "*"); } catch {} }
 });
-function simModeMsg() { return { classlive: "mode", mode: SELF ? "individual" : "class", lessonId: SELF || (state && state.lid) || "" }; }
+function simModeMsg() { return { classlive: "mode", mode: SELF ? "individual" : "class", lessonId: SELF || (state && state.lid) || "", trig: SELF ? undefined : (state && state.simTrig) || undefined, now: SELF ? undefined : state && state.now }; }
 window.addEventListener("message", (e) => {
   if (!e.data || e.data.classlive !== "getState") return;
   try { e.source.postMessage(simModeMsg(), "*"); } catch {}

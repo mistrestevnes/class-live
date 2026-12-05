@@ -173,3 +173,7 @@ Class Live then does not draw its panel in that sim. It sends the sim each quest
 - Unlock commands arrive as `{classliveCommand:"unlock-earth"}`, as before.
 
 Messages reach the sim from its parent window, so check `e.source === parent`. There are no correct answers or grading yet (`correct` is always null). The Number kind is not sent. `docs/sim-own-card-example.html` is a working stand-in.
+
+### Opening a question by hand, and waiting before answers (Sim editor)
+
+A question can be set to "When I trigger it". In a live class the Control room shows an "Open ... question N" button for it, and pressing it shows the question to every student. Any question can also have "Students can answer after (seconds)": students see the question right away but the answer box and Submit stay off until the countdown ends (for a triggered question it counts from the button press). A student working alone gets triggered questions right away, with no wait. A sim that draws its own card (`"questions": {"version": 1}`) gets triggered questions the same way, but the wait is not applied on its card yet.
