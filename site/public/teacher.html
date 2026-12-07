@@ -3729,7 +3729,7 @@ async function qzSlides(z, share) {
       font(false); const ql = qzWrap(ctx, q.prompt.replace(/\*\*/g, ""), 1600), qw = Math.max(...ql.map((l) => ctx.measureText(l).width));
       // the left column: the choices (plain or with the answer in bold red), or the typed answer
       let rows = [];
-      if (q.type === "mc") rows = q.choices.map((ch, k) => ({ t: "ABCDEFGH"[k] + ". " + ch, letter: "ABCDEFGH"[k] + ".", letterRed: reveal && k === q.answer, pct: reveal && share ? Math.round(100 * share.pick[i][k] / share.n) + "%" : "" }));
+      if (q.type === "mc") rows = q.choices.map((ch, k) => ({ t: ch, letter: "ABCDEFGH"[k] + ".", letterRed: reveal && k === q.answer, pct: reveal && share ? Math.round(100 * share.pick[i][k] / share.n) + "%" : "" }));
       else if (reveal) rows = [{ t: "Answer: " + [q.answer, q.unit, q.dir].filter((x) => x !== undefined && x !== "").join(" "), bold: true, red: true, pct: "" },
         ...(share ? [{ t: Math.round(100 * share.wrong[i] / share.n) + "% got this wrong", bold: false, red: false, gray: true, pct: "" }] : [])];
       // the percent column is as wide as the widest percent; each choice is wrapped to what is left of 1600 so nothing runs off the slide
@@ -3738,7 +3738,8 @@ async function qzSlides(z, share) {
       const px = pw ? pw + 40 : 0; // the percent sits to the left of the letter
       const tw = 1600 - IND - px;
       let lw = 0;
-      for (const r of rows) { font(r.bold, r.gray ? 50 : 66); r.lines = qzWrap(ctx, r.t, tw); r.h = r.lines.length * STEP; for (const l of r.lines) lw = Math.max(lw, ctx.measureText(l).width); }
+      font(false); const hang = ctx.measureText("M. ").width; // a choice's later lines line up under its first word, after the letter
+      for (const r of rows) { font(r.bold, r.gray ? 50 : 66); const h = r.letter ? hang : 0; r.lines = qzWrap(ctx, r.t, tw - h); r.h = r.lines.length * STEP; for (const l of r.lines) lw = Math.max(lw, h + ctx.measureText(l).width); }
       const left = rows.length ? px + IND + lw : 0;
       const pic = q.imageId ? pics[q.imageId] : null;
       let pw2 = 900;
@@ -3757,12 +3758,13 @@ async function qzSlides(z, share) {
         font(r.bold, r.gray ? 50 : 66); ctx.fillStyle = r.red ? QZ_RED : r.gray ? "#666" : "#000";
         r.lines.forEach((l, k) => {
           const ly = yy + k * STEP + (r.gray ? 8 : 0);
-          if (k === 0 && r.letterRed) { // only the letter of the right choice is bold red; its words stay black
-            font(true); ctx.fillStyle = QZ_RED; ctx.fillText(r.letter, tx, ly);
-            const wl = ctx.measureText(r.letter).width; font(false); ctx.fillStyle = "#000"; ctx.fillText(l.slice(r.letter.length), tx + wl, ly);
-          } else ctx.fillText(l, tx, ly);
+          if (k === 0 && r.letter) { // only the letter of the right choice is bold red; its words stay black
+            font(!!r.letterRed); ctx.fillStyle = r.letterRed ? QZ_RED : "#000"; ctx.fillText(r.letter, tx, ly);
+            font(false); ctx.fillStyle = "#000";
+          }
+          ctx.fillText(l, tx + (r.letter ? hang : 0), ly);
         });
-        if (r.pct) { font(true); ctx.fillStyle = "#666"; ctx.fillText(r.pct, rx + pw - ctx.measureText(r.pct).width, yy); }
+        if (r.pct) { font(true); ctx.fillStyle = r.letterRed ? QZ_RED : "#666"; ctx.fillText(r.pct, rx + pw - ctx.measureText(r.pct).width, yy); }
         yy += r.h; } };
       if (side) { const rowY = y + (Math.max(ph, rh) - rh) / 2, picY = y + (Math.max(ph, rh) - ph) / 2; drawRows(x0, rowY); ctx.drawImage(pic, x0 + left + 70, picY, pw2, ph); }
       else if (stack) { ctx.drawImage(pic, x0 + (bw - pw2) / 2, y, pw2, ph); drawRows(x0, y + ph + GAP); }
