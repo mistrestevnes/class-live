@@ -220,6 +220,8 @@ const DT_MAX_ROWS = 10, DT_MAX_COLS = 4, DT_CELL = 12, DT_NAME = 30; // data tab
 // how many trials a "trials in order" table has (the teacher's number; blank means all 10 rows)
 const dtTrialN = (b) => { const n = parseInt(b && b.trialCount, 10); return n >= 1 && n <= DT_MAX_ROWS ? n : DT_MAX_ROWS; };
 const MAX_STUDENT_TOKENS = 600;
+// quiz names are kept without the word "Quiz" at the end ("Motion Practice Quiz" is "Motion Practice")
+const quizTitle = (t) => { const c = String(t || "").trim().replace(/\s+quiz$/i, "").trim(); return c || String(t || "").trim(); };
 const CODE_RE = /^\d{3}[a-z]{4,5}$/; // a student login, like 504cloud
 
 // "Jordan Smith" or "Smith, Jordan" becomes "Jordan S." so full names are never stored.
@@ -738,6 +740,7 @@ export class Classroom extends DurableObject {
       if (qzm && m === "DELETE") return this.quizDelete(qzm[1]);
       if (p === "/api/quizmark" && m === "POST") return this.quizOverride(await request.json());
       if (p === "/api/quizabsent" && m === "POST") return this.quizAbsent(await request.json());
+      if (p === "/api/quizstart" && m === "POST") return this.quizStartStop(await request.json());
       if (p === "/api/quizresults" && m === "GET") return this.quizResults(url.searchParams.get("quiz") || "");
       // the teacher's private quiz repo on GitHub: the quiz files in it, and one file's text (read with the QUIZ_REPO_TOKEN secret)
       if (p === "/api/quizrepo" && m === "GET") return this.quizRepoList();
@@ -2369,12 +2372,18 @@ export class Classroom extends DurableObject {
   // Answer keys stay here: students get questions without them. Attempts: "qtry:<quiz>:<code>:<n>"; the one being typed: "qdraft:<quiz>:<code>".
   async quizAll() {
     const out = [];
-    for (const id of (await this.ctx.storage.get("quizzes")) || []) { const q = await this.ctx.storage.get("quiz:" + id); if (q) out.push(q); }
+    for (const id of (await this.ctx.storage.get("quizzes")) || []) {
+      const q = await this.ctx.storage.get("quiz:" + id);
+      if (!q) continue;
+      const t = quizTitle(q.title);
+      if (t !== q.title) { q.title = t; await this.ctx.storage.put("quiz:" + id, q); } // older quizzes lose the word "Quiz" the first time they are read
+      out.push(q);
+    }
     return out;
   }
   quizClean(b) {
     const err = (e) => ({ error: e });
-    const title = String(b.title || "").trim().slice(0, 120);
+    const title = quizTitle(String(b.title || "").trim().slice(0, 120));
     if (!title) return err("The quiz needs a title.");
     const intro = String(b.intro || "").trim().slice(0, 2000);
     const attempts = Number(b.attempts);
@@ -2462,7 +2471,9 @@ export class Classroom extends DurableObject {
       const last = (await this.quizTries(q.id, stu.name)).sort((a, b) => a.n - b.n).pop();
       review = q.qs.map((x, i) => ({ prompt: x.prompt, imageId: x.imageId || "", yours: quizShow(x, last.answers[i], last.v || 1), correct: quizKeyText(x) }));
     }
-    return { id: q.id, title: q.title, intro: q.intro, minutes: q.minutes, attempts: q.attempts, used, review,
+    // started: the teacher has pressed Start; closed: the time limit (counted from that Start) ran out before this student's first try
+    const started = !!q.startedAt, closed = !!(started && q.minutes && !d && !used && Date.now() >= q.startedAt + q.minutes * 60000);
+    return { id: q.id, title: quizTitle(q.title), intro: q.intro, minutes: q.minutes, attempts: q.attempts, used, review, started, closed,
       draft: d ? { endsAt: d.endsAt, order: d.order, locked: d.locked || [], answers: q.qs.map((_, i) => String(d.answers[i] || "")),
         qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, imageId: x.imageId || "" })) } : null };
   }
@@ -2482,8 +2493,12 @@ export class Classroom extends DurableObject {
       if (!d) {
         const tries = await this.quizTries(qid, code);
         if (tries.length >= q.attempts) return json({ error: "You have used every attempt on this quiz." }, 400);
+        if (!q.startedAt) return json({ error: "Your teacher has not started the quiz yet." }, 400);
         const now = Date.now();
-        d = { n: tries.reduce((m, x) => Math.max(m, x.n), 0) + 1, startedAt: now, endsAt: q.minutes ? now + q.minutes * 60000 : 0, answers: {}, order: quizShuffle(q.qs.length), locked: [] };
+        // a first try ends when everyone's does (the time limit counted from the teacher's Start); a late student gets only what is left
+        const ends = q.minutes ? (tries.length ? now : q.startedAt) + q.minutes * 60000 : 0;
+        if (ends && ends <= now) return json({ error: "Time is up for this quiz." }, 400);
+        d = { n: tries.reduce((m, x) => Math.max(m, x.n), 0) + 1, startedAt: now, endsAt: ends, answers: {}, order: quizShuffle(q.qs.length), locked: [] };
         await this.ctx.storage.put(key, d);
       }
     } else if (b.op === "save" || b.op === "submit") {
@@ -2554,6 +2569,15 @@ export class Classroom extends DurableObject {
     await this.ctx.storage.put(key, t);
     return json({ ok: true });
   }
+  // the teacher starts a quiz for everyone (on true) or stops it again (on false); students wait until it is started
+  async quizStartStop(b) {
+    const qid = String(b.quiz || "").replace(/[^a-z0-9]/g, "").slice(0, 24);
+    const q = qid && (await this.ctx.storage.get("quiz:" + qid));
+    if (!q) return json({ error: "That quiz was not found." }, 404);
+    q.startedAt = b.on === false ? 0 : Date.now();
+    await this.ctx.storage.put("quiz:" + qid, q);
+    return json({ ok: true, startedAt: q.startedAt });
+  }
   // the teacher marks a student absent for one quiz (absent true), or undoes it (absent false); kept as a list of codes
   async quizAbsent(b) {
     const qid = String(b.quiz || "").replace(/[^a-z0-9]/g, "").slice(0, 24), code = String(b.code || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
@@ -2591,7 +2615,7 @@ export class Classroom extends DurableObject {
       (by[code] ||= { code, tries: [], draft: null }).draft = { startedAt: v.startedAt, endsAt: v.endsAt };
     }
     const online = this.onlineCodes();
-    return json({ quiz: q, rows: Object.values(by), online: [...online], absent: (await this.ctx.storage.get("qabs:" + qid)) || [] });
+    return json({ quiz: { ...q, title: quizTitle(q.title) }, rows: Object.values(by), online: [...online], absent: (await this.ctx.storage.get("qabs:" + qid)) || [] });
   }
 
   // ---------------------------------------------------------------- past classes

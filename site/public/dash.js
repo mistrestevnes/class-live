@@ -305,7 +305,7 @@ function quizDraw() {
   document.getElementById("dash").classList.toggle("dash-quizzing", taking);
   card.hidden = !q;
   // rebuilt only when it changes, so typing is never interrupted
-  const sig = q ? JSON.stringify([q.id, q.title, q.intro, q.used, q.attempts, q.minutes, !!q.draft, q.draft && q.draft.endsAt, q.draft && q.draft.qs, q.review, q.draft && q.draft.order, q.draft && qz.pos[q.id], q.draft && [...qzLocked(q)]]) : "";
+  const sig = q ? JSON.stringify([q.id, q.title, q.intro, q.used, q.attempts, q.minutes, !!q.draft, q.started, q.closed, q.draft && q.draft.endsAt, q.draft && q.draft.qs, q.review, q.draft && q.draft.order, q.draft && qz.pos[q.id], q.draft && [...qzLocked(q)]]) : "";
   if (sig === qz.drawn) return;
   qz.drawn = sig;
   if (!q) return card.replaceChildren();
@@ -323,7 +323,9 @@ function quizDraw() {
       el("div", { class: "qz-ans" }, el("span", { class: "dash-label", text: "Your answer" }), el("span", { text: r.yours || "(no answer)" })),
       r.correct ? el("div", { class: "qz-ans" }, el("span", { class: "dash-label", text: "Correct answer" }), el("span", { text: r.correct })) : null))) : null;
     card.replaceChildren(...[head, q.used ? el("div", { class: "qz-done", text: "Submitted" }) : null, intro, facts,
-      left > 0 ? el("button", { class: "dash-go", id: "qGo", text: q.used ? "Start again" : "Start", onclick: (e) => quizStart(qzQuiz(q.id), e.currentTarget) }) : null, review].filter(Boolean));
+      // the teacher starts a quiz for the whole class; until then students wait (this page checks every few seconds)
+      left > 0 && q.started && !q.closed ? el("button", { class: "dash-go", id: "qGo", text: q.used ? "Start again" : "Start", onclick: (e) => quizStart(qzQuiz(q.id), e.currentTarget) }) : null,
+      left > 0 && !(q.started && !q.closed) ? el("div", { class: "qz-facts", role: "status", text: q.closed ? "Time is up for this quiz." : "Waiting for your teacher to start the quiz." }) : null, review].filter(Boolean));
     return;
   }
   const answers = qzAnswers(q), order = q.draft.order, locked = qzLocked(q);
@@ -375,6 +377,12 @@ function quizDraw() {
     el("span", { class: "cl-grow" }), el("button", { class: "qz-back", text: "Back", onclick: () => qzOpen(q.id) })), ...[intro].filter(Boolean), strip, row,
     el("div", { class: "qz-end" }, next !== undefined ? el("button", { class: "qz-next", text: "Next", onclick: () => leave(next) }) : null, go));
 }
+// while a quiz is waiting for the teacher's Start (and nothing is being taken), look again every few seconds
+setInterval(() => {
+  if (!dash.on || document.hidden || qz.sending) return;
+  if (qz.list.some((q) => q.draft)) return;
+  if (qz.list.some((q) => !q.started && q.attempts - q.used > 0)) quizLoad();
+}, 3000);
 // the time limit: when it runs out, what is typed is handed in
 setInterval(() => {
   for (const q of qz.list) {

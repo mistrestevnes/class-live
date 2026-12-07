@@ -56,7 +56,7 @@
     } catch { return; }
     if (stoken !== asked) return;
     const items = [
-      ...quizzes.map((q) => ({ id: "q:" + q.id, kind: "quiz", title: q.title, fresh: !q.draft && !q.used })),
+      ...quizzes.filter((q) => q.started).map((q) => ({ id: "q:" + q.id, kind: "quiz", title: q.title, fresh: !q.draft && !q.used })),
       ...tickets.map((t) => ({ id: "x:" + t.id, kind: "exit", title: "Exit ticket", fresh: !t.draft && !t.answered && !t.retakes.length })),
     ];
     let o = load();

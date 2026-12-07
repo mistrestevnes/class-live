@@ -91,6 +91,26 @@ html.teacher .qz-res th:first-child, html.teacher .qz-res td.qz-who, html.teache
 html.teacher .qz-res .qz-btns { justify-content: center; }
 html.teacher .qz-res td.qz-who button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 html.teacher .qz-res td.qz-absent button { color: #888888; }
+html.teacher .qz-list th, html.teacher .qz-list td { text-align: center; }
+html.teacher .qz-list th:first-child, html.teacher .qz-list td:first-child { text-align: left; }
+html.teacher .qz-start { display: inline-flex; gap: 8px; align-items: center; margin-right: 12px; }
+html.teacher .qz-pv-back { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 9999; display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 24px; }
+html.teacher .qz-pv { background: #FFFFFF; color: #000000; border-radius: 12px; padding: 18px 26px 24px; width: min(900px, 100%); box-sizing: border-box; font: 19px/1.4 system-ui, sans-serif; }
+html.teacher .qz-pv .pv-top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+html.teacher .qz-pv .pv-note { color: #666666; font-size: 15px; }
+html.teacher .qz-pv h3 { margin: 0; font-size: 22px; color: #0B53C1; text-shadow: none; }
+html.teacher .qz-pv .pv-strip { display: flex; gap: 6px; margin: 10px 0 14px; flex-wrap: wrap; }
+html.teacher .qz-pv .pv-strip button { font: 700 17px system-ui, sans-serif; min-width: 34px; padding: 4px 8px; border: 0; background: none; color: #0B53C1; text-decoration: underline; cursor: pointer; }
+html.teacher .qz-pv .pv-strip button.cur { color: #000000; text-decoration: none; border-bottom: 3px solid #000000; cursor: default; }
+html.teacher .qz-pv .pv-prompt { display: flex; gap: 10px; font-size: 21px; margin-bottom: 8px; }
+html.teacher .qz-pv img { max-width: 100%; max-height: 420px; margin: 6px 0 10px; }
+html.teacher .qz-pv label { display: flex; align-items: center; gap: 10px; margin: 6px 0 6px 26px; cursor: pointer; }
+html.teacher .qz-pv input[type=text], html.teacher .qz-pv textarea { background: transparent !important; box-shadow: none !important; border-radius: 0 !important; color: #000000; border: 0 !important; border-bottom: 2px solid #000000 !important; outline: none; }
+html.teacher .qz-pv input[type=text] { font: 19px system-ui, sans-serif; width: 220px; margin-left: 26px; }
+html.teacher .qz-pv textarea { font: 19px system-ui, sans-serif; width: calc(100% - 26px); margin-left: 26px; border: 0; border-bottom: 2px solid #000000; min-height: 70px; outline: none; }
+html.teacher .qz-pv .pv-num { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+html.teacher .qz-pv .pv-end { display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px; }
+html.teacher .qz-pv .pv-end button, .qz-pv .pv-close { font: 700 17px system-ui, sans-serif; padding: 6px 16px; border: 2px solid #000000; border-radius: 8px; background: #FFFFFF; color: #000000; cursor: pointer; }
 html.teacher .qz-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); }
 html.teacher .qz-dot-off { background: #A9B2AE; }
 html.teacher .qz-dot-on { background: #F5C518; }
@@ -3598,12 +3618,40 @@ async function showQuizzes(sub, id) {
       el("td", { text: String(z.handedIn || 0) }),
       el("td", { class: "qz-acts" },
         el("button", { class: "t-small", text: "Results", onclick: () => (location.hash = "#/quizzes/results/" + z.id) }),
+        el("button", { class: "t-small", text: "Preview", onclick: () => qzPreview(z) }),
         el("button", { class: "t-small", text: "Edit", onclick: () => (location.hash = "#/quizzes/edit/" + z.id) }),
         el("button", { class: "t-small", text: "Delete", onclick: async () => {
           if (!confirm("Delete " + z.title + " and every answer students handed in? This can't be undone.")) return;
           try { await tapi("/api/quizzes/" + z.id, { method: "DELETE" }); } catch (e) { return alert(e.message); }
           showQuizzes();
         } })))))), fromRepo);
+}
+// Preview: the quiz one question at a time, the way a student sees it. Nothing is sent or saved and no answers are shown.
+function qzPreview(z) {
+  let pos = 0;
+  const back = el("div", { class: "qz-pv-back", role: "dialog", "aria-label": "Preview" }), panel = el("div", { class: "qz-pv" });
+  back.appendChild(panel);
+  back.onclick = (e) => { if (e.target === back) back.remove(); };
+  const draw = () => {
+    const x = z.qs[pos], n = z.qs.length;
+    let ans;
+    if (x.type === "mc") ans = el("div", {}, ...x.choices.map((c, k) => el("label", {}, el("input", { type: "radio", name: "pv" + pos }), el("b", { text: LETTERS[k] + "." }), el("span", { text: c }))));
+    else if (x.type === "num") ans = el("div", { class: "pv-num" }, el("input", { type: "text", "aria-label": "Your answer", autocomplete: "off" }), ...(x.unit ? [el("span", { text: x.unit })] : []),
+      ...(x.dirs || []).map((d) => el("label", { style: "margin:0 0 0 12px" }, el("input", { type: "radio", name: "pvd" + pos }), el("span", { text: d }))));
+    else ans = el("textarea", { "aria-label": "Your answer" });
+    panel.replaceChildren(
+      el("div", { class: "pv-top" }, el("h3", { text: z.title }), el("span", { class: "pv-note", text: "Preview. Nothing is saved." }), el("span", { style: "flex:1" }),
+        el("button", { class: "pv-close", text: "Close", onclick: () => back.remove() })),
+      ...(z.intro ? [el("div", { style: "font-size:19px" }, formatText(z.intro))] : []),
+      el("div", { class: "pv-strip" }, ...z.qs.map((_, i) => el("button", { class: i === pos ? "cur" : "", text: String(i + 1), onclick: () => { pos = i; draw(); } }))),
+      el("div", { class: "pv-prompt" }, el("b", { text: (pos + 1) + "." }), el("div", {}, formatText(x.prompt))),
+      ...(x.imageId ? [el("img", { src: "/img/" + x.imageId, alt: "" })] : []), ans,
+      el("div", { class: "pv-end" },
+        ...(pos > 0 ? [el("button", { text: "Back", onclick: () => { pos--; draw(); } })] : []),
+        ...(pos < n - 1 ? [el("button", { text: "Next", onclick: () => { pos++; draw(); } })] : [])));
+  };
+  draw();
+  document.body.appendChild(back);
 }
 function qzEditor(z) {
   $("qzNew").hidden = true;
@@ -3861,8 +3909,11 @@ async function qzResults(id) {
     } catch (e) { pdfMsg.textContent = e.message; }
     pdfBtn.disabled = false;
   } });
-  const box = el("div");
+  const box = el("div"), startBox = el("span", { class: "qz-start" });
   function draw() {
+    const on = r.quiz.startedAt || 0;
+    startBox.replaceChildren(el("span", { class: "t-hint", text: on ? "Started " + qzWhen(on) : "Not started. Students are waiting." }),
+      el("button", { class: "t-small", text: on ? "Stop" : "Start", onclick: () => post("/api/quizstart", { on: !on }) }));
     const online = new Set(r.online || []), away = new Set(r.absent || []);
     const by = Object.fromEntries(r.rows.map((x) => [x.code, x]));
     const codes = [...new Set([...inClass, ...r.rows.filter((x) => x.tries.length || x.draft).map((x) => x.code)])].sort((a, b) => order(a).localeCompare(order(b)));
@@ -3896,7 +3947,7 @@ async function qzResults(id) {
   last = JSON.stringify(r);
   draw();
   B.replaceChildren(el("div", { class: "aero-panel" },
-    el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), el("span", { class: "qz-pdf" }, pdfBtn, pdfMsg),
+    el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), startBox, el("span", { class: "qz-pdf" }, pdfBtn, pdfMsg),
       el("button", { class: "t-small", text: "Refresh", onclick: () => load(true) }),
       el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
     el("p", { class: "t-hint", text: "⚑ = flagged: a typed number answer that doesn't match the key (typed numbers count within 5%, a direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read." }),
