@@ -3921,6 +3921,8 @@ function sedQuestions() {
       el("div", { class: "sed-qline" }, el("span", { text: "Appears:" }),
         sel([["first", i === 0 ? "Right away" : "Right away (not waiting for question " + i + ")"], ...(i > 0 ? [["after", "After question " + i + " is submitted"]] : []), ["manual", "When I trigger it (in the Control room)"], ["event", "When the sim reports an event"]], when, (v) => { q.when = v === "event" ? { type: "event", event: (M.events[0] || {}).name || "" } : { type: v }; touch(); sedQuestions(); }),
         when === "event" ? (M.events.length ? sel(M.events.map((x) => [x.name, x.label]), (q.when && q.when.event) || "", (v) => { q.when = { type: "event", event: v }; touch(); }) : el("span", { class: "aero-muted", text: "this sim reports no events yet" })) : null),
+      own ? null : el("div", { class: "sed-qline" }, el("span", { text: "Shows in:" }),
+        sel([["panel", "The panel in the corner of the sim"], ["popup", "A popup that blocks the sim until it is answered"]], q.show === "popup" ? "popup" : "panel", (v) => { q.show = v; touch(); })),
       el("div", { class: "sed-qline" }, el("label", { for: "sedWait" + i, text: "Students can answer after:" }),
         el("input", { id: "sedWait" + i, type: "number", min: "0", max: "600", step: "1", value: q.wait ? String(q.wait) : "", placeholder: "0", style: "width:5em", oninput: (e) => { q.wait = Math.max(0, Math.min(Math.round(Number(e.target.value) || 0), 600)); touch(); } }),
         el("span", { text: "seconds (they see the question first; it counts from when it appears)" })),

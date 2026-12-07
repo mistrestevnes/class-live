@@ -69,9 +69,12 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
     var startAt = (q.when && q.when.type === "manual" && !indiv && trigAt[q.id]) || shownAt[q.id];
     var waitLeft = function () { return indiv && q.when && q.when.type === "manual" ? 0 : Math.max(0, (q.wait || 0) * 1000 - (Date.now() - startAt)); };
     if (panel) panel.remove();
-    panel = el("div", "position:fixed;right:12px;bottom:" + (TEST ? "110px" : "12px") + ";z-index:2147483000;width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:#fff;color:#111;border:2px solid #0b6b4f;border-radius:8px;padding:12px;font:18px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)");
-    if (TEST) panel.append(el("div", "font-size:16px;color:#555;margin-bottom:6px", "Test only: answers are not saved."));
-    panel.append(el("div", "white-space:pre-wrap;margin-bottom:10px;font-weight:600", q.text));
+    var popup = q.show === "popup"; // the teacher chose a popup: it covers the sim until the question is answered
+    var card = el("div", popup
+      ? "width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:#fff;color:#111;border:3px solid #0b6b4f;border-radius:10px;padding:18px;font:20px/1.4 system-ui,sans-serif;box-shadow:0 8px 32px rgba(0,0,0,.5)"
+      : "position:fixed;right:12px;bottom:" + (TEST ? "110px" : "12px") + ";z-index:2147483000;width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:#fff;color:#111;border:2px solid #0b6b4f;border-radius:8px;padding:12px;font:18px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)");
+    if (TEST) card.append(el("div", "font-size:16px;color:#555;margin-bottom:6px", "Test only: answers are not saved."));
+    card.append(el("div", "white-space:pre-wrap;margin-bottom:10px;font-weight:600", q.text));
     var get;
     if (q.kind === "choice") {
       var chosen = -1, btn;
@@ -81,7 +84,7 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
         r.onchange = function () { chosen = i; btn.disabled = waitLeft() > 0; };
         r.disabled = waitLeft() > 0; r.className = "clq-in";
         lab.append(r, el("span", "", String.fromCharCode(65 + i) + ". " + c));
-        panel.append(lab);
+        card.append(lab);
       });
       get = function () { return chosen; };
     } else {
@@ -90,7 +93,7 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
       ta.addEventListener("paste", function (e) { e.preventDefault(); });
       ta.oninput = function () { btn.disabled = !ta.value.trim() || waitLeft() > 0; };
       ta.disabled = waitLeft() > 0; ta.className = "clq-in";
-      panel.append(ta);
+      card.append(ta);
       get = function () { return ta.value.trim(); };
     }
     var msg = el("div", "color:#a00;font-size:16px;min-height:20px");
@@ -103,7 +106,9 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
       saveAnswer(q, a, function () { open = null; draw(); }, function (m) { btn.disabled = false; msg.textContent = m; });
     };
     var timer = el("div", "font-size:18px;font-weight:600;color:#0b6b4f;margin-top:6px;min-height:24px");
-    panel.append(timer, msg, btn);
+    card.append(timer, msg, btn);
+    if (popup) { panel = el("div", "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px"); panel.setAttribute("role", "dialog"); panel.setAttribute("aria-modal", "true"); panel.append(card); }
+    else panel = card;
     document.body.append(panel);
     if (waitLeft() > 0) {
       var upd = function () {

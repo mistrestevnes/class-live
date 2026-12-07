@@ -382,7 +382,7 @@ function cleanSimQuestions(list) {
     const wt = q.when && q.when.type;
     const when = wt === "event" && word(q.when.event) ? { type: "event", event: word(q.when.event) } : wt === "after" ? { type: "after" } : wt === "manual" ? { type: "manual" } : { type: "first" };
     const wait = Math.max(0, Math.min(Math.round(Number(q.wait) || 0), 600)); // seconds the student can read the question before the answer box opens
-    out.push({ id, text, kind, choices, when, wait, unlock: word(q.unlock) });
+    out.push({ id, text, kind, choices, when, wait, show: q.show === "popup" ? "popup" : "panel", unlock: word(q.unlock) });
   }
   return out;
 }
@@ -1968,7 +1968,7 @@ export class Classroom extends DurableObject {
     const mine = stu ? (await this.ctx.storage.get("simq:" + lesson + ":" + sim + ":" + stu.name)) || {} : {};
     const answers = {};
     for (const [k, v] of Object.entries(mine.answers || {})) answers[k] = { a: v.a };
-    return json({ questions: u.questions.map((q) => ({ id: q.id, text: q.text, kind: q.kind, choices: q.choices, when: q.when, wait: q.wait || 0, unlock: q.unlock })), answers, events: mine.events || {}, signedIn: !!stu });
+    return json({ questions: u.questions.map((q) => ({ id: q.id, text: q.text, kind: q.kind, choices: q.choices, when: q.when, wait: q.wait || 0, show: q.show === "popup" ? "popup" : "panel", unlock: q.unlock })), answers, events: mine.events || {}, signedIn: !!stu });
   }
   async simqPost(b) {
     const stu = this.studentFrom(b && b.stoken);
