@@ -737,6 +737,7 @@ export class Classroom extends DurableObject {
       if (qzm && m === "PUT") return this.quizSave(qzm[1], await request.json());
       if (qzm && m === "DELETE") return this.quizDelete(qzm[1]);
       if (p === "/api/quizmark" && m === "POST") return this.quizOverride(await request.json());
+      if (p === "/api/quizabsent" && m === "POST") return this.quizAbsent(await request.json());
       if (p === "/api/quizresults" && m === "GET") return this.quizResults(url.searchParams.get("quiz") || "");
       // the teacher's private quiz repo on GitHub: the quiz files in it, and one file's text (read with the QUIZ_REPO_TOKEN secret)
       if (p === "/api/quizrepo" && m === "GET") return this.quizRepoList();
@@ -2433,6 +2434,7 @@ export class Classroom extends DurableObject {
   async quizDelete(id) {
     for (const prefix of ["qtry:" + id + ":", "qdraft:" + id + ":"]) for (const k of (await this.ctx.storage.list({ prefix })).keys()) await this.ctx.storage.delete(k);
     await this.ctx.storage.delete("quiz:" + id);
+    await this.ctx.storage.delete("qabs:" + id);
     await this.ctx.storage.put("quizzes", ((await this.ctx.storage.get("quizzes")) || []).filter((x) => x !== id));
     return json({ ok: true });
   }
@@ -2552,6 +2554,26 @@ export class Classroom extends DurableObject {
     await this.ctx.storage.put(key, t);
     return json({ ok: true });
   }
+  // the teacher marks a student absent for one quiz (absent true), or undoes it (absent false); kept as a list of codes
+  async quizAbsent(b) {
+    const qid = String(b.quiz || "").replace(/[^a-z0-9]/g, "").slice(0, 24), code = String(b.code || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
+    if (!qid || !code || !(await this.ctx.storage.get("quiz:" + qid))) return json({ error: "That quiz was not found." }, 404);
+    const list = ((await this.ctx.storage.get("qabs:" + qid)) || []).filter((c) => c !== code);
+    if (b.absent === true) list.push(code);
+    await this.ctx.storage.put("qabs:" + qid, list);
+    return json({ ok: true, absent: list });
+  }
+  // codes of students who have Class Live open right now (a live connection, or a check within the last few seconds)
+  onlineCodes() {
+    const on = new Set(), now = Date.now();
+    for (const ws of this.ctx.getWebSockets("student")) {
+      if (ws.readyState !== 1) continue;
+      const stu = this.studentFrom((ws.deserializeAttachment() || {}).stoken);
+      if (stu) on.add(stu.name);
+    }
+    for (const info of this.pollers.values()) if (info.code && now - info.t <= POLL_PRESENT_MS) on.add(info.code);
+    return on;
+  }
   async quizResults(qid) {
     const q = /^[a-z0-9]{1,24}$/.test(qid) ? await this.ctx.storage.get("quiz:" + qid) : null;
     if (!q) return json({ error: "That quiz was not found." }, 404);
@@ -2568,7 +2590,8 @@ export class Classroom extends DurableObject {
       const code = k.split(":")[2];
       (by[code] ||= { code, tries: [], draft: null }).draft = { startedAt: v.startedAt, endsAt: v.endsAt };
     }
-    return json({ quiz: q, rows: Object.values(by) });
+    const online = this.onlineCodes();
+    return json({ quiz: q, rows: Object.values(by), online: [...online], absent: (await this.ctx.storage.get("qabs:" + qid)) || [] });
   }
 
   // ---------------------------------------------------------------- past classes

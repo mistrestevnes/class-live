@@ -85,8 +85,14 @@ html.teacher .qz-pdf { display: inline-flex; gap: 8px; align-items: center; marg
 html.teacher .qz-res td.qz-bad { color: #B42318; }
 html.teacher .qz-res .qz-read { font-size: 12px; color: #555; }
 html.teacher .qz-res .qz-btns { display: flex; gap: 4px; margin-top: 3px; }
-html.teacher .qz-res tr.qz-going td { color: #666666; }
-html.teacher .qz-missing { margin-top: 8px; }
+html.teacher .qz-res td.qz-going { color: #666666; }
+html.teacher .qz-res td.qz-who button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+html.teacher .qz-res td.qz-absent button { color: #888888; }
+html.teacher .qz-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); }
+html.teacher .qz-dot-off { background: #A9B2AE; }
+html.teacher .qz-dot-on { background: #F5C518; }
+html.teacher .qz-dot-go { background: #22A04B; }
+html.teacher .qz-dot-done { background: #2F6FD6; }
 </style>
 </head>
 <body>
@@ -3779,22 +3785,24 @@ function qzShare(z, rows, codes) {
   });
   return share;
 }
+let qzLive = null; // the results page's timer: it reloads every few seconds while the page is open
 async function qzResults(id) {
   $("qzNew").hidden = true;
-  const B = $("qzBody");
-  let r;
+  if (qzLive) { clearInterval(qzLive); qzLive = null; }
+  const B = $("qzBody"), here = location.hash;
+  let r, last = "";
   try { r = await tapi("/api/quizresults?quiz=" + encodeURIComponent(id)); } catch (e) { return B.replaceChildren(el("p", { class: "t-hint", text: e.message })); }
   const z = r.quiz;
   const cls = Object.fromEntries(qzt.periods.flatMap((p) => p.students.map((s) => [s.code, p.name])));
   const order = (code) => (cls[code] || "~") + "\u0000" + qzName(code);
-  const rows = r.rows.slice().sort((a, b) => order(a.code).localeCompare(order(b.code)));
-  const assigned = new Set([...qzt.periods.filter((p) => z.blocks.includes(p.id)).flatMap((p) => p.students.map((s) => s.code)), ...z.students]);
-  const missing = [...assigned].filter((c) => !r.rows.some((x) => x.code === c && x.tries.length)).sort((a, b) => order(a).localeCompare(order(b)));
-  // ok = the final mark (the teacher's own call when there is one); the buttons settle a flagged answer
-  const settle = async (code, t, i, ok) => {
-    try { await tapi("/api/quizmark", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quiz: id, code, n: t.n, i, ok }) }); } catch (e) { return alert(e.message); }
-    qzResults(id);
+  // everyone in the classes the quiz is assigned to, plus students assigned one by one
+  const inClass = [...qzt.periods.filter((p) => z.blocks.includes(p.id)).flatMap((p) => p.students.map((s) => s.code)), ...z.students];
+  const post = async (path, body) => {
+    try { await tapi(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quiz: id, ...body }) }); } catch (e) { return alert(e.message); }
+    load(true);
   };
+  // ok = the final mark (the teacher's own call when there is one); the buttons settle a flagged answer
+  const settle = (code, t, i, ok) => post("/api/quizmark", { code, n: t.n, i, ok });
   const cell = (q, i, t, code) => {
     const a = t.answers[i], ok = t.marks[i], over = t.over || {}, mine = typeof over[i] === "boolean";
     if (q.type === "text") return el("td", { class: "qz-written", text: a });
@@ -3808,27 +3816,24 @@ async function qzResults(id) {
     const note = read ? el("div", { class: "qz-read", text: read }) : null;
     if (mine) return el("td", { class: ok ? "qz-ok" : "qz-bad" }, (shown || "(blank)") + (ok ? " ✓ (you)" : " ✗ (you)"), note, el("div", {}, el("button", { class: "t-small", text: "Undo", onclick: () => settle(code, t, i, null) })));
     if (ok) return el("td", { class: "qz-ok" }, shown + " ✓", note);
+    if (q.type === "mc") return el("td", { class: "qz-bad" }, (shown || "(blank)") + " ✗"); // a wrong choice is simply wrong: no flag
     return el("td", { class: "qz-flag", title: "Flagged: does not match the key" }, (shown || "(blank)") + " ⚑", note, el("div", { class: "qz-btns" },
       el("button", { class: "t-small", text: "Correct", onclick: () => settle(code, t, i, true) }), el("button", { class: "t-small", text: "Incorrect", onclick: () => settle(code, t, i, false) })));
   };
   const auto = z.qs.filter((q) => q.type !== "text").length;
-  const trs = rows.flatMap((x) => [
-    ...x.tries.map((t) => el("tr", {},
-      el("td", { text: qzName(x.code) }), el("td", { text: cls[x.code] || "" }), el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }),
-      el("td", { text: t.marks.filter((m) => m === true).length + " of " + auto }),
-      ...z.qs.map((q, i) => cell(q, i, t, x.code)))),
-    ...(x.draft ? [el("tr", { class: "qz-going" }, el("td", { text: qzName(x.code) }), el("td", { text: cls[x.code] || "" }), el("td", { text: "" }),
-      el("td", { colspan: String(2 + z.qs.length), text: "Working on it now (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" }))] : [])]);
-  // the presentation PDF: one block at a time, only when the button is pressed
-  const blocksWith = qzt.periods.filter((p) => p.students.some((st) => r.rows.some((x) => x.code === st.code && x.tries.length)));
-  const sel = el("select", { "aria-label": "Class block" }, el("option", { value: "", text: "Choose a block…" }), ...blocksWith.map((p) => el("option", { value: p.id, text: p.name })));
+  // the circle: gray = not signed in, yellow = signed in and ready, green = taking the quiz now, blue = handed in
+  const DOT = { off: "Not signed in", on: "Signed in, ready", go: "Taking the quiz now", done: "Handed in" };
+  // the presentation PDF: one block at a time, only when the button is pressed (absent students are left out)
+  const sel = el("select", { "aria-label": "Class block" }, el("option", { value: "", text: "Choose a block…" }));
   const pdfMsg = el("span", { class: "t-hint" });
   const pdfBtn = el("button", { class: "t-small", text: "Make presentation PDF", onclick: async () => {
-    const p = blocksWith.find((x) => x.id === sel.value);
+    const p = qzt.periods.find((x) => x.id === sel.value);
     if (!p) { pdfMsg.textContent = "Choose a block first."; return; }
     pdfBtn.disabled = true; pdfMsg.textContent = "Making it…";
     try {
-      const share = qzShare(z, r.rows, new Set(p.students.map((st) => st.code)));
+      const away = new Set(r.absent || []);
+      const share = qzShare(z, r.rows, new Set(p.students.map((st) => st.code).filter((c) => !away.has(c))));
+      if (!share.n) throw new Error("Nobody in " + p.name + " has handed it in.");
       const slides = await qzSlides(z, share);
       if (!slides.length) throw new Error("This quiz has no questions with a key to show.");
       const url = URL.createObjectURL(qzPdf(slides)), a = el("a", { href: url, download: z.title + " - " + p.name + " - Presentation.pdf" });
@@ -3837,17 +3842,54 @@ async function qzResults(id) {
     } catch (e) { pdfMsg.textContent = e.message; }
     pdfBtn.disabled = false;
   } });
-  const pdfBox = el("span", { class: "qz-pdf" }, sel, pdfBtn, pdfMsg);
-  B.replaceChildren(el("div", { class: "aero-panel" },
-    el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), pdfBox,
-      el("button", { class: "t-small", text: "Refresh", onclick: () => qzResults(id) }),
-      el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
-    el("p", { class: "t-hint", text: "⚑ = flagged: a multiple choice or typed number answer that doesn't match the key (typed numbers count within 5%, a direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read." }),
-    trs.length ? el("div", { class: "qz-scroll" }, el("table", { class: "t-act t-simprog qz-res" },
-      el("tr", {}, ...["Student", "Class", "Attempt", "Handed in", "Marked right"].map((t) => el("th", { text: t })),
+  const box = el("div");
+  function draw() {
+    const online = new Set(r.online || []), away = new Set(r.absent || []);
+    const by = Object.fromEntries(r.rows.map((x) => [x.code, x]));
+    const codes = [...new Set([...inClass, ...r.rows.filter((x) => x.tries.length || x.draft).map((x) => x.code)])].sort((a, b) => order(a).localeCompare(order(b)));
+    const trs = codes.flatMap((code) => {
+      const x = by[code] || { tries: [], draft: null }, gone = away.has(code);
+      const st = x.draft ? "go" : x.tries.length ? "done" : online.has(code) ? "on" : "off";
+      const lines = [
+        ...x.tries.map((t) => [el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }), el("td", { text: t.marks.filter((m) => m === true).length + " of " + auto }), ...z.qs.map((q, i) => cell(q, i, t, code))]),
+        ...(x.draft ? [[el("td", { class: "qz-going", colspan: String(3 + z.qs.length), text: "Working on it now (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" })]] : [])];
+      if (!lines.length) lines.push([el("td", { colspan: String(3 + z.qs.length) })]);
+      const who = el("td", { class: "qz-who" + (gone ? " qz-absent" : ""), rowspan: String(lines.length) },
+        el("button", { type: "button", title: gone ? "Absent. Click to undo." : "Click to mark absent.", onclick: () => post("/api/quizabsent", { code, absent: !gone }) },
+          el("span", { class: "qz-dot qz-dot-" + st, title: DOT[st], "aria-label": DOT[st] }), qzName(code) + (gone ? " (absent)" : "")));
+      return lines.map((tds, k) => el("tr", {}, ...(k ? [] : [who]), ...tds));
+    });
+    // blocks for the PDF: those with someone (not absent) who handed it in; the choice is kept across reloads
+    const want = sel.value, blocksWith = qzt.periods.filter((p) => p.students.some((s) => !away.has(s.code) && by[s.code] && by[s.code].tries.length));
+    sel.replaceChildren(el("option", { value: "", text: "Choose a block…" }), ...blocksWith.map((p) => el("option", { value: p.id, text: p.name })));
+    sel.value = blocksWith.some((p) => p.id === want) ? want : "";
+    const old = box.querySelector(".qz-scroll"), sx = old ? old.scrollLeft : 0, sy = old ? old.scrollTop : 0;
+    box.replaceChildren(trs.length ? el("div", { class: "qz-scroll" }, el("table", { class: "t-act t-simprog qz-res" },
+      el("tr", {}, ...["Student", "Attempt", "Handed in", "Marked right"].map((t) => el("th", { text: t })),
         ...z.qs.map((q, i) => el("th", { title: q.prompt, text: (i + 1) + " (" + qzKey(q) + ")" }))),
-      ...trs)) : el("p", { class: "t-hint", text: "Nobody has handed it in yet." }),
-    missing.length ? el("p", { class: "t-hint qz-missing", text: "Not handed in yet: " + missing.map(qzName).join(", ") }) : null));
+      ...trs)) : el("p", { class: "t-hint", text: "Nobody is assigned this quiz yet." }));
+    const now = box.querySelector(".qz-scroll");
+    if (now) { now.scrollLeft = sx; now.scrollTop = sy; }
+  }
+  async function load(force) {
+    let nr;
+    try { nr = await tapi("/api/quizresults?quiz=" + encodeURIComponent(id)); } catch { return; } // keep what is shown; try again next time
+    const s = JSON.stringify(nr);
+    if (!force && s === last) return;
+    last = s; r = nr; draw();
+  }
+  last = JSON.stringify(r);
+  draw();
+  B.replaceChildren(el("div", { class: "aero-panel" },
+    el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), el("span", { class: "qz-pdf" }, sel, pdfBtn, pdfMsg),
+      el("button", { class: "t-small", text: "Refresh", onclick: () => load(true) }),
+      el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
+    el("p", { class: "t-hint", text: "⚑ = flagged: a typed number answer that doesn't match the key (typed numbers count within 5%, a direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read." }),
+    box));
+  qzLive = setInterval(() => {
+    if (location.hash !== here || !B.isConnected) { clearInterval(qzLive); qzLive = null; return; }
+    if (!document.hidden) load(false);
+  }, 4000);
 }
 // ---------------------------------------------------------------- sim editor
 // Lists the uploaded sims, loads one in a frame, shows the editable values the sim reports (postMessage, see docs/sim-events.md)
