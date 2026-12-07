@@ -12,6 +12,7 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
   if (!SIM) return;
   var stoken = ""; try { stoken = localStorage.getItem("cl_stoken") || ""; } catch (e) {}
   var lesson = "", questions = [], answers = {}, events = {}, started = false, panel = null, open = null, saving = false, curOwn = null;
+  var indiv = false, trigAt = {}, shownAt = {}, tick = null; // trigAt: qid -> when (on this clock) the teacher opened it; shownAt: when a question first appeared
   function el(tag, css, text) { var n = document.createElement(tag); if (css) n.style.cssText = css; if (text) n.textContent = text; return n; }
   function post(body) {
     body.sim = SIM; body.lesson = lesson; body.stoken = stoken;
@@ -23,6 +24,7 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
     var q = questions[i], w = q.when || {};
     if (answers[q.id]) return false;
     if (w.type === "event") return !!events[w.event];
+    if (w.type === "manual") return indiv || TEST || !!trigAt[q.id]; // the teacher opens it from the Control room; a student working alone gets it right away
     if (w.type === "after") return i === 0 || !!answers[questions[i - 1].id];
     return true;
   }
@@ -62,6 +64,10 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
     if (!q) { if (panel) { panel.remove(); panel = null; open = null; } return; }
     if (open === q.id && panel) return;
     open = q.id;
+    if (!shownAt[q.id]) shownAt[q.id] = Date.now();
+    if (tick) { clearInterval(tick); tick = null; }
+    var startAt = (q.when && q.when.type === "manual" && !indiv && trigAt[q.id]) || shownAt[q.id];
+    var waitLeft = function () { return indiv && q.when && q.when.type === "manual" ? 0 : Math.max(0, (q.wait || 0) * 1000 - (Date.now() - startAt)); };
     if (panel) panel.remove();
     panel = el("div", "position:fixed;right:12px;bottom:" + (TEST ? "110px" : "12px") + ";z-index:2147483000;width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:#fff;color:#111;border:2px solid #0b6b4f;border-radius:8px;padding:12px;font:18px/1.35 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.3)");
     if (TEST) panel.append(el("div", "font-size:16px;color:#555;margin-bottom:6px", "Test only: answers are not saved."));
@@ -72,7 +78,8 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
       (q.choices || []).forEach(function (c, i) {
         var lab = el("label", "display:flex;gap:8px;align-items:flex-start;margin:6px 0;cursor:pointer");
         var r = el("input"); r.type = "radio"; r.name = "clq"; r.style.cssText = "margin-top:6px;width:18px;height:18px";
-        r.onchange = function () { chosen = i; btn.disabled = false; };
+        r.onchange = function () { chosen = i; btn.disabled = waitLeft() > 0; };
+        r.disabled = waitLeft() > 0; r.className = "clq-in";
         lab.append(r, el("span", "", String.fromCharCode(65 + i) + ". " + c));
         panel.append(lab);
       });
@@ -81,7 +88,8 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
       var ta = el("textarea", "width:100%;box-sizing:border-box;min-height:90px;font:18px/1.3 system-ui,sans-serif;padding:6px");
       ta.maxLength = 2000;
       ta.addEventListener("paste", function (e) { e.preventDefault(); });
-      ta.oninput = function () { btn.disabled = !ta.value.trim(); };
+      ta.oninput = function () { btn.disabled = !ta.value.trim() || waitLeft() > 0; };
+      ta.disabled = waitLeft() > 0; ta.className = "clq-in";
       panel.append(ta);
       get = function () { return ta.value.trim(); };
     }
@@ -94,8 +102,19 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
       btn.disabled = true; msg.textContent = "";
       saveAnswer(q, a, function () { open = null; draw(); }, function (m) { btn.disabled = false; msg.textContent = m; });
     };
-    panel.append(msg, btn);
+    var timer = el("div", "font-size:18px;font-weight:600;color:#0b6b4f;margin-top:6px;min-height:24px");
+    panel.append(timer, msg, btn);
     document.body.append(panel);
+    if (waitLeft() > 0) {
+      var upd = function () {
+        var left = waitLeft();
+        if (left > 0) { timer.textContent = "You can answer in " + Math.ceil(left / 1000) + " seconds."; return; }
+        timer.textContent = ""; clearInterval(tick); tick = null;
+        [].forEach.call(panel.querySelectorAll(".clq-in"), function (n) { n.disabled = false; });
+        if (q.kind === "choice" ? get() !== -1 : get() !== "") btn.disabled = false;
+      };
+      upd(); tick = setInterval(upd, 250);
+    }
   }
   function begin(qs, ans, ev) {
     questions = qs || []; answers = ans || {}; events = ev || {}; started = true; open = null; curOwn = null;
@@ -110,9 +129,19 @@ export const SIMQ_JS = String.raw`/* Class Live sim questions */
         begin(r.questions, r.answers, r.events);
       }).catch(function () {});
   }
+  function noteTrig(qid, at, now) { // at and now are server times: this gives the same moment on this computer's clock
+    if (trigAt[qid] || typeof at !== "number" || typeof now !== "number") return;
+    trigAt[qid] = Date.now() - Math.max(0, now - at);
+    if (started) draw();
+  }
   window.addEventListener("message", function (e) {
     var d = e.data || {};
-    if (d.classlive === "mode" && d.lessonId && !lesson && !TEST) { lesson = String(d.lessonId); load(); }
+    if (d.classlive === "mode") { // the page around the sim says which lesson this is, and whether the student is working alone
+      if (d.mode === "individual") indiv = true;
+      if (d.trig && typeof d.now === "number") for (var k in d.trig) noteTrig(k, d.trig[k], d.now);
+      if (d.lessonId && !lesson && !TEST) { lesson = String(d.lessonId); load(); }
+    }
+    else if (d.classlive === "simTrigger" && d.qid) noteTrig(d.qid, d.at, d.now); // the teacher opened a question
     else if (d.classlive === "event" && d.name === "sim-answer") { if (OWN && started) ownAnswer(d.data); }
     else if (d.classlive === "event" && typeof d.name === "string") { // the page tells us the sim reported an event
       var n = d.name.slice(0, 40);

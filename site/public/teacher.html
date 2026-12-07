@@ -23,8 +23,8 @@ html.teacher .sed-cols { display: flex; gap: 16px; align-items: flex-start; }
 html.teacher .sed-sims { width: 190px; flex: none; display: flex; flex-direction: column; gap: 4px; }
 html.teacher .sed-sims button { text-align: left; }
 html.teacher .sed-sims button small { display: block; font-weight: 600; opacity: .8; }
-html.teacher .sed-info { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0 0 8px; }
-html.teacher .sed-info dt { font-weight: 600; }
+html.teacher .sed-info { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 18px; margin: 0 0 6px; }
+html.teacher .sed-info dt { font-weight: 600; font-size: 12px; opacity: .8; }
 html.teacher .sed-info dd { margin: 0; }
 html.teacher .sed-sims button[aria-current="true"] { background: var(--aero-line); }
 html.teacher .sed-main { flex: 1; min-width: 0; }
@@ -1436,6 +1436,7 @@ function renderLive() {
   $("lvRelock").disabled = live.unlocked <= (live.from || 0);
   $("lvRelock").textContent = "Re-lock page " + (live.unlocked + 1);
   renderAsk();
+  renderSimTrig();
   $("lvPause").setAttribute("aria-pressed", live.paused ? "true" : "false");
   $("lvPause").textContent = live.paused ? "Resume students" : "Pause students";
 }
@@ -1697,6 +1698,19 @@ function editLiveItem(id) {
 }
 
 // ---------- pause and pushed questions
+// sim questions set to "When I trigger it": one button each in the Control room; pressing it shows the question to every student, and its wait time starts
+function renderSimTrig() {
+  let box = $("lvSimTrig");
+  if (!box) { box = el("span", { id: "lvSimTrig", style: "display:inline-flex;flex-wrap:wrap;gap:6px" }); $("lvTopBar").append(box); }
+  const list = (tstate && tstate.live && tstate.simTrigs) || [];
+  const key = JSON.stringify(list);
+  if (box._key === key) return;
+  box._key = key;
+  box.replaceChildren(...list.map((x) => el("button", { class: "t-small", disabled: !!x.at,
+    title: x.name + ", question " + x.n + ": " + x.text,
+    text: x.at ? "Opened: " + x.name + " question " + x.n : "Open " + x.name + " question " + x.n + (x.wait ? " (" + x.wait + " s wait)" : ""),
+    onclick: () => link.send({ t: "simTrigger", sim: x.sim, qid: x.qid }) })));
+}
 $("lvPause").onclick = () => { if (tstate && tstate.live) link.send({ t: "pause", on: !tstate.live.paused }); };
 let askDraft = null;  // { prompt } while writing a question
 let viewQ = null;     // a saved question opened from the Questions list: { id, answers }
@@ -3826,6 +3840,19 @@ async function sedSave() {
     sedSetDirty(false); sedBar(); sedInfo();
   } catch (e) { alert(e.message); }
 }
+async function sedDelete(sim) { // delete one sim; if lessons use it, switch them to an identical copy first
+  if (!confirm("Delete \u201c" + sim.name + "\u201d?")) return;
+  const del = (swap) => fetch("/api/sims/" + sim.id + "?safe=1" + (swap ? "&swap=" + swap : ""), { method: "DELETE", headers: authHeaders() }).then(async (r) => ({ r, d: await r.json().catch(() => ({})) }));
+  let { r, d } = await del("");
+  if (r.status === 409) {
+    const twin = (d.twins || [])[0];
+    if (!twin) return alert("These lessons use this sim, and there is no identical copy to switch them to, so it was not deleted:\n\n" + (d.lessons || []).join("\n"));
+    if (!confirm("These lessons use it:\n\n" + (d.lessons || []).join("\n") + "\n\nSwitch them to the identical copy \u201c" + twin.name + "\u201d and delete this one?")) return;
+    ({ r, d } = await del(twin.id));
+  }
+  if (!r.ok) return alert(d.error || "That did not delete.");
+  simsCache = null; sed.dirty = false; location.hash = "#/simeditor"; showSimEditor("");
+}
 function sedGo(id) {
   if (sed.dirty && !confirm("You have changes that are not saved. Leave them behind?")) return;
   sed.dirty = false; location.hash = "#/simeditor/" + id;
@@ -3879,7 +3906,7 @@ function sedQuestions() {
   const kids = [head, own ? el("p", { class: "aero-muted", text: "This sim shows its own question card, so these questions appear on that card." }) : null, el("p", { class: "aero-muted", text: "These questions belong to this sim. They show inside the sim, not in the sidebar, wherever this sim runs in a lesson. A student sees one at a time, and a submitted answer cannot be changed. Menus list what the sim reports." })];
   qs.forEach((q, i) => {
     const sel = (opts, cur, on) => el("select", { onchange: (e) => on(e.target.value) }, ...opts.map(([v, t]) => el("option", { value: v, text: t, selected: v === cur })));
-    const when = q.when && q.when.type === "event" ? "event" : q.when && q.when.type === "after" ? "after" : "first";
+    const when = q.when && q.when.type === "event" ? "event" : q.when && q.when.type === "manual" ? "manual" : q.when && q.when.type === "after" && i > 0 ? "after" : "first";
     const card = el("div", { class: "sed-qcard" },
       el("div", { class: "sed-qline" }, el("strong", { text: "Question " + (i + 1) }), el("span", { class: "cl-grow" }),
         el("button", { class: "t-small", text: "Move up", disabled: i === 0, onclick: () => { [qs[i - 1], qs[i]] = [qs[i], qs[i - 1]]; touch(); sedQuestions(); } }),
@@ -3892,8 +3919,11 @@ function sedQuestions() {
         q.choices.length > 2 ? el("button", { class: "t-small", text: "✕", title: "Remove this choice", onclick: () => { q.choices.splice(ci, 1); touch(); sedQuestions(); } }) : null)),
         q.choices.length < 6 ? el("button", { class: "t-small", text: "Add choice", onclick: () => { q.choices.push(""); touch(); sedQuestions(); } }) : null) : null,
       el("div", { class: "sed-qline" }, el("span", { text: "Appears:" }),
-        sel([["first", i === 0 ? "Right away" : "Right away (not waiting for question " + i + ")"], ["after", i === 0 ? "Right away" : "After question " + i + " is submitted"], ["event", "When the sim reports an event"]], when, (v) => { q.when = v === "event" ? { type: "event", event: (M.events[0] || {}).name || "" } : { type: v }; touch(); sedQuestions(); }),
+        sel([["first", i === 0 ? "Right away" : "Right away (not waiting for question " + i + ")"], ...(i > 0 ? [["after", "After question " + i + " is submitted"]] : []), ["manual", "When I trigger it (in the Control room)"], ["event", "When the sim reports an event"]], when, (v) => { q.when = v === "event" ? { type: "event", event: (M.events[0] || {}).name || "" } : { type: v }; touch(); sedQuestions(); }),
         when === "event" ? (M.events.length ? sel(M.events.map((x) => [x.name, x.label]), (q.when && q.when.event) || "", (v) => { q.when = { type: "event", event: v }; touch(); }) : el("span", { class: "aero-muted", text: "this sim reports no events yet" })) : null),
+      el("div", { class: "sed-qline" }, el("label", { for: "sedWait" + i, text: "Students can answer after:" }),
+        el("input", { id: "sedWait" + i, type: "number", min: "0", max: "600", step: "1", value: q.wait ? String(q.wait) : "", placeholder: "0", style: "width:5em", oninput: (e) => { q.wait = Math.max(0, Math.min(Math.round(Number(e.target.value) || 0), 600)); touch(); } }),
+        el("span", { text: "seconds (they see the question first; it counts from when it appears)" })),
       el("div", { class: "sed-qline" }, el("span", { text: "When submitted, unlock:" }),
         sel([["", "Nothing"], ...M.unlocks.map((x) => [x.command, x.label])].concat(q.unlock && !M.unlocks.some((x) => x.command === q.unlock) ? [[q.unlock, q.unlock + " (not in the sim's list)"]] : []), q.unlock || "", (v) => { q.unlock = v; touch(); })));
     // an event menu with nothing picked yet takes the first event
@@ -3906,6 +3936,7 @@ function sedQuestions() {
 // the facts shown for the open sim: [label, value]. To show something else later, add a line here.
 const sedDate = (ms) => (ms ? new Date(ms).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "unknown");
 const sedSize = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1000)) + " KB");
+const sedTwins = (sim) => sed.sims.filter((x) => sim && sim.hash && x.id !== sim.id && x.hash === sim.hash); // other uploads with exactly the same file
 function sedFacts() {
   const sim = sed.sims.find((x) => x.id === sed.id) || {};
   const sc = sed.schema;
@@ -3918,11 +3949,12 @@ function sedFacts() {
     ["Editable values", nv === null ? "waiting for the sim" : String(nv)],
     ["Saved setups", String(sed.setups.length)],
     ["Students get", act ? act.name : "the sim's own values"],
+    ...(sedTwins(sim).length ? [["Identical copies", sedTwins(sim).map((x) => x.name).join(", ")]] : []),
   ];
 }
 function sedInfo() {
   const I = $("sedInfo"); if (!I) return;
-  I.replaceChildren(...sedFacts().flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]));
+  I.replaceChildren(...sedFacts().map(([k, v]) => el("div", {}, el("dt", { text: k }), el("dd", { text: v }))));
 }
 function sedPickFile(then) { // opens the file picker for one .html file
   const inp = el("input", { type: "file", accept: ".html,.htm,text/html" });
@@ -3939,7 +3971,7 @@ async function showSimEditor(id) {
     const r = await uploadSim(f); sed.dirty = false; location.hash = "#/simeditor/" + r.id;
   }) });
   const list = el("div", { class: "sed-sims" }, upload, ...sed.sims.map((x) => el("button", { class: "t-small", "aria-current": x.id === id ? "true" : "false", onclick: () => sedGo(x.id) },
-    el("span", { text: x.name }), el("small", { text: sedDate(x.updated) + (x.size ? " · " + sedSize(x.size) : "") }))));
+    el("span", { text: x.name }), el("small", { text: sedDate(x.updated) + (x.size ? " · " + sedSize(x.size) : "") + (sedTwins(x).length ? " · same file as another" : "") }))));
   if (!sed.sims.length) return B.replaceChildren(el("div", { class: "sed-cols" }, list, el("p", { class: "aero-muted", text: "No sims yet. Click Upload sim and pick an .html file." })));
   if (!id) return B.replaceChildren(el("div", { class: "sed-cols" }, list, el("p", { class: "t-hint", text: "Pick a sim to edit." })));
   const sim = sed.sims.find((x) => x.id === id);
@@ -3958,7 +3990,7 @@ async function showSimEditor(id) {
         if (!confirm("Replace the file for \u201c" + sim.name + "\u201d with " + f.name + "? Its saved setups stay, and lessons that use it get the new file.")) return;
         if (sed.dirty && !confirm("You have changes that are not saved. Leave them behind?")) return;
         await uploadSim(f, id); sed.dirty = false; showSimEditor(id);
-      }) })),
+      }) }), el("button", { class: "t-small", text: "Delete this sim", onclick: () => sedDelete(sim) })),
       el("dl", { class: "sed-info", id: "sedInfo" }),
       el("p", { class: "aero-muted", text: "Changes show in the sim right away. Students see only what you save, and only the setup chosen under “Students get”." }),
       el("div", { class: "sed-bar", id: "sedBar" }),
