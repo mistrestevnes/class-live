@@ -3977,10 +3977,13 @@ async function qzResults(id) {
       el("button", { class: "t-small", text: on ? "Stop" : "Start", onclick: () => post("/api/quizstart", { on: !on }) }));
     const online = new Set(r.online || []), away = new Set(r.absent || []);
     const by = Object.fromEntries(r.rows.map((x) => [x.code, x]));
-    const codes = [...new Set([...inClass, ...r.rows.filter((x) => x.tries.length || x.draft).map((x) => x.code)])].sort((a, b) => order(a).localeCompare(order(b)));
+    const state = (code) => { const x = by[code] || { tries: [], draft: null }; return x.draft ? "go" : x.tries.length ? "done" : online.has(code) ? "on" : "off"; };
+    // students who are not signed in come first, and drop back into place once they sign in
+    const codes = [...new Set([...inClass, ...r.rows.filter((x) => x.tries.length || x.draft).map((x) => x.code)])]
+      .sort((a, b) => ((state(a) === "off" ? 0 : 1) - (state(b) === "off" ? 0 : 1)) || order(a).localeCompare(order(b)));
     const trs = codes.flatMap((code) => {
       const x = by[code] || { tries: [], draft: null }, gone = away.has(code);
-      const st = x.draft ? "go" : x.tries.length ? "done" : online.has(code) ? "on" : "off";
+      const st = state(code);
       const lines = [
         ...x.tries.map((t) => [el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }), el("td", { text: t.marks.filter((m) => m === true).length + " of " + auto }), ...z.qs.map((q, i) => cell(q, i, t, code))]),
         ...(x.draft ? [[el("td", { class: "qz-going", colspan: String(3 + z.qs.length), text: "Working on it now (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" })]] : [])];
