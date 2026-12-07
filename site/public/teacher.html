@@ -3826,22 +3826,19 @@ async function qzResults(id) {
   const auto = z.qs.filter((q) => q.type !== "text").length;
   // the circle: gray = not signed in, yellow = signed in and ready, green = taking the quiz now, blue = handed in
   const DOT = { off: "Not signed in", on: "Signed in, ready", go: "Taking the quiz now", done: "Handed in" };
-  // the presentation PDF: one block at a time, only when the button is pressed (absent students are left out)
-  const sel = el("select", { "aria-label": "Class block" }, el("option", { value: "", text: "Choose a block…" }));
+  // the presentation PDF: for the students on this page (the class this quiz is for), not counting absent ones
   const pdfMsg = el("span", { class: "t-hint" });
   const pdfBtn = el("button", { class: "t-small", text: "Make presentation PDF", onclick: async () => {
-    const p = qzt.periods.find((x) => x.id === sel.value);
-    if (!p) { pdfMsg.textContent = "Choose a block first."; return; }
     pdfBtn.disabled = true; pdfMsg.textContent = "Making it…";
     try {
       const away = new Set(r.absent || []);
-      const share = qzShare(z, r.rows, new Set(p.students.map((st) => st.code).filter((c) => !away.has(c))));
-      if (!share.n) throw new Error("Nobody in " + p.name + " has handed it in.");
+      const share = qzShare(z, r.rows, new Set(r.rows.map((x) => x.code).filter((c) => !away.has(c))));
+      if (!share.n) throw new Error("Nobody has handed it in yet.");
       const slides = await qzSlides(z, share);
       if (!slides.length) throw new Error("This quiz has no questions with a key to show.");
-      const url = URL.createObjectURL(qzPdf(slides)), a = el("a", { href: url, download: z.title + " - " + p.name + " - Presentation.pdf" });
+      const url = URL.createObjectURL(qzPdf(slides)), a = el("a", { href: url, download: z.title + " - Presentation.pdf" });
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
-      pdfMsg.textContent = "Made from " + share.n + " student" + (share.n === 1 ? "" : "s") + " in " + p.name + ".";
+      pdfMsg.textContent = "Made from " + share.n + " student" + (share.n === 1 ? "" : "s") + ".";
     } catch (e) { pdfMsg.textContent = e.message; }
     pdfBtn.disabled = false;
   } });
@@ -3862,10 +3859,6 @@ async function qzResults(id) {
           el("span", { class: "qz-dot qz-dot-" + st, title: DOT[st], "aria-label": DOT[st] }), qzName(code) + (gone ? " (absent)" : "")));
       return lines.map((tds, k) => el("tr", {}, ...(k ? [] : [who]), ...tds));
     });
-    // blocks for the PDF: those with someone (not absent) who handed it in; the choice is kept across reloads
-    const want = sel.value, blocksWith = qzt.periods.filter((p) => p.students.some((s) => !away.has(s.code) && by[s.code] && by[s.code].tries.length));
-    sel.replaceChildren(el("option", { value: "", text: "Choose a block…" }), ...blocksWith.map((p) => el("option", { value: p.id, text: p.name })));
-    sel.value = blocksWith.some((p) => p.id === want) ? want : "";
     const old = box.querySelector(".qz-scroll"), sx = old ? old.scrollLeft : 0, sy = old ? old.scrollTop : 0;
     box.replaceChildren(trs.length ? el("div", { class: "qz-scroll" }, el("table", { class: "t-act t-simprog qz-res" },
       el("tr", {}, ...["Student", "Attempt", "Handed in", "Marked right"].map((t) => el("th", { text: t })),
@@ -3884,7 +3877,7 @@ async function qzResults(id) {
   last = JSON.stringify(r);
   draw();
   B.replaceChildren(el("div", { class: "aero-panel" },
-    el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), el("span", { class: "qz-pdf" }, sel, pdfBtn, pdfMsg),
+    el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), el("span", { class: "qz-pdf" }, pdfBtn, pdfMsg),
       el("button", { class: "t-small", text: "Refresh", onclick: () => load(true) }),
       el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
     el("p", { class: "t-hint", text: "⚑ = flagged: a typed number answer that doesn't match the key (typed numbers count within 5%, a direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read." }),
