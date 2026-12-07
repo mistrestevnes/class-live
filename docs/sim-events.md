@@ -177,3 +177,5 @@ Messages reach the sim from its parent window, so check `e.source === parent`. T
 ### Opening a question by hand, and waiting before answers (Sim editor)
 
 A question can be set to "When I trigger it". In a live class the Control room shows an "Open ... question N" button for it, and pressing it shows the question to every student. Any question can also have "Students can answer after (seconds)": students see the question right away but the answer box and Submit stay off until the countdown ends (for a triggered question it counts from the button press). A student working alone gets triggered questions right away, with no wait. A sim that draws its own card (`"questions": {"version": 1}`) gets triggered questions the same way, but the wait is not applied on its card yet.
+
+Each question also has "Shows in": the corner panel (default) or a popup. A popup covers the whole sim until the question is answered, and the wait and "When I trigger it" work the same in it. A sim that draws its own card (`"questions": {"version": 1}`) ignores this setting.
