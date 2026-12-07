@@ -3732,21 +3732,30 @@ async function qzSlides(z, share) {
       if (q.type === "mc") rows = q.choices.map((ch, k) => ({ t: "ABCDEFGH"[k] + ". " + ch, bold: reveal && k === q.answer, red: reveal && k === q.answer, pct: reveal && share ? Math.round(100 * share.pick[i][k] / share.n) + "%" : "" }));
       else if (reveal) rows = [{ t: "Answer: " + [q.answer, q.unit, q.dir].filter((x) => x !== undefined && x !== "").join(" "), bold: true, red: true, pct: "" },
         ...(share ? [{ t: Math.round(100 * share.wrong[i] / share.n) + "% got this wrong", bold: false, red: false, gray: true, pct: "" }] : [])];
-      let lw = 0, pw = 0;
-      for (const r of rows) { font(r.bold); lw = Math.max(lw, ctx.measureText(r.t).width); if (r.pct) { font(true); pw = Math.max(pw, ctx.measureText(r.pct).width); } }
+      // the percent column is as wide as the widest percent; each choice is wrapped to what is left of 1600 so nothing runs off the slide
+      let pw = 0;
+      for (const r of rows) if (r.pct) { font(true); pw = Math.max(pw, ctx.measureText(r.pct).width); }
+      const tw = 1600 - IND - (pw ? 70 + pw : 0);
+      let lw = 0;
+      for (const r of rows) { font(r.bold, r.gray ? 50 : 66); r.lines = qzWrap(ctx, r.t, tw); r.h = r.lines.length * STEP; for (const l of r.lines) lw = Math.max(lw, ctx.measureText(l).width); }
       const left = rows.length ? IND + lw + (pw ? 70 + pw : 0) : 0;
-      const pic = q.imageId ? pics[q.imageId] : null, pw2 = 900, ph = pic ? pw2 * pic.height / pic.width : 0;
+      const pic = q.imageId ? pics[q.imageId] : null;
+      let pw2 = 900;
       const side = pic && left + 70 + pw2 <= W - 80, stack = pic && !side;
-      const qh = ql.length * STEP, rh = rows.length * STEP;
+      const qh = ql.length * STEP, rh = rows.reduce((n, r) => n + r.h, 0);
+      // stacked (question, picture, choices): shrink the picture so the whole slide fits the height
+      if (stack) { const room = H - 40 - qh - GAP * 2 - rh; if (pic && pw2 * pic.height / pic.width > room) pw2 = Math.max(300, room * pic.width / pic.height); }
+      const ph = pic ? pw2 * pic.height / pic.width : 0;
       const bw = Math.max(qw, side ? left + 70 + pw2 : left, stack ? pw2 : 0);
       const bh = qh + GAP + (side ? Math.max(ph, rh) : (pic ? ph + (rows.length ? GAP : 0) : 0) + (stack ? rh : rh));
       const x0 = (W - bw) / 2, y0 = Math.max(20, (H - bh) / 2);
       font(false); ctx.fillStyle = "#000"; ql.forEach((l, k) => ctx.fillText(l, x0, y0 + k * STEP));
       let y = y0 + qh + GAP;
-      const drawRows = (rx, ry) => rows.forEach((r, k) => {
-        font(r.bold, r.gray ? 50 : 66); ctx.fillStyle = r.red ? QZ_RED : r.gray ? "#666" : "#000"; ctx.fillText(r.t, rx + IND, ry + k * STEP + (r.gray ? 8 : 0));
-        if (r.pct) { font(true); ctx.fillStyle = r.red ? QZ_RED : "#666"; ctx.fillText(r.pct, rx + IND + lw + 70, ry + k * STEP); }
-      });
+      const drawRows = (rx, ry) => { let yy = ry; for (const r of rows) {
+        font(r.bold, r.gray ? 50 : 66); ctx.fillStyle = r.red ? QZ_RED : r.gray ? "#666" : "#000";
+        r.lines.forEach((l, k) => ctx.fillText(l, rx + IND, yy + k * STEP + (r.gray ? 8 : 0)));
+        if (r.pct) { font(true); ctx.fillStyle = r.red ? QZ_RED : "#666"; ctx.fillText(r.pct, rx + IND + lw + 70, yy); }
+        yy += r.h; } };
       if (side) { const rowY = y + (Math.max(ph, rh) - rh) / 2, picY = y + (Math.max(ph, rh) - ph) / 2; drawRows(x0, rowY); ctx.drawImage(pic, x0 + left + 70, picY, pw2, ph); }
       else if (stack) { ctx.drawImage(pic, x0 + (bw - pw2) / 2, y, pw2, ph); drawRows(x0, y + ph + GAP); }
       else drawRows(x0, y);
