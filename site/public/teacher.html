@@ -81,6 +81,7 @@ html.teacher .qz-res td, html.teacher .qz-res th { font-size: 12px; font-weight:
 html.teacher .qz-res td.qz-written { white-space: pre-wrap; min-width: 160px; max-width: 320px; overflow-wrap: anywhere; }
 html.teacher .qz-res td.qz-ok { color: #1E5E46; }
 html.teacher .qz-res td.qz-flag { background: #FDE2E1; color: #B42318; }
+html.teacher .qz-pdf { display: inline-flex; gap: 8px; align-items: center; margin-right: 12px; }
 html.teacher .qz-res td.qz-bad { color: #B42318; }
 html.teacher .qz-res .qz-read { font-size: 12px; color: #555; }
 html.teacher .qz-res .qz-btns { display: flex; gap: 4px; margin-top: 3px; }
@@ -3689,6 +3690,95 @@ function qzEditor(z) {
     tapi("/api/quizrepo/file?path=" + encodeURIComponent(path)).then((r) => { source = path; return loadHtml(r.html); }).catch((x) => { err.textContent = x.message; });
   }
 }
+
+// ---- presentation PDF for one block: the answer key slides (a question slide, then the same slide with the answer in red),
+// with the share of the block's students who picked each choice (or got a typed number wrong). Made in the browser only when the button is pressed.
+const QZ_RED = "#EE220C", QZ_FONT = "Helvetica, Arial, sans-serif";
+function qzWrap(ctx, text, max) {
+  const out = [];
+  for (const para of String(text).split(/\n/)) {
+    let line = "";
+    for (const w of para.split(/ +/)) {
+      const t = line ? line + " " + w : w;
+      if (line && ctx.measureText(t).width > max) { out.push(line); line = w; } else line = t;
+    }
+    out.push(line);
+  }
+  return out;
+}
+const qzLoadImg = (src) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error("A picture could not be loaded.")); im.src = src; });
+async function qzSlides(z, share) {
+  const W = 1920, H = 1080, STEP = 90.85, IND = 28.8, GAP = 30, c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const ctx = c.getContext("2d"), pics = {}, slides = [];
+  const font = (bold, px) => (ctx.font = (bold ? "bold " : "") + (px || 66) + "px " + QZ_FONT);
+  for (const [i, q] of z.qs.entries()) {
+    if (q.type === "text") continue; // written questions have no key to show
+    if (q.imageId && !pics[q.imageId]) pics[q.imageId] = await qzLoadImg("/img/" + q.imageId);
+    for (const reveal of [false, true]) {
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.textBaseline = "top";
+      font(false); const ql = qzWrap(ctx, q.prompt.replace(/\*\*/g, ""), 1600), qw = Math.max(...ql.map((l) => ctx.measureText(l).width));
+      // the left column: the choices (plain or with the answer in bold red), or the typed answer
+      let rows = [];
+      if (q.type === "mc") rows = q.choices.map((ch, k) => ({ t: "ABCDEFGH"[k] + ". " + ch, bold: reveal && k === q.answer, red: reveal && k === q.answer, pct: reveal && share ? Math.round(100 * share.pick[i][k] / share.n) + "%" : "" }));
+      else if (reveal) rows = [{ t: "Answer: " + [q.answer, q.unit, q.dir].filter((x) => x !== undefined && x !== "").join(" "), bold: true, red: true, pct: "" },
+        ...(share ? [{ t: Math.round(100 * share.wrong[i] / share.n) + "% got this wrong", bold: false, red: false, gray: true, pct: "" }] : [])];
+      let lw = 0, pw = 0;
+      for (const r of rows) { font(r.bold); lw = Math.max(lw, ctx.measureText(r.t).width); if (r.pct) { font(true); pw = Math.max(pw, ctx.measureText(r.pct).width); } }
+      const left = rows.length ? IND + lw + (pw ? 70 + pw : 0) : 0;
+      const pic = q.imageId ? pics[q.imageId] : null, pw2 = 900, ph = pic ? pw2 * pic.height / pic.width : 0;
+      const side = pic && left + 70 + pw2 <= W - 80, stack = pic && !side;
+      const qh = ql.length * STEP, rh = rows.length * STEP;
+      const bw = Math.max(qw, side ? left + 70 + pw2 : left, stack ? pw2 : 0);
+      const bh = qh + GAP + (side ? Math.max(ph, rh) : (pic ? ph + (rows.length ? GAP : 0) : 0) + (stack ? rh : rh));
+      const x0 = (W - bw) / 2, y0 = Math.max(20, (H - bh) / 2);
+      font(false); ctx.fillStyle = "#000"; ql.forEach((l, k) => ctx.fillText(l, x0, y0 + k * STEP));
+      let y = y0 + qh + GAP;
+      const drawRows = (rx, ry) => rows.forEach((r, k) => {
+        font(r.bold, r.gray ? 50 : 66); ctx.fillStyle = r.red ? QZ_RED : r.gray ? "#666" : "#000"; ctx.fillText(r.t, rx + IND, ry + k * STEP + (r.gray ? 8 : 0));
+        if (r.pct) { font(true); ctx.fillStyle = r.red ? QZ_RED : "#666"; ctx.fillText(r.pct, rx + IND + lw + 70, ry + k * STEP); }
+      });
+      if (side) { const rowY = y + (Math.max(ph, rh) - rh) / 2, picY = y + (Math.max(ph, rh) - ph) / 2; drawRows(x0, rowY); ctx.drawImage(pic, x0 + left + 70, picY, pw2, ph); }
+      else if (stack) { ctx.drawImage(pic, x0 + (bw - pw2) / 2, y, pw2, ph); drawRows(x0, y + ph + GAP); }
+      else drawRows(x0, y);
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
+      slides.push({ jpg: new Uint8Array(await blob.arrayBuffer()), w: W, h: H });
+    }
+  }
+  return slides;
+}
+// a plain PDF: one full-page JPEG per slide
+function qzPdf(slides) {
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const put = (d) => { const b = typeof d === "string" ? enc.encode(d) : d; parts.push(b); len += b.length; };
+  const obj = (n, fn) => { offs[n] = len; put(n + " 0 obj\n"); fn(); put("\nendobj\n"); };
+  put("%PDF-1.4\n");
+  const N = slides.length;
+  obj(1, () => put("<< /Type /Catalog /Pages 2 0 R >>"));
+  obj(2, () => put("<< /Type /Pages /Count " + N + " /Kids [" + slides.map((_, k) => (3 + k * 3) + " 0 R").join(" ") + "] >>"));
+  slides.forEach((s, k) => {
+    const pg = 3 + k * 3, ct = pg + 1, im = pg + 2, draw = "q " + s.w + " 0 0 " + s.h + " 0 0 cm /Im0 Do Q";
+    obj(pg, () => put("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + s.w + " " + s.h + "] /Resources << /XObject << /Im0 " + im + " 0 R >> >> /Contents " + ct + " 0 R >>"));
+    obj(ct, () => put("<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream"));
+    obj(im, () => { put("<< /Type /XObject /Subtype /Image /Width " + s.w + " /Height " + s.h + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + s.jpg.length + " >>\nstream\n"); put(s.jpg); put("\nendstream"); });
+  });
+  const xref = len, total = 3 + N * 3;
+  put("xref\n0 " + total + "\n0000000000 65535 f \n");
+  for (let n = 1; n < total; n++) put(String(offs[n]).padStart(10, "0") + " 00000 n \n");
+  put("trailer\n<< /Size " + total + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+  return new Blob(parts, { type: "application/pdf" });
+}
+// each student's last handed-in attempt, for the students of one block
+function qzShare(z, rows, codes) {
+  const mine = rows.filter((x) => codes.has(x.code) && x.tries.length).map((x) => x.tries.slice().sort((a, b) => a.n - b.n).pop());
+  const share = { n: mine.length, pick: z.qs.map((q) => (q.type === "mc" ? q.choices.map(() => 0) : [])), wrong: z.qs.map(() => 0) };
+  for (const t of mine) z.qs.forEach((q, i) => {
+    if (q.type === "mc") { const k = Number(t.answers[i]); if (t.answers[i] !== "" && share.pick[i][k] !== undefined) share.pick[i][k]++; }
+    else if (q.type === "num" && t.marks[i] !== true) share.wrong[i]++;
+  });
+  return share;
+}
 async function qzResults(id) {
   $("qzNew").hidden = true;
   const B = $("qzBody");
@@ -3729,8 +3819,27 @@ async function qzResults(id) {
       ...z.qs.map((q, i) => cell(q, i, t, x.code)))),
     ...(x.draft ? [el("tr", { class: "qz-going" }, el("td", { text: qzName(x.code) }), el("td", { text: cls[x.code] || "" }), el("td", { text: "" }),
       el("td", { colspan: String(2 + z.qs.length), text: "Working on it now (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" }))] : [])]);
+  // the presentation PDF: one block at a time, only when the button is pressed
+  const blocksWith = qzt.periods.filter((p) => p.students.some((st) => r.rows.some((x) => x.code === st.code && x.tries.length)));
+  const sel = el("select", { "aria-label": "Class block" }, el("option", { value: "", text: "Choose a block…" }), ...blocksWith.map((p) => el("option", { value: p.id, text: p.name })));
+  const pdfMsg = el("span", { class: "t-hint" });
+  const pdfBtn = el("button", { class: "t-small", text: "Make presentation PDF", onclick: async () => {
+    const p = blocksWith.find((x) => x.id === sel.value);
+    if (!p) { pdfMsg.textContent = "Choose a block first."; return; }
+    pdfBtn.disabled = true; pdfMsg.textContent = "Making it…";
+    try {
+      const share = qzShare(z, r.rows, new Set(p.students.map((st) => st.code)));
+      const slides = await qzSlides(z, share);
+      if (!slides.length) throw new Error("This quiz has no questions with a key to show.");
+      const url = URL.createObjectURL(qzPdf(slides)), a = el("a", { href: url, download: z.title + " - " + p.name + " - Presentation.pdf" });
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+      pdfMsg.textContent = "Made from " + share.n + " student" + (share.n === 1 ? "" : "s") + " in " + p.name + ".";
+    } catch (e) { pdfMsg.textContent = e.message; }
+    pdfBtn.disabled = false;
+  } });
+  const pdfBox = el("span", { class: "qz-pdf" }, sel, pdfBtn, pdfMsg);
   B.replaceChildren(el("div", { class: "aero-panel" },
-    el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }),
+    el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), pdfBox,
       el("button", { class: "t-small", text: "Refresh", onclick: () => qzResults(id) }),
       el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
     el("p", { class: "t-hint", text: "⚑ = flagged: a multiple choice or typed number answer that doesn't match the key (typed numbers count within 5%, the unit and direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read." }),
