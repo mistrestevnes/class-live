@@ -100,3 +100,8 @@ body.cl-dash button.qz-pn:hover:not(:disabled) { background: #EEF3FC; }
 body.cl-dash button.qz-pn.cur, body.cl-dash button.qz-pn.cur:disabled { color: #111111; font-weight: 700; text-decoration: none; border-bottom: 3px solid #111111; }
 body.cl-dash button.qz-pn.done:disabled { color: #8A8A8A; text-decoration: none; cursor: default; }
 .qz-end { gap: 8px; align-items: center; }
+/* after handing in: their answer and the correct answer, plain text */
+#dQuiz:has(.qz-review) { max-height: calc(100vh - 72px); overflow: auto; }
+.qz-review { margin-top: 14px; }
+.qz-ans { display: flex; gap: 8px; align-items: baseline; margin: 4px 0 0 28px; font-size: 19px; }
+body.cl-dash .qz-ans .dash-label { margin: 0; flex: none; }

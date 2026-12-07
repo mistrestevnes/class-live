@@ -134,6 +134,20 @@ async function serveVideo(request, env, rawId) {
 const POLL_PRESENT_MS = 12000; // a polling student counts as connected for this long after each check
 const MAX_IMAGE_BYTES = 1_800_000;
 const QUIZ_REPO = "mistrestevnes/class-live-quizzes"; // private; Joseph's quiz files
+const QUIZ_LETTERS = "ABCDEFGHIJ";
+// A student's answer, and the key, as plain text (multiple choice: letter and choice; typed number: number, unit, direction).
+// The key (correct) is "" for written questions, which have none.
+function quizShow(x, a) {
+  a = String(a == null ? "" : a).trim();
+  if (x.type === "mc") { const k = Number(a); return a !== "" && Number.isInteger(k) && x.choices[k] != null ? QUIZ_LETTERS[k] + ". " + x.choices[k] : ""; }
+  if (x.type === "num") { const bar = a.indexOf("|"), n = (bar >= 0 ? a.slice(0, bar) : a).trim(), d = bar >= 0 ? a.slice(bar + 1).trim() : ""; return n ? [n, x.unit, d].filter(Boolean).join(" ") : ""; }
+  return a;
+}
+function quizKeyText(x) {
+  if (x.type === "mc") return QUIZ_LETTERS[x.answer] + ". " + x.choices[x.answer];
+  if (x.type === "num") return [x.answer, x.unit, x.dir].filter((v) => v !== "" && v != null).join(" ");
+  return "";
+}
 // a random order of n questions, and a check that a saved order still fits the quiz
 function quizShuffle(n) {
   const o = [...Array(n).keys()], r = new Uint32Array(n);
@@ -2401,7 +2415,13 @@ export class Classroom extends DurableObject {
   async quizView(q, stu) {
     const d = await this.quizDraft(q.id, stu.name), used = (await this.quizTries(q.id, stu.name)).length;
     if (d && !quizOrderOk(d.order, q.qs.length)) { d.order = quizShuffle(q.qs.length); d.locked = []; await this.ctx.storage.put("qdraft:" + q.id + ":" + stu.name, d); } // (the quiz was edited mid-attempt)
-    return { id: q.id, title: q.title, intro: q.intro, minutes: q.minutes, attempts: q.attempts, used,
+    // After handing in (and never while an attempt is open), the student sees their last handed-in attempt beside the correct answers.
+    let review = null;
+    if (!d && used) {
+      const last = (await this.quizTries(q.id, stu.name)).sort((a, b) => a.n - b.n).pop();
+      review = q.qs.map((x, i) => ({ prompt: x.prompt, imageId: x.imageId || "", yours: quizShow(x, last.answers[i]), correct: quizKeyText(x) }));
+    }
+    return { id: q.id, title: q.title, intro: q.intro, minutes: q.minutes, attempts: q.attempts, used, review,
       draft: d ? { endsAt: d.endsAt, order: d.order, locked: d.locked || [], answers: q.qs.map((_, i) => String(d.answers[i] || "")),
         qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, imageId: x.imageId || "" })) } : null };
   }

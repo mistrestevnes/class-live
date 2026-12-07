@@ -292,7 +292,7 @@ function quizDraw() {
   document.getElementById("dash").classList.toggle("dash-quizzing", taking);
   card.hidden = !q;
   // rebuilt only when it changes, so typing is never interrupted
-  const sig = q ? JSON.stringify([q.id, q.title, q.intro, q.used, q.attempts, q.minutes, !!q.draft, q.draft && q.draft.endsAt, q.draft && q.draft.qs, q.draft && q.draft.order, q.draft && qz.pos[q.id], q.draft && [...qzLocked(q)]]) : "";
+  const sig = q ? JSON.stringify([q.id, q.title, q.intro, q.used, q.attempts, q.minutes, !!q.draft, q.draft && q.draft.endsAt, q.draft && q.draft.qs, q.review, q.draft && q.draft.order, q.draft && qz.pos[q.id], q.draft && [...qzLocked(q)]]) : "";
   if (sig === qz.drawn) return;
   qz.drawn = sig;
   if (!q) return card.replaceChildren();
@@ -303,8 +303,14 @@ function quizDraw() {
     const facts = el("div", { class: "qz-facts" },
       q.minutes ? el("div", { text: "Time limit: " + q.minutes + " minute" + (q.minutes === 1 ? "" : "s") }) : null,
       el("div", { text: "Attempts: " + q.attempts + (q.used ? " (" + q.used + " used)" : "") }));
+    // after handing in: each question with the student's own answer and the correct answer
+    const review = q.review ? el("div", { class: "qz-review" }, ...q.review.map((r, i) => el("div", { class: "dash-q qz-q" },
+      el("div", { class: "dash-prompt qz-prompt" }, el("span", { class: "qz-n", text: (i + 1) + "." }), el("div", {}, formatText(r.prompt))),
+      r.imageId ? el("div", { class: "dash-media" }, el("img", { src: "/img/" + r.imageId, alt: "" })) : null,
+      el("div", { class: "qz-ans" }, el("span", { class: "dash-label", text: "Your answer" }), el("span", { text: r.yours || "(no answer)" })),
+      r.correct ? el("div", { class: "qz-ans" }, el("span", { class: "dash-label", text: "Correct answer" }), el("span", { text: r.correct })) : null))) : null;
     card.replaceChildren(...[head, q.used ? el("div", { class: "qz-done", text: "Submitted" }) : null, intro, facts,
-      left > 0 ? el("button", { class: "dash-go", id: "qGo", text: q.used ? "Start again" : "Start", onclick: (e) => quizStart(qzQuiz(q.id), e.currentTarget) }) : null].filter(Boolean));
+      left > 0 ? el("button", { class: "dash-go", id: "qGo", text: q.used ? "Start again" : "Start", onclick: (e) => quizStart(qzQuiz(q.id), e.currentTarget) }) : null, review].filter(Boolean));
     return;
   }
   const answers = qzAnswers(q), order = q.draft.order, locked = qzLocked(q);
