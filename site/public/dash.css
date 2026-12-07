@@ -85,8 +85,10 @@ body.cl-dash .qz-choice { display: flex; align-items: flex-start; gap: 8px; font
 .qz-choice input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: #1450B8; cursor: pointer; }
 .qz-letter { font-weight: 700; flex: none; }
 .qz-numrow { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0 28px; }
-body.cl-dash input.qz-num { width: 140px; font-family: inherit; font-size: 21px; color: #111111; background: #FFFFFF; border: 0; border-bottom: 3px solid #111111; border-radius: 0; padding: 2px 4px; }
+body.cl-dash input.qz-num { width: 240px; font-family: inherit; font-size: 21px; color: #111111; background: #FFFFFF; border: 0; border-bottom: 3px solid #111111; border-radius: 0; padding: 2px 4px; }
 body.cl-dash .qz-unit { font-size: 21px; }
+body.cl-dash .qz-warn { margin: 8px 0 0 28px; font-size: 17px; color: #B3261E; min-height: 0; }
+body.cl-dash .qz-warn:empty { display: none; }
 body.cl-dash textarea.qz-text { display: block; width: 560px; max-width: calc(100% - 28px); height: 80px; margin: 6px 0 0 28px; resize: vertical; font-family: inherit; font-size: 19px; line-height: 1.35; color: #111111; background: #FFFFFF; border: 0; border-bottom: 3px solid #111111; border-radius: 0; padding: 4px; }
 body.cl-dash input.qz-num:focus, body.cl-dash input.qz-num:focus-visible, body.cl-dash textarea.qz-text:focus, body.cl-dash textarea.qz-text:focus-visible { outline: none; border-bottom-color: #1450B8; box-shadow: 0 2px 0 #1450B8 !important; }
 .qz-q .dash-media img { margin-left: 28px; max-height: 40vh; }

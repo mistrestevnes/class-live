@@ -137,10 +137,48 @@ const QUIZ_REPO = "mistrestevnes/class-live-quizzes"; // private; Joseph's quiz 
 const QUIZ_LETTERS = "ABCDEFGHIJ";
 // A student's answer, and the key, as plain text (multiple choice: letter and choice; typed number: number, unit, direction).
 // The key (correct) is "" for written questions, which have none.
-function quizShow(x, a) {
+
+// ---- reading a typed number answer: "5 m/s right", "five meters", "5", plus a picked direction ("<typed>|<picked>")
+const QUIZ_WORDS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+function quizUnitNorm(u) {
+  return String(u || "").toLowerCase().replace(/[²]/g, "2").replace(/\^/g, "").replace(/\bsquared\b/g, "2").replace(/\bmet(er|re)s?\b/g, "m").replace(/\bseconds?\b|\bsecs?\b/g, "s")
+    .replace(/\bper\b/g, "/").replace(/\bcentimet(er|re)s?\b/g, "cm").replace(/[\s.·*]/g, "");
+}
+function quizSplitAnswer(a) { a = String(a == null ? "" : a); const bar = a.lastIndexOf("|"); return bar >= 0 ? [a.slice(0, bar), a.slice(bar + 1).trim()] : [a, ""]; }
+// -> { number (or null), unit (text left over), dir (a direction, "" none, null if the typed and picked ones disagree), typedDir, pickedDir }
+function quizReadNum(x, a) {
+  const [raw, picked] = quizSplitAnswer(a);
+  let t = " " + raw.replace(/[−–—]/g, "-").toLowerCase() + " ";
+  const dirs = Array.isArray(x.dirs) ? x.dirs : [], found = new Set();
+  const esc = (w) => w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const d of dirs) {
+    const re = new RegExp("(^|[^a-z])" + esc(d) + "(wards?)?(?![a-z])", "g");
+    if (re.test(t)) { found.add(d); t = t.replace(new RegExp("(^|[^a-z])" + esc(d) + "(wards?)?(?![a-z])", "g"), " "); }
+  }
+  t = t.replace(/\b(to the|towards?|heading|going|direction|in the)\b/g, " ");
+  let number = null, m = t.match(/[+-]?(\d[\d,]*\.?\d*|\.\d+)([eE][+-]?\d+)?/);
+  if (m) { number = Number(m[0].replace(/,/g, "")); t = t.replace(m[0], " "); if (x.dirs) number = Math.abs(number); }
+  else {
+    const w = t.match(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)([\s-]+(one|two|three|four|five|six|seven|eight|nine))?\b/);
+    if (w) { const p = w[0].split(/[\s-]+/); number = QUIZ_WORDS[p[0]] + (p[1] ? QUIZ_WORDS[p[1]] : 0); t = t.replace(w[0], " "); }
+  }
+  const typedDir = found.size === 1 ? [...found][0] : "";
+  const pickedDir = dirs.includes(picked) ? picked : "";
+  let dir = pickedDir || typedDir;
+  if (found.size > 1 || (typedDir && pickedDir && typedDir !== pickedDir)) dir = null;
+  return { number, unit: t.replace(/\s+/g, " ").trim(), dir, typedDir, pickedDir, raw: raw.trim(), picked: pickedDir };
+}
+// the typed answer as the teacher sees it, and how the site read it
+function quizReadText(x, a) {
+  if (x.type !== "num") return "";
+  const r = quizReadNum(x, a);
+  if (r.number == null) return "";
+  return [String(r.number), r.unit, r.dir === null ? "(directions disagree)" : r.dir].filter(Boolean).join(" ");
+}
+function quizShow(x, a, v) {
   a = String(a == null ? "" : a).trim();
   if (x.type === "mc") { const k = Number(a); return a !== "" && Number.isInteger(k) && x.choices[k] != null ? QUIZ_LETTERS[k] + ". " + x.choices[k] : ""; }
-  if (x.type === "num") { const bar = a.indexOf("|"), n = (bar >= 0 ? a.slice(0, bar) : a).trim(), d = bar >= 0 ? a.slice(bar + 1).trim() : ""; return n ? [n, x.unit, d].filter(Boolean).join(" ") : ""; }
+  if (x.type === "num") { const [n, d] = quizSplitAnswer(a), t = n.trim(); return [t, v < 2 && t && x.unit && !/[a-z]/i.test(t) ? x.unit : "", d && !t.toLowerCase().includes(d.toLowerCase()) ? d : ""].filter(Boolean).join(" "); }
   return a;
 }
 function quizKeyText(x) {
@@ -698,6 +736,7 @@ export class Classroom extends DurableObject {
       const qzm = p.match(/^\/api\/quizzes\/([a-z0-9]+)$/);
       if (qzm && m === "PUT") return this.quizSave(qzm[1], await request.json());
       if (qzm && m === "DELETE") return this.quizDelete(qzm[1]);
+      if (p === "/api/quizmark" && m === "POST") return this.quizOverride(await request.json());
       if (p === "/api/quizresults" && m === "GET") return this.quizResults(url.searchParams.get("quiz") || "");
       // the teacher's private quiz repo on GitHub: the quiz files in it, and one file's text (read with the QUIZ_REPO_TOKEN secret)
       if (p === "/api/quizrepo" && m === "GET") return this.quizRepoList();
@@ -2400,7 +2439,7 @@ export class Classroom extends DurableObject {
   quizFor(q, stu) { return q.blocks.includes(stu.periodId) || q.students.includes(stu.name); }
   async quizTries(qid, code) { return [...(await this.ctx.storage.list({ prefix: "qtry:" + qid + ":" + code + ":" })).values()]; }
   async quizFinish(qid, code, d) {
-    await this.ctx.storage.put("qtry:" + qid + ":" + code + ":" + String(d.n).padStart(4, "0"), { n: d.n, startedAt: d.startedAt, at: d.endsAt ? Math.min(Date.now(), d.endsAt) : Date.now(), answers: d.answers });
+    await this.ctx.storage.put("qtry:" + qid + ":" + code + ":" + String(d.n).padStart(4, "0"), { n: d.n, startedAt: d.startedAt, at: d.endsAt ? Math.min(Date.now(), d.endsAt) : Date.now(), answers: d.answers, v: 2 });
     await this.ctx.storage.delete("qdraft:" + qid + ":" + code);
   }
   // the attempt being typed; a timed one whose time has run out is handed in with whatever was saved
@@ -2419,7 +2458,7 @@ export class Classroom extends DurableObject {
     let review = null;
     if (!d && used) {
       const last = (await this.quizTries(q.id, stu.name)).sort((a, b) => a.n - b.n).pop();
-      review = q.qs.map((x, i) => ({ prompt: x.prompt, imageId: x.imageId || "", yours: quizShow(x, last.answers[i]), correct: quizKeyText(x) }));
+      review = q.qs.map((x, i) => ({ prompt: x.prompt, imageId: x.imageId || "", yours: quizShow(x, last.answers[i], last.v || 1), correct: quizKeyText(x) }));
     }
     return { id: q.id, title: q.title, intro: q.intro, minutes: q.minutes, attempts: q.attempts, used, review,
       draft: d ? { endsAt: d.endsAt, order: d.order, locked: d.locked || [], answers: q.qs.map((_, i) => String(d.answers[i] || "")),
@@ -2448,7 +2487,7 @@ export class Classroom extends DurableObject {
     } else if (b.op === "save" || b.op === "submit") {
       if (d) { // (no draft: it was already handed in, or its time ran out)
         const a = Array.isArray(b.answers) ? b.answers : [], was = new Set(d.locked || []);
-        d.answers = Object.fromEntries(q.qs.map((x, i) => [i, was.has(i) ? String(d.answers[i] || "") : String(a[i] == null ? "" : a[i]).slice(0, x.type === "text" ? 5000 : 40)]));
+        d.answers = Object.fromEntries(q.qs.map((x, i) => [i, was.has(i) ? String(d.answers[i] || "") : String(a[i] == null ? "" : a[i]).slice(0, x.type === "text" ? 5000 : 90)]));
         // locks only grow, and only on answered questions
         for (const i of Array.isArray(b.locked) ? b.locked : []) if (Number.isInteger(i) && i >= 0 && i < q.qs.length && String(d.answers[i] || "").trim()) was.add(i);
         d.locked = [...was];
@@ -2459,17 +2498,23 @@ export class Classroom extends DurableObject {
     return json({ quiz: await this.quizView(q, stu), now: Date.now() });
   }
   // marking: multiple choice must match; a typed number counts if it is within 5% of the key; written answers are for the teacher to read (null)
-  quizMark(x, a) {
-    a = String(a || "").trim();
+  // v2 attempts: the typed text is read as above, and a question with a unit needs that unit typed (m, meters, m/s, ... all fine)
+  quizMark(x, a, v) {
+    a = String(a == null ? "" : a).trim();
     if (x.type === "mc") return a !== "" && Number(a) === x.answer;
     if (x.type === "num") {
-      // with directions the answer is sent as "<number>|<direction>"
-      const bar = a.indexOf("|"), dir = bar >= 0 ? a.slice(bar + 1).trim() : "";
-      if (bar >= 0) a = a.slice(0, bar).trim();
-      if (x.dirs && dir !== x.dir) return false;
-      const s = a.replace(/[\u2212\u2013]/g, "-").replace(/[\s,]/g, "");
-      if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) return false;
-      return Math.abs(Number(s) - x.answer) <= Math.abs(x.answer) * 0.05 + 1e-9;
+      if (v < 2) { // an older attempt: "<number>|<direction>", the unit was shown beside the box
+        const [n, d] = quizSplitAnswer(a);
+        if (x.dirs && d !== x.dir) return false;
+        const s = n.trim().replace(/[\u2212\u2013]/g, "-").replace(/[\s,]/g, "");
+        if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) return false;
+        return Math.abs(Number(s) - x.answer) <= Math.abs(x.answer) * 0.05 + 1e-9;
+      }
+      const r = quizReadNum(x, a);
+      if (r.number == null) return false;
+      if (x.dirs && r.dir !== x.dir) return false;
+      if (x.unit && quizUnitNorm(r.unit) !== quizUnitNorm(x.unit)) return false;
+      return Math.abs(r.number - x.answer) <= Math.abs(x.answer) * 0.05 + 1e-9;
     }
     return null;
   }
@@ -2496,6 +2541,17 @@ export class Classroom extends DurableObject {
     if (!r.ok) return json({ error: "That file could not be read from the quiz repo (GitHub said " + r.status + ")." }, 502);
     return json({ path, html: await r.text() });
   }
+  // the teacher settles a flagged answer: ok true (correct), false (incorrect), null (back to the automatic mark)
+  async quizOverride(b) {
+    const qid = String(b.quiz || "").replace(/[^a-z0-9]/g, "").slice(0, 24), code = String(b.code || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40), n = Number(b.n), i = Number(b.i);
+    const q = qid && (await this.ctx.storage.get("quiz:" + qid)), key = "qtry:" + qid + ":" + code + ":" + String(n).padStart(4, "0");
+    const t = q && Number.isInteger(n) && (await this.ctx.storage.get(key));
+    if (!t || !Number.isInteger(i) || i < 0 || i >= q.qs.length || q.qs[i].type === "text") return json({ error: "That answer was not found." }, 404);
+    t.over = t.over || {};
+    if (typeof b.ok === "boolean") t.over[i] = b.ok; else delete t.over[i];
+    await this.ctx.storage.put(key, t);
+    return json({ ok: true });
+  }
   async quizResults(qid) {
     const q = /^[a-z0-9]{1,24}$/.test(qid) ? await this.ctx.storage.get("quiz:" + qid) : null;
     if (!q) return json({ error: "That quiz was not found." }, 404);
@@ -2503,8 +2559,10 @@ export class Classroom extends DurableObject {
     for (const k of (await this.ctx.storage.list({ prefix: "qdraft:" + qid + ":" })).keys()) await this.quizDraft(qid, k.split(":")[2]);
     for (const [k, v] of await this.ctx.storage.list({ prefix: "qtry:" + qid + ":" })) {
       const code = k.split(":")[2];
+      const ver = v.v || 1, over = v.over || {}, auto = q.qs.map((x, i) => this.quizMark(x, v.answers[i], ver));
       (by[code] ||= { code, tries: [], draft: null }).tries.push({ n: v.n, startedAt: v.startedAt, at: v.at,
-        answers: q.qs.map((_, i) => String(v.answers[i] || "")), marks: q.qs.map((x, i) => this.quizMark(x, v.answers[i])) });
+        v2: ver >= 2, answers: q.qs.map((_, i) => String(v.answers[i] || "")), reads: q.qs.map((x, i) => ver >= 2 ? quizReadText(x, v.answers[i]) : ""),
+        auto, over, marks: auto.map((m, i) => (typeof over[i] === "boolean" ? over[i] : m)) });
     }
     for (const [k, v] of await this.ctx.storage.list({ prefix: "qdraft:" + qid + ":" })) {
       const code = k.split(":")[2];

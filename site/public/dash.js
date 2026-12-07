@@ -190,8 +190,22 @@ const qz = { list: [], sel: "", typed: {}, skew: 0, chain: Promise.resolve(), sa
 const qzLocked = () => new Set(); // nothing is locked: before Submit, any question can be gone back to
 function qzAnswered(x, a) {
   a = String(a || "");
-  if (x.type === "num") { const [n, d] = a.split("|"); return !!n && (!x.dirs || !!d); }
+  if (x.type === "num") return qzMissing(x, a).length === 0;
   return a.trim() !== "";
+}
+// what a typed number answer still lacks: "number", "unit", "direction" (a light check; the site reads the answer properly when it is marked)
+function qzMissing(x, a) {
+  const bar = String(a || "").lastIndexOf("|"), raw = bar >= 0 ? a.slice(0, bar) : String(a || ""), picked = bar >= 0 ? a.slice(bar + 1) : "";
+  let t = " " + raw.toLowerCase() + " ";
+  const out = [];
+  let dirTyped = false;
+  for (const d of x.dirs || []) { const re = new RegExp("(^|[^a-z])" + d.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(wards?)?(?![a-z])", "g"); if (re.test(t)) { dirTyped = true; t = t.replace(re, " "); } }
+  const numWord = /\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/;
+  const m = t.match(/[+-]?(\d[\d,]*\.?\d*|\.\d+)/) || t.match(numWord);
+  if (!m) out.push("number"); else t = t.replace(m[0], " ");
+  if (x.unit && !/[a-z\/\u00b0%]/.test(t.replace(/\b(to the|toward|towards|heading|going|direction|in the)\b/g, " "))) out.push("unit");
+  if (x.dirs && !picked && !dirTyped) out.push("direction");
+  return out;
 }
 const qzQuiz = (id) => qz.list.find((q) => q.id === id);
 const qzLeft = (q) => Math.max(0, Math.ceil((q.draft.endsAt - (Date.now() + qz.skew)) / 1000));
@@ -318,6 +332,15 @@ function quizDraw() {
   let pos = qz.pos[q.id];
   if (pos === undefined || locked.has(order[pos])) pos = qz.pos[q.id] = open.length ? open[0] : 0;
   const i = order[pos], x = q.draft.qs[i];
+  const warn = el("div", { class: "qz-warn", role: "status" });
+  // leaving a typed-number question that lacks a number, unit or direction: a gentle note first; pressing again goes on
+  const leave = (p, then) => {
+    const miss = x.type === "num" ? qzMissing(x, qzAnswers(qzQuiz(q.id))[i]) : [];
+    const k = q.id + ":" + i;
+    if (miss.length && qz.warned !== k) { qz.warned = k; warn.textContent = "You haven't entered " + miss.map((m) => "a " + m).join(" or ") .replace(/ or ([^o]*)$/, miss.length > 2 ? ", or $1" : " or $1") + ". Press again to continue anyway."; return; }
+    qz.warned = "";
+    then ? then() : goTo(p);
+  };
   const goTo = (p) => {
     const qq = qzQuiz(q.id);
     qz.pos[q.id] = p;
@@ -331,27 +354,27 @@ function quizDraw() {
       el("input", { type: "radio", name: "qz" + i, value: String(k), checked: answers[i] === String(k), onchange: () => qzType(qzQuiz(q.id), i, String(k)) }),
       el("span", { class: "qz-letter", text: LETTERS[k] + "." }), el("span", { text: c }))));
   } else if (x.type === "num") {
-    // with directions, the answer is kept as "<number>|<direction>"
-    const parts = answers[i].split("|"), cur = () => box.value + (x.dirs ? "|" + ((dirs && (dirs.querySelector("input:checked") || {}).value) || "") : "");
-    const box = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", spellcheck: false, maxLength: 20, class: "qz-num", "aria-label": "Your answer", value: parts[0],
-      oninput: () => { const v = box.value.replace(x.dirs ? /[^0-9.]/g : /[^0-9.\-]/g, ""); if (v !== box.value) box.value = v; qzType(qzQuiz(q.id), i, cur()); } });
+    // the answer is kept as "<what was typed>|<direction picked>"; the site reads the typed text (number, unit, a direction word) when it is marked
+    const parts = (() => { const k = answers[i].lastIndexOf("|"); return k >= 0 ? [answers[i].slice(0, k), answers[i].slice(k + 1)] : [answers[i], ""]; })(), cur = () => box.value.replace(/\|/g, "") + (x.dirs ? "|" + ((dirs && (dirs.querySelector("input:checked") || {}).value) || "") : "");
+    const box = el("input", { type: "text", autocomplete: "off", spellcheck: false, maxLength: 60, class: "qz-num", "aria-label": "Your answer", placeholder: x.unit ? "number and unit" : "number", value: parts[0],
+      oninput: () => qzType(qzQuiz(q.id), i, cur()) });
     const dirs = x.dirs ? el("span", { class: "qz-dirs", role: "radiogroup", "aria-label": "Direction" }, ...x.dirs.map((d) => el("label", { class: "qz-choice" },
       el("input", { type: "radio", name: "qzd" + i, value: d, checked: parts[1] === d, onchange: () => qzType(qzQuiz(q.id), i, cur()) }), el("span", { text: d })))) : null;
-    ans = el("div", { class: "qz-numrow" }, box, x.unit ? el("span", { class: "qz-unit", text: x.unit }) : null, dirs);
+    ans = el("div", { class: "qz-numrow" }, box, dirs);
   } else {
     const box = el("textarea", { maxLength: 5000, class: "qz-text", "aria-label": "Your answer", value: answers[i], oninput: () => qzType(qzQuiz(q.id), i, box.value) });
     ans = box;
   }
   const row = el("div", { class: "dash-q qz-q" }, el("div", { class: "dash-prompt qz-prompt" }, el("span", { class: "qz-n", text: (pos + 1) + "." }), el("div", {}, formatText(x.prompt))),
-    x.imageId ? el("div", { class: "dash-media" }, el("img", { src: "/img/" + x.imageId, alt: "" })) : null, ans);
+    x.imageId ? el("div", { class: "dash-media" }, el("img", { src: "/img/" + x.imageId, alt: "" })) : null, ans, warn);
   // the question numbers: any of them can be gone to
   const strip = el("div", { class: "qz-strip", "aria-label": "Questions" }, ...order.map((qi, p) => el("button", {
     class: "qz-pn" + (p === pos ? " cur" : "") + (locked.has(qi) ? " done" : ""), text: String(p + 1), disabled: p === pos || locked.has(qi),
-    "aria-current": p === pos ? "step" : undefined, onclick: () => goTo(p) })));
-  const go = pos === order.length - 1 || next === undefined ? el("button", { class: "dash-submit", "aria-label": "Submit", onclick: (e) => quizSubmit(q.id, false, e.currentTarget) }, dashCheck()) : null;
+    "aria-current": p === pos ? "step" : undefined, onclick: () => leave(p) })));
+  const go = pos === order.length - 1 || next === undefined ? el("button", { class: "dash-submit", "aria-label": "Submit", onclick: (e) => { const b = e.currentTarget; leave(0, () => quizSubmit(q.id, false, b)); } }, dashCheck()) : null;
   card.replaceChildren(el("div", { class: "qz-top" }, head, q.draft.endsAt ? el("div", { class: "dash-clock", id: "qClock", text: clockText(qzLeft(q)) }) : null,
     el("span", { class: "cl-grow" }), el("button", { class: "qz-back", text: "Back", onclick: () => qzOpen(q.id) })), ...[intro].filter(Boolean), strip, row,
-    el("div", { class: "qz-end" }, next !== undefined ? el("button", { class: "qz-next", text: "Next", onclick: () => goTo(next) }) : null, go));
+    el("div", { class: "qz-end" }, next !== undefined ? el("button", { class: "qz-next", text: "Next", onclick: () => leave(next) }) : null, go));
 }
 // the time limit: when it runs out, what is typed is handed in
 setInterval(() => {

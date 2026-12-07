@@ -81,6 +81,9 @@ html.teacher .qz-res td, html.teacher .qz-res th { font-size: 12px; font-weight:
 html.teacher .qz-res td.qz-written { white-space: pre-wrap; min-width: 160px; max-width: 320px; overflow-wrap: anywhere; }
 html.teacher .qz-res td.qz-ok { color: #1E5E46; }
 html.teacher .qz-res td.qz-flag { background: #FDE2E1; color: #B42318; }
+html.teacher .qz-res td.qz-bad { color: #B42318; }
+html.teacher .qz-res .qz-read { font-size: 12px; color: #555; }
+html.teacher .qz-res .qz-btns { display: flex; gap: 4px; margin-top: 3px; }
 html.teacher .qz-res tr.qz-going td { color: #666666; }
 html.teacher .qz-missing { margin-top: 8px; }
 </style>
@@ -3697,26 +3700,40 @@ async function qzResults(id) {
   const rows = r.rows.slice().sort((a, b) => order(a.code).localeCompare(order(b.code)));
   const assigned = new Set([...qzt.periods.filter((p) => z.blocks.includes(p.id)).flatMap((p) => p.students.map((s) => s.code)), ...z.students]);
   const missing = [...assigned].filter((c) => !r.rows.some((x) => x.code === c && x.tries.length)).sort((a, b) => order(a).localeCompare(order(b)));
-  const cell = (q, a, ok) => {
+  // ok = the final mark (the teacher's own call when there is one); the buttons settle a flagged answer
+  const settle = async (code, t, i, ok) => {
+    try { await tapi("/api/quizmark", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quiz: id, code, n: t.n, i, ok }) }); } catch (e) { return alert(e.message); }
+    qzResults(id);
+  };
+  const cell = (q, i, t, code) => {
+    const a = t.answers[i], ok = t.marks[i], over = t.over || {}, mine = typeof over[i] === "boolean";
     if (q.type === "text") return el("td", { class: "qz-written", text: a });
-    let shown;
+    let shown, read = "";
     if (q.type === "mc") shown = a !== "" ? LETTERS[Number(a)] || a : "";
-    else { const [num, dir] = a.split("|"); shown = [num, num && q.unit, dir].filter(Boolean).join(" "); }
-    return ok ? el("td", { class: "qz-ok", text: shown + " ✓" }) : el("td", { class: "qz-flag", title: "Flagged: does not match the key", text: (shown || "(blank)") + " ⚑" });
+    else {
+      const k = a.lastIndexOf("|"), raw = (k >= 0 ? a.slice(0, k) : a).trim(), pick = k >= 0 ? a.slice(k + 1).trim() : "";
+      if (t.reads[i] === "" && !t.v2) shown = [raw, raw && q.unit, pick].filter(Boolean).join(" ");
+      else { shown = [raw, pick && !raw.toLowerCase().includes(pick.toLowerCase()) ? pick : ""].filter(Boolean).join(" "); if (t.reads[i] && t.reads[i] !== shown) read = "read as: " + t.reads[i]; }
+    }
+    const note = read ? el("div", { class: "qz-read", text: read }) : null;
+    if (mine) return el("td", { class: ok ? "qz-ok" : "qz-bad" }, (shown || "(blank)") + (ok ? " ✓ (you)" : " ✗ (you)"), note, el("div", {}, el("button", { class: "t-small", text: "Undo", onclick: () => settle(code, t, i, null) })));
+    if (ok) return el("td", { class: "qz-ok" }, shown + " ✓", note);
+    return el("td", { class: "qz-flag", title: "Flagged: does not match the key" }, (shown || "(blank)") + " ⚑", note, el("div", { class: "qz-btns" },
+      el("button", { class: "t-small", text: "Correct", onclick: () => settle(code, t, i, true) }), el("button", { class: "t-small", text: "Incorrect", onclick: () => settle(code, t, i, false) })));
   };
   const auto = z.qs.filter((q) => q.type !== "text").length;
   const trs = rows.flatMap((x) => [
     ...x.tries.map((t) => el("tr", {},
       el("td", { text: qzName(x.code) }), el("td", { text: cls[x.code] || "" }), el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }),
       el("td", { text: t.marks.filter((m) => m === true).length + " of " + auto }),
-      ...z.qs.map((q, i) => cell(q, t.answers[i], t.marks[i])))),
+      ...z.qs.map((q, i) => cell(q, i, t, x.code)))),
     ...(x.draft ? [el("tr", { class: "qz-going" }, el("td", { text: qzName(x.code) }), el("td", { text: cls[x.code] || "" }), el("td", { text: "" }),
       el("td", { colspan: String(2 + z.qs.length), text: "Working on it now (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" }))] : [])]);
   B.replaceChildren(el("div", { class: "aero-panel" },
     el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }),
       el("button", { class: "t-small", text: "Refresh", onclick: () => qzResults(id) }),
       el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
-    el("p", { class: "t-hint", text: "⚑ = flagged: a multiple choice or typed number answer that doesn't match the key (typed numbers count within 5%). Written answers are shown for you to read." }),
+    el("p", { class: "t-hint", text: "⚑ = flagged: a multiple choice or typed number answer that doesn't match the key (typed numbers count within 5%, the unit and direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read." }),
     trs.length ? el("div", { class: "qz-scroll" }, el("table", { class: "t-act t-simprog qz-res" },
       el("tr", {}, ...["Student", "Class", "Attempt", "Handed in", "Marked right"].map((t) => el("th", { text: t })),
         ...z.qs.map((q, i) => el("th", { title: q.prompt, text: (i + 1) + " (" + qzKey(q) + ")" }))),
