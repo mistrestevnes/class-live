@@ -3842,7 +3842,7 @@ async function qzResults(id) {
     el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), pdfBox,
       el("button", { class: "t-small", text: "Refresh", onclick: () => qzResults(id) }),
       el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
-    el("p", { class: "t-hint", text: "⚑ = flagged: a multiple choice or typed number answer that doesn't match the key (typed numbers count within 5%, the unit and direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read." }),
+    el("p", { class: "t-hint", text: "⚑ = flagged: a multiple choice or typed number answer that doesn't match the key (typed numbers count within 5%, a direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read." }),
     trs.length ? el("div", { class: "qz-scroll" }, el("table", { class: "t-act t-simprog qz-res" },
       el("tr", {}, ...["Student", "Class", "Attempt", "Handed in", "Marked right"].map((t) => el("th", { text: t })),
         ...z.qs.map((q, i) => el("th", { title: q.prompt, text: (i + 1) + " (" + qzKey(q) + ")" }))),

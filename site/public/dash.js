@@ -193,7 +193,7 @@ function qzAnswered(x, a) {
   if (x.type === "num") return qzMissing(x, a).length === 0;
   return a.trim() !== "";
 }
-// what a typed number answer still lacks: "number", "unit", "direction" (a light check; the site reads the answer properly when it is marked)
+// what a typed number answer still lacks: "number", "direction" (a light check; the site reads the answer properly when it is marked)
 function qzMissing(x, a) {
   const bar = String(a || "").lastIndexOf("|"), raw = bar >= 0 ? a.slice(0, bar) : String(a || ""), picked = bar >= 0 ? a.slice(bar + 1) : "";
   let t = " " + raw.toLowerCase() + " ";
@@ -203,7 +203,6 @@ function qzMissing(x, a) {
   const numWord = /\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b/;
   const m = t.match(/[+-]?(\d[\d,]*\.?\d*|\.\d+)/) || t.match(numWord);
   if (!m) out.push("number"); else t = t.replace(m[0], " ");
-  if (x.unit && !/[a-z\/\u00b0%]/.test(t.replace(/\b(to the|toward|towards|heading|going|direction|in the)\b/g, " "))) out.push("unit");
   if (x.dirs && !picked && !dirTyped) out.push("direction");
   return out;
 }
@@ -356,11 +355,11 @@ function quizDraw() {
   } else if (x.type === "num") {
     // the answer is kept as "<what was typed>|<direction picked>"; the site reads the typed text (number, unit, a direction word) when it is marked
     const parts = (() => { const k = answers[i].lastIndexOf("|"); return k >= 0 ? [answers[i].slice(0, k), answers[i].slice(k + 1)] : [answers[i], ""]; })(), cur = () => box.value.replace(/\|/g, "") + (x.dirs ? "|" + ((dirs && (dirs.querySelector("input:checked") || {}).value) || "") : "");
-    const box = el("input", { type: "text", autocomplete: "off", spellcheck: false, maxLength: 60, class: "qz-num", "aria-label": "Your answer", placeholder: x.unit ? "number and unit" : "number", value: parts[0],
+    const box = el("input", { type: "text", autocomplete: "off", spellcheck: false, maxLength: 60, class: "qz-num", "aria-label": "Your answer", value: parts[0],
       oninput: () => qzType(qzQuiz(q.id), i, cur()) });
     const dirs = x.dirs ? el("span", { class: "qz-dirs", role: "radiogroup", "aria-label": "Direction" }, ...x.dirs.map((d) => el("label", { class: "qz-choice" },
       el("input", { type: "radio", name: "qzd" + i, value: d, checked: parts[1] === d, onchange: () => qzType(qzQuiz(q.id), i, cur()) }), el("span", { text: d })))) : null;
-    ans = el("div", { class: "qz-numrow" }, box, dirs);
+    ans = el("div", { class: "qz-numrow" }, box, x.unit ? el("span", { class: "qz-unit", text: x.unit }) : null, dirs);
   } else {
     const box = el("textarea", { maxLength: 5000, class: "qz-text", "aria-label": "Your answer", value: answers[i], oninput: () => qzType(qzQuiz(q.id), i, box.value) });
     ans = box;

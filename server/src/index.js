@@ -178,7 +178,7 @@ function quizReadText(x, a) {
 function quizShow(x, a, v) {
   a = String(a == null ? "" : a).trim();
   if (x.type === "mc") { const k = Number(a); return a !== "" && Number.isInteger(k) && x.choices[k] != null ? QUIZ_LETTERS[k] + ". " + x.choices[k] : ""; }
-  if (x.type === "num") { const [n, d] = quizSplitAnswer(a), t = n.trim(); return [t, v < 2 && t && x.unit && !/[a-z]/i.test(t) ? x.unit : "", d && !t.toLowerCase().includes(d.toLowerCase()) ? d : ""].filter(Boolean).join(" "); }
+  if (x.type === "num") { const [n, d] = quizSplitAnswer(a), t = n.trim(); return [t, t && x.unit && !/[a-z]/i.test(t) ? x.unit : "", d && !t.toLowerCase().includes(d.toLowerCase()) ? d : ""].filter(Boolean).join(" "); }
   return a;
 }
 function quizKeyText(x) {
@@ -2498,7 +2498,7 @@ export class Classroom extends DurableObject {
     return json({ quiz: await this.quizView(q, stu), now: Date.now() });
   }
   // marking: multiple choice must match; a typed number counts if it is within 5% of the key; written answers are for the teacher to read (null)
-  // v2 attempts: the typed text is read as above, and a question with a unit needs that unit typed (m, meters, m/s, ... all fine)
+  // v2 attempts: the typed text is read as above; the unit is shown beside the box, so a unit typed must match (m, meters, m/s, ... all fine) but none is fine
   quizMark(x, a, v) {
     a = String(a == null ? "" : a).trim();
     if (x.type === "mc") return a !== "" && Number(a) === x.answer;
@@ -2513,7 +2513,7 @@ export class Classroom extends DurableObject {
       const r = quizReadNum(x, a);
       if (r.number == null) return false;
       if (x.dirs && r.dir !== x.dir) return false;
-      if (x.unit && quizUnitNorm(r.unit) !== quizUnitNorm(x.unit)) return false;
+      if (x.unit && r.unit && quizUnitNorm(r.unit) !== quizUnitNorm(x.unit)) return false; // the unit is shown beside the box, so none typed is fine; a different one typed is flagged
       return Math.abs(r.number - x.answer) <= Math.abs(x.answer) * 0.05 + 1e-9;
     }
     return null;
