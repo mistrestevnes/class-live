@@ -6,7 +6,7 @@
 <title>Class Live · Lesson builder</title>
 <link rel="stylesheet" href="app.css?v=69">
 <link rel="stylesheet" href="teacher.css?v=16">
-<link rel="stylesheet" href="aerolab.css?v=6">
+<link rel="stylesheet" href="aerolab.css?v=7">
 <style>
   html.builder { --edge: 16px; }
   html.builder body { overflow: hidden; }
@@ -202,7 +202,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=62"></script>
+<script src="common.js?v=63"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -526,7 +526,7 @@ function renderStage() {
   const sid = curSid();
   if (edSel && (!page.blocks.includes(edSel) || !blockShowsIn(edSel, sid))) edSel = null;
   const bg = safeColor(page.bg) || CANVAS_BG;
-  const cv = el("div", { class: "cl-canvas t-canvas", style: "background:" + bgCss(bg, bgImageOf(page, sid)) + ";color:" + autoInk(bg) });
+  const cv = el("div", { class: "cl-canvas t-canvas", style: "background:" + bgCss(bg, bgImageOf(page, sid)) + ";color:" + autoInk(bg), "data-bg": bg });
   // the student page: the page's one sim fills the whole page area
   const sims = page.blocks.filter((b) => b.type === "sim" && blockShowsIn(b, sid));
   ST.fill = sims.length === 1 ? sims[0] : null;

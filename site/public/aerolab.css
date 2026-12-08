@@ -60,37 +60,37 @@
 
 :root {
   /* surfaces */
-  --aero-stage: #0B1C15;         /* behind videos / dark canvases */
-  --aero-page: #12291F;          /* page background (deep forest) */
-  --aero-surface: #EDE9E0;       /* panels and bars: warm, dimmed off-white */
-  --aero-panel-fill: linear-gradient(180deg, #F7F4EE 0%, #DFD9CD 100%); /* large panels: a subtle top-to-bottom fade */
-  --aero-well: #F8F6F1;          /* inside text boxes and selects */
-  --aero-raised: #D2CBBD;        /* plain buttons */
-  --aero-raised-hover: #C7BFB0;
-  --aero-raised-active: #BCB3A3;
+  --aero-stage: #111113;         /* behind videos / dark canvases */
+  --aero-page: #1C1C1E;          /* page background (deep forest) */
+  --aero-surface: #2C2C2E;       /* panels and bars: warm, dimmed off-white */
+  --aero-panel-fill: linear-gradient(180deg,#303033 0%,#2C2C2E 100%); /* large panels: a subtle top-to-bottom fade */
+  --aero-well: #1C1C1E;          /* inside text boxes and selects */
+  --aero-raised: #3A3A3C;        /* plain buttons */
+  --aero-raised-hover: #48484A;
+  --aero-raised-active: #545458;
 
   /* text */
-  --aero-ink: #12291F;           /* body text */
-  --aero-ink-muted: #4A564F;     /* secondary text */
-  --aero-ink-on-dark: #E8EEEA;   /* text straight on the forest page (13:1) */
-  --aero-muted-on-dark: #AFC2B8; /* secondary text on the page (8:1) */
-  --aero-link-on-dark: #9FD3BA;
+  --aero-ink: #F5F5F7;           /* body text */
+  --aero-ink-muted: #B4B4BA;     /* secondary text */
+  --aero-ink-on-dark: #F5F5F7;   /* text straight on the forest page (13:1) */
+  --aero-muted-on-dark: #B4B4BA; /* secondary text on the page (8:1) */
+  --aero-link-on-dark: #64B0FF;
 
   /* lines */
-  --aero-line: #D6CFC2;
-  --aero-line-strong: #BEB6A7;
-  --aero-btn-border: #A89E8C;    /* plain button edge */
+  --aero-line: #48484A;
+  --aero-line-strong: #636366;
+  --aero-btn-border: #636366;    /* plain button edge */
 
   /* color, used sparingly */
-  --aero-emerald: #1E5E46;       /* primary button */
-  --aero-emerald-hover: #257052;
-  --aero-emerald-active: #12432F;
-  --aero-jade: #1E5E46;          /* links, slider and checkbox accent */
-  --aero-select: rgba(30, 94, 70, .13); /* selected / hovered table rows */
-  --aero-gold: #8A5A00;          /* warning text */
-  --aero-gold-soft: #F3E2B3;
-  --aero-disabled: #E3DFD7;
-  --aero-disabled-ink: #545D57;
+  --aero-emerald: #0A66D6;       /* primary button */
+  --aero-emerald-hover: #0B72EE;
+  --aero-emerald-active: #0954B0;
+  --aero-jade: #64B0FF;          /* links, slider and checkbox accent */
+  --aero-select: rgba(10,132,255,.22); /* selected / hovered table rows */
+  --aero-gold: #FFB340;          /* warning text */
+  --aero-gold-soft: #4A3A12;
+  --aero-disabled: #2C2C2E;
+  --aero-disabled-ink: #98989F;
 
   /* type */
   --aero-font-body: "Inter AeroLab", "Inter", system-ui, sans-serif;
@@ -102,7 +102,7 @@
   --aero-control-h: 32px;
   --aero-page-top: 28px;         /* space above the page header */
   --aero-page-bottom: 48px;      /* space below the last control, so nobody mouses to the screen edge */
-  --aero-focus: 0 0 0 2px #FFFFFF, 0 0 0 4px #12291F;
+  --aero-focus: 0 0 0 2px #1C1C1E, 0 0 0 4px #64B0FF;
 
   color-scheme: light;
 }
@@ -263,3 +263,30 @@ summary { cursor: pointer; color: var(--aero-link-on-dark); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ===== Scheme A (graphite and blue), 2026-12-08: overrides for places that had a green typed in directly ===== */
+
+.t-sview,.t-pvw-hold,#bPreview,.cl-ph,.cl-figure.size-full{background:#111113!important}
+body.cl-paged .cl-toptimer,.cl-side>.cl-sidetime{background:#111113!important}
+html.teacher .t-tabs button,html.teacher #liveView .t-tabs button{background:#3A3A3C!important;color:#F5F5F7!important}
+html.teacher .t-tabs button[aria-selected="false"]:hover:not(:disabled){background:#48484A!important}
+html.teacher .t-tabs button[aria-selected="true"],html.teacher #liveView .t-rside>.t-tabs button[aria-selected="true"]{background:var(--aero-surface)!important;color:var(--aero-ink)!important}
+.cl-dt-table thead th{background:#3A3A3C!important}
+.cl-card{color:#F5F5F7!important;border-color:#636366!important;background:var(--aero-surface)!important}
+#askBox textarea,.cl-qcard textarea{border-color:#636366!important;color:var(--aero-ink)!important;background:var(--aero-well)!important}
+.t-qrow.run,.t-eb.sel{border-color:#64B0FF!important;background:rgba(100,176,255,.15)!important}
+.t-cb.sel{outline-color:#64B0FF!important}
+.b-thumbs button[aria-pressed="true"] .b-thumb,html.teacher .t-spage:hover .t-spage-p{outline-color:#64B0FF!important}
+html.teacher #lvPage .t-roster li.on::before{background:#64B0FF!important}
+.t-pollbar>span{background:#64B0FF!important}
+.cl-option.cl-right,html.teacher #liveView .t-ctl .t-stbtn[aria-pressed="true"]{background:#64B0FF!important}
+.t-simprog td.yes,.qz-kind,.qz-pright,.qz-res td.qz-ok,.t-qrun{color:#64B0FF!important}
+#progView header label,#btView header label{color:#F5F5F7!important}
+
+/* the lesson page stays a plain white document in every scheme; lessons saved with the old cream (or white) follow it */
+.cl-canvas[data-bg="#F7F4EE" i],.cl-canvas[data-bg="#FFFFFF" i]{background-color:#FFFFFF!important;color:#1D1D1F!important;--aero-ink:#1D1D1F;--aero-ink-muted:#5A5A60;--aero-surface:#FFFFFF;--aero-well:#FFFFFF;--aero-raised:#E9E9EE;--aero-raised-hover:#DEDEE4;--aero-raised-active:#D2D2D9;--aero-line:#D8D8DE;--aero-btn-border:#BEBEC6}
+.cl-canvas[data-bg="#F7F4EE" i] .cl-option,.cl-canvas[data-bg="#FFFFFF" i] .cl-option{background:#E9E9EE;color:#1D1D1F;border-color:#BEBEC6}
+.cl-canvas[data-bg="#F7F4EE" i] .cl-letter,.cl-canvas[data-bg="#FFFFFF" i] .cl-letter{background:#D6D6DD;color:#1D1D1F}
+/* cards that had a white background typed in, next to light-on-dark text from the tokens */
+.t-lesson,.t-pq,.t-answers li,.t-fakebox,.t-pages .t-count,html.teacher .t-selfbox,html.teacher .qz-file,.cl-myans-text{background:var(--aero-well)!important;color:var(--aero-ink)}
+.cal-today{outline-color:#64B0FF!important}

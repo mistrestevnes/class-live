@@ -291,7 +291,7 @@ function formatText(src) {
 // the screen showing it, so text wraps the same way everywhere. Text sizes are canvas units too, which on a Chromebook are real pixels.
 // The page is the real Chromebook page area: 1366 x 599 px (units are Chromebook pixels). Older pages were 1600 x 900 (no cv)
 // or 1600 x 702 (cv 2); canvasify converts them once.
-const CANVAS_W = 1366, CANVAS_H = 599, CANVAS_BG = "#F7F4EE", MIN_FONT = 1, HEAD_SIZE = 55, TEXT_SIZE = 31;
+const CANVAS_W = 1366, CANVAS_H = 599, CANVAS_BG = "#FFFFFF", MIN_FONT = 1, HEAD_SIZE = 55, TEXT_SIZE = 31;
 const OLD_W = 1600, OLD_HEAD = 64, OLD_TEXT = 36;
 // width, height (and place) a new block starts at: a sim is 1020 x 599 at the left, the question fills the rest on the right
 const BLOCK_START = { heading: [1025, 94], text: [854, 239], image: [546, 342], sim: [1020, 599, 0, 0], video: [820, 461], poll: [939, 478], question: [346, 599, 1020, 0], table: [346, 110] };
@@ -304,10 +304,10 @@ const safeColor = (c) => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c || "") ? c : ""
 // dark ink on a light page, white on a dark one
 function autoInk(bg) {
   let h = safeColor(bg).slice(1);
-  if (!h) return "#12291F";
+  if (!h) return "#1D1D1F";
   if (h.length === 3) h = h.replace(/./g, "$&$&");
   const [r, g, b] = [0, 2, 4].map((i) => { const v = parseInt(h.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.22 ? "#12291F" : "#FFFFFF";
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.22 ? "#1D1D1F" : "#FFFFFF";
 }
 
 function newCanvasPage() {
