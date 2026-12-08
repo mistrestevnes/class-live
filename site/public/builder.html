@@ -985,6 +985,8 @@ function addBlock(type, cx, cy, where) {
     return;
   }
   if (type === "question") { // a new floating question starts a little up and to the left of the ones already there, so none sits exactly on top of another
+    const qd = ed.pages[0] && ed.pages[0].qdef; // the box this lesson's new questions start in, set on the first page
+    if (qd) Object.assign(b, { x: qd.x, y: qd.y, w: qd.w, h: qd.h });
     const k = Math.min(6, qFloats(page).length);
     if (k) { b.x = Math.max(0, b.x - 40 * k); b.y = Math.max(0, b.y - 40 * k); }
   }
@@ -1222,6 +1224,14 @@ function renderTools() {
           el("button", { class: "t-small", text: "▲ Earlier", disabled: at === 0, onclick: () => swapQ(-1) }),
           el("button", { class: "t-small", text: "Later ▼", disabled: at === qsOn.length - 1, onclick: () => swapQ(1) }))),
       qListField(page),
+      b.float ? (() => { // the lesson's starting box for new questions (kept on the first page)
+        const first = ed.pages[0], same = first.qdef && ["x", "y", "w", "h"].every((k) => first.qdef[k] === b[k]);
+        return el("div", { class: "cl-field" }, el("span", { text: "Where new questions start" }),
+          el("button", { class: "t-small", text: same ? "New questions start like this one ✓" : "Start new questions like this one",
+            onclick: () => { first.qdef = { x: b.x, y: b.y, w: b.w, h: b.h }; changed(); renderTools(); } }),
+          first.qdef ? el("button", { class: "t-small", style: "margin-left:6px", text: "Back to the standard box", onclick: () => { delete first.qdef; changed(); renderTools(); } }) : null,
+          el("p", { class: "t-hint", text: first.qdef ? "New questions in this lesson start with this size, shape and place. Questions already there don't change." : "New questions start at the standard size and place. Move and resize this one, then press the button." }));
+      })() : null,
       el("label", { class: "cl-field" }, el("span", { text: "Kind of answer" }),
         el("select", { onchange: (e) => { b.kind = e.target.value; if (b.kind === "mc" && !(b.options || []).length) b.options = ["", ""]; changed(); renderStage(); } },
           el("option", { value: "text", text: "Written answer", selected: b.kind !== "mc" }),

@@ -1984,7 +1984,9 @@ function sideQuestions(page) {
           el("div", { class: "t-gcprev-k", text: "Group chat · " + (b.writeMin || 2) + " min writing, " + (b.chatMin || 5) + " min talking" + (mine ? " · running" : "") }),
           el("div", { class: "t-gcprev-q", style: "white-space:pre-wrap" }, (b.prompt || "").trim() ? formatText(b.prompt) : "(No question typed yet)")),
         mine ? el("button", { class: "t-greenbtn", text: "Group chat running" + many + " · open it", onclick: () => { gcShow = true; gcKey = ""; renderGcT(); } })
-          : el("button", { class: "t-redbtn", text: (done ? "Run group chat again" : "Start group chat") + many, disabled: !!gcWhy || !(b.prompt || "").trim(), title: gcWhy,
+          : el("button", { class: "t-small", text: "Show groups", disabled: !!gcWhy, title: gcWhy || "See who is in which group and change it before you start",
+            onclick: () => gcOpen({ prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, blockId: b.id }) }),
+        mine ? null : el("button", { class: "t-redbtn", text: (done ? "Run group chat again" : "Start group chat") + many, disabled: !!gcWhy || !(b.prompt || "").trim(), title: gcWhy,
             onclick: () => gcOpen({ prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, blockId: b.id }) }));
     }
     // a question students haven't seen yet (or one waiting for its timer) pulses until it is opened
