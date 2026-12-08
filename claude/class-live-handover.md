@@ -164,6 +164,8 @@ The full roadmap is the "Class Live roadmap" document in the Class Live project 
 9. Possibility (Joseph, 2026-12-08, not decided, needs "go"): each question gets its own thread where students comment and ask questions, maybe opening in its own window.
 10. Joseph asked (2026-12-08) to see each student's response as they type and every group chat; I asked him 3 numbered questions, waiting for answers.
 
+11. Joseph (2026-12-08, 4:48 PM): wants everyone's responses AND group chats archived so he can see them after a chat closes. Not built; waiting for "go". Joseph also said not to build the live response view, question threads or this until he says go. Existing: group chats are saved in Past lessons (answers, votes, finals); I have not yet verified that every student's written answers and the full chat text show there for every phase.
+
 ## Testing setup used so far
 Local tests: `npx wrangler dev --local --port 8787 --persist-to <tmp dir>` in `server/` runs the Worker (setup with POST /api/setup, then drive it with /api/t, /api/s, /api/screen), plus a small static server for `site/public` (clean URLs, `.html` fallback) that proxies /api, /img, /video, /doc and /sim to the Worker, and Playwright against that. The student page can also be driven without a Worker with `index.html?preview` and `postMessage({clPreview: state})`. To check WYSIWYG, measure the same items in the builder stage and in Preview's Chromebook view (sizes, fonts) and compare. It lives in /tmp and won't carry over. Question block ids must match `/^[a-z0-9]{4,16}$/`.
 
