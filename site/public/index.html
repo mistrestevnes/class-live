@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live</title>
-<link rel="stylesheet" href="app.css?v=70">
+<link rel="stylesheet" href="app.css?v=71">
 <link rel="stylesheet" href="aerolab.css?v=8">
 <link rel="stylesheet" href="fonts.css?v=1">
 <link rel="stylesheet" href="dash.css?v=5">
@@ -157,6 +157,7 @@
         </div>
         <div class="cl-gc-write" id="gcWrite" hidden>
           <div class="cl-ask-prompt" id="gcPrompt"></div>
+          <div id="gcRef"></div>
           <textarea id="gcText" rows="6" aria-label="Your answer"></textarea>
           <div class="cl-ask-foot"><span id="gcNote" class="aero-muted"></span><button class="aero-btn-primary" id="gcSubmit">Submit</button></div>
         </div>
@@ -1049,7 +1050,7 @@ $("fbBtn").onclick = () => { $("fbBox").hidden = false; $("fbList")._key = null;
 $("fbClose").onclick = () => { $("fbBox").hidden = true; renderFb(); };
 
 // ---------- group chat: write your own answer, then talk it over with a small group under made-up names
-let gcId = null, gcPhase = "", gcDirty = false, gcSaveTimer = null, gcTick = null, gcMsgKey = "", gcRespKey = "";
+let gcSeen = "", gcId = null, gcPhase = "", gcDirty = false, gcSaveTimer = null, gcTick = null, gcMsgKey = "", gcRespKey = "";
 // the group chat is a window over the page (the sim stays visible): drag it by the top bar, resize from the corner, or minimize it
 const gcRects = { write: null, chat: null };
 let gcCur = "", gcMini = false;
@@ -1093,42 +1094,57 @@ function gcPlace(phase) {
 }
 function gcSendDraft(submit) {
   clearTimeout(gcSaveTimer);
-  link.send({ t: submit ? "gcSubmit" : "gcResp", text: $("gcText").value });
+  link.send({ t: state.gc && state.gc.phase === "final" ? (submit ? "gcFinalSubmit" : "gcFinal") : (submit ? "gcSubmit" : "gcResp"), text: $("gcText").value });
   gcDirty = false;
 }
 function gcClock() {
   const g = state.gc; if (!g) return;
   const left = Math.max(0, Math.ceil((g.endsAt - serverNow()) / 1000));
-  $("gcTime").textContent = (g.phase === "write" ? "Writing " : "Talking ") + clock(left);
+  const lab = { write: "Writing ", chat: "Talking " }[g.phase] || "";
+  $("gcTime").textContent = g.phase === "result" ? "" : lab + clock(left);
 }
 function renderGc() {
   const g = state.gc;
   $("gc").hidden = !g;
   if (!g) { gcId = null; gcPhase = ""; clearInterval(gcTick); gcTick = null; $("gcConfBox").hidden = true; return; }
-  if (g.id !== gcId) { gcId = g.id; gcPhase = ""; gcMsgKey = ""; gcRespKey = ""; $("gcText").value = g.mine.text || ""; $("gcIn").value = ""; $("gcConfBox").hidden = true; gcDirty = false; }
+  if (g.id !== gcId) { gcId = g.id; gcSeen = ""; gcPhase = ""; gcMsgKey = ""; gcRespKey = ""; $("gcText").value = g.mine.text || ""; $("gcIn").value = ""; $("gcConfBox").hidden = true; gcDirty = false; }
   if (!gcTick) gcTick = setInterval(gcClock, 500);
   gcClock();
   $("gcMe").textContent = "Your name here: " + g.alias + " · " + g.size + " in your group";
-  const writing = g.phase === "write";
+  const fin = g.phase === "final", writing = g.phase === "write" || fin;
+  if (gcSeen !== g.phase) { gcSeen = g.phase; if (fin) { $("gcText").value = g.mine.text || ""; gcDirty = false; } gcRespKey = ""; }
   $("gcWrite").hidden = !writing; $("gcChat").hidden = writing;
-  $("gcConfBtn").hidden = writing; $("gcTitle").textContent = writing ? "Your answer" : "Group chat";
+  $("gcConfBtn").hidden = writing; $("gcTitle").textContent = g.phase === "write" ? "Your answer" : fin ? "Your final version" : { vote: "Vote", fvote: "Final vote", result: "Result" }[g.phase] || "Group chat";
   gcPlace(writing ? "write" : "chat");
   if (writing) {
-    $("gcPrompt").textContent = g.prompt;
+    $("gcPrompt").textContent = fin ? "Write your own final version, using the votes and your group's answers. " + g.prompt : g.prompt;
+    const ref = $("gcRef");
+    if (fin) {
+      const tl = g.tally || {};
+      ref.replaceChildren(...(g.resp || []).map((r) => el("div", { class: "cl-gc-card" + (r.mine ? " mine" : "") },
+          el("div", { class: "cl-gc-num", text: "Answer " + r.n + (r.mine ? " (yours)" : "") + " · " + (tl[r.n] || 0) + " vote" + ((tl[r.n] || 0) === 1 ? "" : "s") }), el("div", { text: r.text }))),
+        el("div", { class: "aero-muted", text: (tl[0] || 0) + " voted to use ideas from several answers." }));
+    } else ref.replaceChildren();
     const ta = $("gcText");
     if (g.mine.text && !ta.value && !gcDirty && document.activeElement !== ta) ta.value = g.mine.text;
     $("gcSubmit").textContent = g.mine.done && !gcDirty ? "Submitted ✓" : "Submit";
-    $("gcNote").textContent = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "When time is up, what you wrote is shared with your group. Nobody sees your name.";
+    $("gcNote").textContent = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : fin ? "When time is up, your final version goes to a vote in your group. Nobody sees your name." : "When time is up, what you wrote is shared with your group. Nobody sees your name.";
     return;
   }
   if (gcPhase !== "chat") { gcPhase = "chat"; setTimeout(() => $("gcIn").focus(), 50); }
   $("gcPrompt2").textContent = g.prompt;
-  const rk = JSON.stringify(g.resp);
+  const rk = JSON.stringify([g.phase, g.resp, g.myVote, g.tally]);
   if (rk !== gcRespKey) {
     gcRespKey = rk;
-    $("gcResp").replaceChildren(...(g.resp.length ? g.resp.map((r) => el("div", { class: "cl-gc-card" + (r.mine ? " mine" : "") },
-      el("div", { class: "cl-gc-num", text: "Answer " + r.n + (r.mine ? " (yours)" : "") }), el("div", { text: r.text })))
-      : [el("div", { class: "aero-muted", text: "Nobody in your group shared an answer." })]));
+    const voting = g.phase === "vote" || g.phase === "fvote", tl = g.tally || {}, finals = g.phase === "fvote" || g.phase === "result";
+    const head = { vote: "Vote for the answer that is the best start for the final answer, or for using ideas from several.", fvote: "Vote for the best final version (not your own).", result: "The vote on the final versions." }[g.phase];
+    $("gcResp").replaceChildren(...(head ? [el("div", { class: "cl-gc-h", text: head })] : []),
+      ...(g.resp.length ? g.resp.map((r) => el("div", { class: "cl-gc-card" + (r.mine ? " mine" : "") + (g.myVote === r.n ? " voted" : "") },
+        el("div", { class: "cl-gc-num", text: (finals ? "Final version " : "Answer ") + r.n + (r.mine ? " (yours)" : "") + (g.phase === "result" ? " · " + (tl[r.n] || 0) + " vote" + ((tl[r.n] || 0) === 1 ? "" : "s") : "") }), el("div", { text: r.text }),
+        voting && !r.mine ? el("button", { class: g.myVote === r.n ? "aero-btn-primary" : "", text: g.myVote === r.n ? "Your vote ✓" : "Vote for this one", onclick: () => { link.send({ t: "gcVote", n: r.n }); if (state.gc) state.gc.myVote = r.n; gcRespKey = ""; renderGc(); } }) : null))
+        : [el("div", { class: "aero-muted", text: finals ? "Nobody in your group wrote a final version." : "Nobody in your group shared an answer." })]),
+      g.phase === "vote" ? el("button", { class: g.myVote === 0 ? "aero-btn-primary" : "", text: g.myVote === 0 ? "Your vote: use ideas from several ✓" : "Use ideas from several answers", onclick: () => { link.send({ t: "gcVote", n: 0 }); if (state.gc) state.gc.myVote = 0; gcRespKey = ""; renderGc(); } }) : null,
+      g.phase === "result" ? el("div", { class: "aero-muted", text: (g.tally || {})[0] ? "" : "Your teacher will end the group chat." }) : null);
   }
   const mk = JSON.stringify(g.msgs) + g.muted;
   if (mk !== gcMsgKey) {

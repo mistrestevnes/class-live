@@ -515,3 +515,6 @@ body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
 
 /* the teacher's preview: a tag on each of two or more cards floating over the page */
 .cl-qtag { position: absolute; left: 10px; bottom: 8px; z-index: 3; padding: 2px 10px; border-radius: 5px; background: #2B6DE0; color: #FFFFFF; font: 700 15px/1.3 Helvetica, Arial, sans-serif; pointer-events: none; }
+.cl-gc-card.voted { outline: 3px solid #2B6DE0; }
+.cl-gc-card button { margin-top: 8px; }
+#gcRef { max-height: 140px; overflow: auto; margin-bottom: 8px; }

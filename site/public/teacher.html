@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
-<link rel="stylesheet" href="app.css?v=70">
+<link rel="stylesheet" href="app.css?v=71">
 <link rel="stylesheet" href="teacher.css?v=47">
 <link rel="stylesheet" href="aerolab.css?v=8">
 <link rel="stylesheet" href="fonts.css?v=1">
@@ -2923,7 +2923,9 @@ async function showPast(id) {
           const flags = (g.conf || []).filter((x) => x.g === n);
           return el("div", { class: "t-sqitem" },
             el("div", { style: "font-weight:700", text: "Group " + n + ": " + mem.map((c) => (g.alias[c] || "?") + " = " + who(c)).join(", ") }),
-            ...ans.map((c, i) => el("div", { style: "padding:2px 0", text: "Answer " + (i + 1) + " · " + who(c) + ": " + g.resp[c].text })),
+            ...ans.map((c, i) => el("div", { style: "padding:2px 0", text: "Answer " + (i + 1) + " · " + who(c) + ": " + g.resp[c].text + (g.vote ? "  [" + mem.filter((m) => g.vote[m] === i + 1).length + " votes]" : "") })),
+            g.vote && Object.keys(g.vote).some((m) => g.groups[m] === n) ? el("div", { style: "padding:2px 0", text: mem.filter((m) => g.vote[m] === 0).length + " voted to use ideas from several answers" }) : null,
+            ...(((g.forder && g.forder[n]) || []).map((c, i) => el("div", { style: "padding:2px 0", text: "Final version " + (i + 1) + " · " + who(c) + ": " + g.final[c].text + "  [" + mem.filter((m) => (g.vote2 || {})[m] === i + 1).length + " votes]" }))),
             ...msgs.map((m) => el("div", { style: "padding:2px 0" + (m.hidden ? ";opacity:.5" : ""), text: (g.alias[m.code] || "?") + " (" + who(m.code) + "): " + m.text + (m.hidden ? " [hidden]" : "") })),
             ...flags.map((x) => el("div", { style: "color:#B00020", text: "Did not understand: " + who(x.code) + (x.text ? " · " + x.text : "") })));
         })));
@@ -3133,7 +3135,7 @@ function gcDrawSetup() {
       el("label", { text: "Writing time (minutes) " }, el("input", { type: "number", min: "1", max: "30", step: "0.5", value: String(d.writeMin), style: "width:70px", oninput: (e) => { d.writeMin = Number(e.target.value); } })),
       el("label", { text: "Talking time (minutes) " }, el("input", { type: "number", min: "1", max: "60", step: "0.5", value: String(d.chatMin), style: "width:70px", oninput: (e) => { d.chatMin = Number(e.target.value); } })),
       el("button", { class: "t-small", text: "Make the groups again", onclick: () => { d.codes = blockStudents().filter((x) => x.connected).map((x) => x.code); d.groups = gcMakeGroups(d.codes); gcDrawSetup(); } })),
-    el("p", { class: "t-hint", style: "margin:0", text: d.codes.length + " students signed in, in " + nG + " groups. " + (d.codes.length ? "" : "Nobody is signed in yet. ") + "The groups are random. Anyone who signs in later joins the smallest group." }),
+    el("p", { class: "t-hint", style: "margin:0", text: d.codes.length + " students signed in, in " + nG + " groups. " + (d.codes.length ? "" : "Nobody is signed in yet. ") + "The groups are random and only include students who are signed in now. Anyone who signs in later is not in the chat (mark them absent)." }),
     el("div", { class: "t-gcgrid" }, ...Array.from({ length: nG }, (_, i) => memberBox(i + 1))),
     el("div", { class: "t-row", style: "justify-content:flex-end" },
       el("button", { class: "aero-btn-primary", text: "Start group chat", disabled: !d.codes.length, onclick: () => {
@@ -3153,7 +3155,7 @@ function renderGcT() {
   btn.textContent = "Group chat" + (conf ? " · " + conf + " ⚑" : " (running)");
   if (!gcShow) { ov.hidden = true; return; }
   ov.hidden = false;
-  const key = JSON.stringify([g.phase, g.groups, g.resp, g.msgs, g.muted, g.conf, g.order, g.writeEndsAt, g.chatEndsAt, Object.keys(names).length]);
+  const key = JSON.stringify([g.phase, g.groups, g.resp, g.msgs, g.muted, g.conf, g.order, g.writeEndsAt, g.chatEndsAt, g.phaseEndsAt, g.vote, g.vote2, g.final, g.forder, Object.keys(names).length]);
   if (key === gcKey) return;
   gcKey = key;
   // keep each group's scroll place (stick to the end when it was at the end)
@@ -3165,7 +3167,12 @@ function renderGcT() {
     const mem = Object.keys(g.groups).filter((c) => g.groups[c] === n).sort((a, b) => gcWho(a).localeCompare(gcWho(b)));
     const flagged = new Set((g.conf || []).filter((x) => x.g === n).map((x) => x.code));
     const msgs = g.msgs.filter((m) => m.g === n);
-    const answers = g.phase === "write" ? mem.map((c) => ({ c, t: (g.resp[c] || {}).text || "" })) : (g.order[n] || []).map((c) => ({ c, t: g.resp[c].text }));
+    const ph = g.phase, tallyOf = (votes) => { const o = {}; for (const [c, v] of Object.entries(votes || {})) if (g.groups[c] === n) o[v] = (o[v] || 0) + 1; return o; };
+    const t1 = tallyOf(g.vote), t2 = tallyOf(g.vote2);
+    const answers = ph === "write" ? mem.map((c) => ({ c, t: (g.resp[c] || {}).text || "" }))
+      : ph === "final" ? mem.map((c) => ({ c, t: ((g.final || {})[c] || {}).text || "", fin: true }))
+      : ph === "fvote" || ph === "result" ? ((g.forder || {})[n] || []).map((c, i) => ({ c, t: g.final[c].text, fin: true, votes: t2[i + 1] || 0, shown: ph !== "final" }))
+      : (g.order[n] || []).map((c, i) => ({ c, t: g.resp[c].text, votes: ph === "vote" ? (t1[i + 1] || 0) : null }));
     return el("div", { class: "t-gccard" },
       el("h3", { text: "Group " + n + " · " + mem.length + " students" }),
       el("div", { class: "t-gcmems" }, ...mem.map((c) => el("span", { class: "t-gcmem" + (g.muted[c] ? " muted" : "") + (flagged.has(c) ? " flag" : "") },
@@ -3173,8 +3180,9 @@ function renderGcT() {
         el("button", { class: "t-small", text: g.muted[c] ? "Unmute" : "Mute", onclick: () => link.send({ t: "gcMute", code: c, on: !g.muted[c] }) })))),
       ...((g.conf || []).filter((x) => x.g === n).map((x) => el("div", { class: "t-gcconf", text: "⚑ " + gcWho(x.code) + " does not understand" + (x.text ? ": " + x.text : "") }))),
       el("div", { class: "t-gcans", "data-gcs": "a" + n },
-        ...answers.map((a, i) => el("div", { class: "t-gcrow" }, el("b", { text: (g.phase === "write" ? gcWho(a.c) : "Answer " + (i + 1) + " · " + gcWho(a.c)) + ": " }), a.t || "(nothing yet)"))),
-      g.phase === "write" ? null : el("div", { class: "t-gcmsgs", "data-gcs": "m" + n },
+        ...answers.map((a, i) => el("div", { class: "t-gcrow" }, el("b", { text: (ph === "write" || ph === "final" ? gcWho(a.c) : (a.fin ? "Final version " : "Answer ") + (i + 1) + " · " + gcWho(a.c)) + (a.votes != null ? " · " + a.votes + " vote" + (a.votes === 1 ? "" : "s") : "") + ": " }), a.t || "(nothing yet)")),
+        ph === "vote" || ph === "final" ? el("div", { class: "t-hint", text: (t1[0] || 0) + " voted to use ideas from several answers." }) : null),
+      ph === "write" || ph === "final" ? null : el("div", { class: "t-gcmsgs", "data-gcs": "m" + n },
         ...(msgs.length ? msgs.map((m) => m.sys ? el("div", { class: "t-gcsys", text: "(the group was told someone does not understand something)" })
           : el("div", { class: "t-gcrow" + (m.hidden ? " hid" : "") },
             el("b", { text: g.alias[m.code] + " (" + gcWho(m.code) + "): " }), m.text,
@@ -3183,11 +3191,11 @@ function renderGcT() {
   ov.replaceChildren(
     el("div", { class: "t-gchead" },
       el("h2", { text: "Group chat", style: "margin:0" }),
-      el("span", {}, el("b", { text: g.phase === "write" ? "Writing · " : "Talking · " }), gcTimeEl, g.phase === "write" ? " · " + submitted + " of " + Object.keys(g.groups).length + " have written something" : ""),
+      el("span", {}, el("b", { text: ({ write: "Writing · ", chat: "Talking · ", vote: "Voting on answers · ", final: "Final versions · ", fvote: "Voting on final versions · ", result: "Result" })[g.phase] }), g.phase === "result" ? null : gcTimeEl, g.phase === "write" ? " · " + submitted + " of " + Object.keys(g.groups).length + " have written something" : g.phase === "final" ? " · " + Object.values(g.final || {}).filter((x) => x.text.trim()).length + " of " + Object.keys(g.groups).length + " have written something" : ""),
       el("span", { class: "cl-grow" }),
       el("button", { class: "t-small", text: "−30 seconds", onclick: () => link.send({ t: "gcMore", seconds: -30 }) }),
       el("button", { class: "t-small", text: "+1 minute", onclick: () => link.send({ t: "gcMore", seconds: 60 }) }),
-      g.phase === "write" ? el("button", { class: "t-small", text: "Start talking now", onclick: () => link.send({ t: "gcChatNow" }) }) : null,
+      g.phase === "result" ? null : el("button", { class: "t-small", text: ({ write: "Start talking now", chat: "Start voting now", vote: "Start final versions now", final: "Start final vote now", fvote: "Show the result now" })[g.phase], onclick: () => link.send({ t: "gcNext" }) }),
       el("button", { class: "t-small", text: "End group chat", onclick: () => { if (confirm("End the group chat for everyone? It is saved in Past lessons.")) link.send({ t: "gcEnd" }); } }),
       el("button", { class: "t-small", text: "Back to class", onclick: () => { gcShow = false; $("gcOv").hidden = true; } })),
     el("p", { class: "t-hint", style: "margin:0", text: "Prompt: " + g.prompt }),
@@ -3198,7 +3206,7 @@ function renderGcT() {
 function gcClockT() {
   const g = gcLive(), e = document.getElementById("gcClock");
   if (!g || !e) return;
-  const left = Math.max(0, Math.ceil(((g.phase === "write" ? g.writeEndsAt : g.chatEndsAt) - teacherNow()) / 1000));
+  const left = Math.max(0, Math.ceil(((g.phase === "write" ? g.writeEndsAt : g.phase === "chat" ? g.chatEndsAt : g.phaseEndsAt) - teacherNow()) / 1000));
   e.textContent = fmt(left);
 }
 setInterval(gcClockT, 500);

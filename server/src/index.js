@@ -1606,7 +1606,7 @@ export class Classroom extends DurableObject {
         if (!Object.keys(groups).length) return;
         const writeSec = Math.max(30, Math.min(Number(msg.writeSec) || 120, 1800)), chatSec = Math.max(60, Math.min(Number(msg.chatSec) || 300, 3600));
         const now = Date.now();
-        this.live.gc = { id: rid(8), prompt, blockId: String(msg.blockId || "").slice(0, 16), startedAt: now, writeSec, chatSec, phase: "write", writeEndsAt: now + writeSec * 1000, chatEndsAt: 0,
+        this.live.gc = { id: rid(8), prompt, blockId: String(msg.blockId || "").slice(0, 16), startedAt: now, writeSec, chatSec, voteSec: 60, finalSec: writeSec, phase: "write", writeEndsAt: now + writeSec * 1000, chatEndsAt: 0, phaseEndsAt: 0, vote: {}, final: {}, vote2: {}, forder: {},
           groups, alias: this.gcAliases(Object.keys(groups)), resp: {}, order: {}, msgs: [], muted: {}, conf: [] };
         await this.ctx.storage.put("live", this.live);
         await this.setAlarms();
@@ -1620,11 +1620,20 @@ export class Classroom extends DurableObject {
         await this.setAlarms();
         break;
       }
+      // on to the next step now (talking, voting, final versions, final vote, result, end)
+      case "gcNext": {
+        const g = this.live && this.live.gc;
+        if (!g || g.phase === "ended") return;
+        this.gcNext();
+        await this.ctx.storage.put("live", this.live);
+        await this.setAlarms();
+        break;
+      }
       // more or less time for the part that is running
       case "gcMore": {
         const g = this.live && this.live.gc;
-        if (!g || g.phase === "ended") return;
-        const sec = Math.max(-600, Math.min(Number(msg.seconds) || 60, 600)), now = Date.now(), k = g.phase === "write" ? "writeEndsAt" : "chatEndsAt";
+        if (!g || g.phase === "ended" || g.phase === "result") return;
+        const sec = Math.max(-600, Math.min(Number(msg.seconds) || 60, 600)), now = Date.now(), k = g.phase === "write" ? "writeEndsAt" : g.phase === "chat" ? "chatEndsAt" : "phaseEndsAt";
         g[k] = sec > 0 ? Math.max(g[k], now) + sec * 1000 : Math.max(now + 5000, g[k] + sec * 1000);
         await this.ctx.storage.put("live", this.live);
         await this.setAlarms();
@@ -1746,22 +1755,7 @@ export class Classroom extends DurableObject {
     codes.forEach((c, i) => { out[c] = all[i % all.length] + (i >= all.length ? String(Math.floor(i / all.length) + 1) : ""); });
     return out;
   }
-  // a student who signs in after the groups were made joins the smallest group, with a name of their own
-  gcEnsure(code) {
-    const g = this.live && this.live.gc;
-    if (!g || g.phase === "ended" || g.groups[code]) return;
-    const size = {};
-    for (const n of Object.values(g.groups)) size[n] = (size[n] || 0) + 1;
-    const ns = Object.keys(size).map(Number);
-    if (!ns.length) return;
-    ns.sort((a, b) => size[a] - size[b] || a - b);
-    g.groups[code] = ns[0];
-    const used = new Set(Object.values(g.alias));
-    let a = "", tries = 0;
-    do { a = GC_ADJ[Math.floor(Math.random() * GC_ADJ.length)] + GC_ANI[Math.floor(Math.random() * GC_ANI.length)]; } while (used.has(a) && ++tries < 200);
-    g.alias[code] = a;
-    this.ctx.waitUntil(this.ctx.storage.put("live", this.live));
-  }
+  // only students who were signed in when the groups were made are in the chat; a student who signs in later is not added (the teacher marks them absent)
   // the writing time is over: each group's answers get a number (in a mixed order, so a number says nothing about who wrote it)
   gcStartChat() {
     const g = this.live.gc;
@@ -1781,10 +1775,53 @@ export class Classroom extends DurableObject {
     (this.live.gcDone ||= []).push(g);
     this.live.gc = null;
   }
+  // the group chat steps: write, talk (read everyone's answers), vote on the best answer, write a final version, vote on the final versions, result
+  gcEnd(g) { return g.phase === "write" ? g.writeEndsAt : g.phase === "chat" ? g.chatEndsAt : g.phase === "result" ? 0 : g.phaseEndsAt; }
+  gcNext() {
+    const g = this.live.gc, now = Date.now();
+    if (!g) return;
+    if (g.phase === "write") this.gcStartChat();
+    else if (g.phase === "chat") { g.phase = "vote"; g.phaseEndsAt = now + (g.voteSec || 60) * 1000; }
+    else if (g.phase === "vote") { g.phase = "final"; g.phaseEndsAt = now + (g.finalSec || g.writeSec) * 1000; }
+    else if (g.phase === "final") {
+      g.phase = "fvote"; g.phaseEndsAt = now + (g.voteSec || 60) * 1000; g.forder = {};
+      const by = {};
+      for (const [c, n] of Object.entries(g.groups)) (by[n] ||= []).push(c);
+      for (const [n, codes] of Object.entries(by)) {
+        const list = codes.filter((c) => g.final[c] && g.final[c].text.trim());
+        for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+        g.forder[n] = list;
+      }
+    }
+    else if (g.phase === "fvote") { g.phase = "result"; g.phaseEndsAt = 0; }
+    else if (g.phase === "result") this.gcFinish();
+  }
+  gcTally(g, votes, n) {
+    const out = {};
+    for (const [c, v] of Object.entries(votes || {})) if (g.groups[c] === n) out[v] = (out[v] || 0) + 1;
+    return out;
+  }
+  async saveGcFinal(msg, stu) {
+    const g = this.gcStudent(stu, msg);
+    if (!g || g.phase !== "final" || Date.now() > g.phaseEndsAt + 5000) return;
+    (g.final ||= {})[stu.name] = { text: String(msg.text || "").slice(0, 2000), at: Date.now(), done: !!msg.submit };
+    await this.ctx.storage.put("live", this.live);
+    this.broadcast({ teachersOnly: true });
+  }
+  // a vote for an answer by its number (0: use ideas from several answers, first vote only); not for your own
+  async saveGcVote(msg, stu) {
+    const g = this.gcStudent(stu, msg);
+    if (!g || (g.phase !== "vote" && g.phase !== "fvote")) return;
+    const first = g.phase === "vote", n = g.groups[stu.name], list = (first ? g.order : g.forder || {})[n] || [];
+    const v = Math.round(Number(msg.n));
+    if (!Number.isFinite(v) || v < (first ? 0 : 1) || v > list.length || (v >= 1 && list[v - 1] === stu.name)) return;
+    ((first ? (g.vote ||= {}) : (g.vote2 ||= {})))[stu.name] = v;
+    await this.ctx.storage.put("live", this.live);
+    this.broadcast();
+  }
   gcStudent(stu, msg) {
     const g = this.live && this.live.gc;
-    if (!stu || !g || g.phase === "ended" || !this.inBlock(stu)) return null;
-    this.gcEnsure(stu.name);
+    if (!stu || !g || g.phase === "ended" || !this.inBlock(stu) || !g.groups[stu.name]) return null;
     return g;
   }
   async saveGcResp(msg, stu) {
@@ -1796,7 +1833,7 @@ export class Classroom extends DurableObject {
   }
   async saveGcMsg(msg, stu) {
     const g = this.gcStudent(stu, msg);
-    if (!g || g.phase !== "chat" || g.muted[stu.name]) return;
+    if (!g || !["chat", "vote", "fvote", "result"].includes(g.phase) || g.muted[stu.name]) return;
     const text = String(msg.text || "").replace(/\s+/g, " ").trim().slice(0, 300);
     if (!text) return;
     const now = Date.now(), last = (this._gcLast ||= {})[stu.name] || 0;
@@ -1823,15 +1860,22 @@ export class Classroom extends DurableObject {
   // what one student may see of the group chat: their own group only, made-up names only
   gcFor(stu) {
     const g = this.live && this.live.gc;
-    if (!g || !stu || !this.inBlock(stu) || g.phase === "ended") return null;
-    this.gcEnsure(stu.name);
+    if (!g || !stu || !this.inBlock(stu) || g.phase === "ended" || !g.groups[stu.name]) return null;
     const n = g.groups[stu.name], alias = g.alias[stu.name];
     const mine = g.resp[stu.name];
     const members = Object.values(g.groups).filter((x) => x === n).length;
-    const out = { id: g.id, phase: g.phase, prompt: g.prompt, endsAt: g.phase === "write" ? g.writeEndsAt : g.chatEndsAt, alias, size: members,
-      mine: { text: mine ? mine.text : "", done: !!(mine && mine.done) }, muted: !!g.muted[stu.name] };
-    if (g.phase === "chat") {
-      out.resp = (g.order[n] || []).map((c, i) => ({ n: i + 1, text: g.resp[c].text, mine: c === stu.name }));
+    const fin = (g.final || {})[stu.name], ph = g.phase;
+    const out = { id: g.id, phase: ph, prompt: g.prompt, endsAt: this.gcEnd(g), alias, size: members,
+      mine: ph === "final" ? { text: fin ? fin.text : "", done: !!(fin && fin.done) } : { text: mine ? mine.text : "", done: !!(mine && mine.done) }, muted: !!g.muted[stu.name] };
+    if (ph !== "write") {
+      const finals = ph === "fvote" || ph === "result";
+      const ord = finals ? (g.forder || {})[n] || [] : g.order[n] || [], src = finals ? g.final : g.resp;
+      out.resp = ord.map((c, i) => ({ n: i + 1, text: src[c].text, mine: c === stu.name }));
+      if (ph === "vote" || ph === "fvote") out.myVote = ((ph === "vote" ? g.vote : g.vote2) || {})[stu.name] ?? null;
+      if (ph === "final") out.tally = this.gcTally(g, g.vote, n);
+      if (ph === "result") out.tally = this.gcTally(g, g.vote2, n);
+    }
+    if (["chat", "vote", "fvote", "result"].includes(ph)) {
       out.msgs = g.msgs.filter((m) => m.g === n && !m.hidden).slice(-150).map((m) => m.sys ? { id: m.id, sys: true, text: m.text, at: m.at }
         : { id: m.id, alias: g.alias[m.code] || "", text: m.text, mine: m.code === stu.name, at: m.at });
     }
@@ -2851,6 +2895,9 @@ export class Classroom extends DurableObject {
     if (msg.t === "sqSend") return this.saveSq(msg, stu);
     if (msg.t === "gcResp") return this.saveGcResp(msg, stu);
     if (msg.t === "gcSubmit") return this.saveGcResp({ ...msg, submit: true }, stu);
+    if (msg.t === "gcFinal") return this.saveGcFinal(msg, stu);
+    if (msg.t === "gcFinalSubmit") return this.saveGcFinal({ ...msg, submit: true }, stu);
+    if (msg.t === "gcVote") return this.saveGcVote(msg, stu);
     if (msg.t === "gcMsg") return this.saveGcMsg(msg, stu);
     if (msg.t === "gcConf") return this.saveGcConf(msg, stu);
     if (msg.t === "act") return this.saveAct(msg, stu);
@@ -3121,8 +3168,7 @@ export class Classroom extends DurableObject {
     const a = this.live && this.live.ask;
     if (a && !a.paused) t.push(a.endsAt + ASK_GRACE); // close the question once its time is up
     const gc = this.live && this.live.gc;
-    if (gc && gc.phase === "write") t.push(gc.writeEndsAt);
-    if (gc && gc.phase === "chat") t.push(gc.chatEndsAt);
+    if (gc && gc.phase !== "result" && gc.phase !== "ended") t.push(this.gcEnd(gc));
     if (t.length) await this.ctx.storage.setAlarm(Math.min(...t));
     else await this.ctx.storage.deleteAlarm();
   }
@@ -3166,8 +3212,7 @@ export class Classroom extends DurableObject {
       }
     }
     const gc = this.live && this.live.gc;
-    if (gc && gc.phase === "write" && Date.now() >= gc.writeEndsAt - 500) { this.gcStartChat(); await this.ctx.storage.put("live", this.live); }
-    else if (gc && gc.phase === "chat" && Date.now() >= gc.chatEndsAt - 500) { this.gcFinish(); await this.ctx.storage.put("live", this.live); }
+    if (gc && gc.phase !== "result" && gc.phase !== "ended" && Date.now() >= this.gcEnd(gc) - 500) { this.gcNext(); await this.ctx.storage.put("live", this.live); }
     if (this.live && this.live.autoEndAt && Date.now() >= this.live.autoEndAt - 1000) {
       await this.teacherMessage({ t: "end" });
     }
