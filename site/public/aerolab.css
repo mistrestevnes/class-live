@@ -290,3 +290,19 @@ html.teacher #lvPage .t-roster li.on::before{background:#64B0FF!important}
 /* cards that had a white background typed in, next to light-on-dark text from the tokens */
 .t-lesson,.t-pq,.t-answers li,.t-fakebox,.t-pages .t-count,html.teacher .t-selfbox,html.teacher .qz-file,.cl-myans-text{background:var(--aero-well)!important;color:var(--aero-ink)}
 .cal-today{outline-color:#64B0FF!important}
+
+/* ===== Compact controls, 2026-12-08: chrome only (lesson content inside .cl-canvas is untouched); buttons and menus only as wide as their label ===== */
+:root{--aero-radius:8px;--aero-radius-sm:5px;--aero-control-h:30px}
+html.teacher{--aero-control-h:24px}
+button:not(.cl-canvas *),.aero-btn,.aero-btn-primary{min-height:var(--aero-control-h)!important;padding:2px 12px!important;border-radius:6px!important;font-weight:500!important}
+html.teacher button,html.teacher .aero-btn{padding:1px 9px!important;font-weight:600!important}
+html.teacher #liveView button{font-size:14px!important;min-height:30px!important;padding:2px 12px!important;white-space:nowrap!important}
+input:not([type=checkbox]):not([type=radio]):not(.cl-canvas *),select:not(.cl-canvas *){min-height:34px!important;border-radius:6px!important}
+.cl-dt-table td,.cl-dt-table th{padding-top:3px!important;padding-bottom:3px!important}
+.b-pal{align-items:flex-start!important}
+.b-win-body select,#winTools select{width:auto!important;max-width:100%}
+.t-small.aero-btn-primary{align-self:flex-start}
+#winTools.b-adding{width:max-content!important;max-width:250px}
+#winTools .t-hint{max-width:210px}
+#winTools .b-pal+*{margin-top:8px}
+html.teacher #liveView .t-rside > .t-navpane{flex:0 1 auto!important;min-height:0}
