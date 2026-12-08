@@ -402,13 +402,14 @@ html.teacher .qz-dot-done { background: #2F6FD6; }
 </section>
 
 <div class="aero-panel t-gcov" id="gcOv" hidden></div>
-<script src="common.js?v=63"></script>
+<script src="common.js?v=64"></script>
 <script src="trivia-starter.js?v=1"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
 let link = null;
 let tstate = null;          // latest teacher state from the server
+const lvNavActs = { next: null, back: null }; // what Next and Back (and the arrow keys) do in the Control room right now
 let tstateAt = 0;           // when it arrived (for ticking away timers)
 let lvSelected = 0;         // page the teacher is looking at while live
 let lvLastUnlocked = -1;
@@ -1349,6 +1350,8 @@ function showLive() {
 }
 
 for (const id of ["lvRelock", "lvUnlock", "lvAskBtn", "lvGcBtn", "lvPause"]) { const b = $(id); b.className = id === "lvUnlock" ? "t-unlock" : ""; (id === "lvAskBtn" || id === "lvGcBtn" || id === "lvPause" ? $("lvTopBar") : $("lvCtlMain")).append(b); }
+// Back and Next (pages and step by step text) sit at the left of the bar above the page, away from the buttons at the right
+{ const nb = $("lvNavBar"); nb.style.cssText = "display:inline-flex;align-items:center;gap:8px;margin-right:auto"; $("lvTopBar").prepend(nb); }
 $("lvEdit").onclick = () => { if (tstate && tstate.live && tstate.live.lessonId) location.href = "/builder?id=" + tstate.live.lessonId; };
 $("lvEnd").onclick = endClass;
 $("lvEndLesson").onclick = endLesson;
@@ -1363,6 +1366,7 @@ $("lvRelock").onclick = () => {
 
 function renderLive() {
   if (!tstate) return;
+  lvNavActs.next = lvNavActs.back = null; // set again below when the Next and Back buttons show
   const { live, lesson, presence, tallies } = tstate;
   const inLesson = !!(live && lesson && lesson.pages.length);
   $("lvPlanBox").hidden = !inLesson;
@@ -1438,19 +1442,29 @@ function renderLive() {
       el("button", { text: "Clear votes", disabled: !tally.total,
         onclick: () => { if (confirm("Clear the votes on this poll so students can vote again?")) link.send({ t: "clearVotes", pageId: page.id, key: pkey }); } }));
   }
-  // page states: move the class from one state of this page to the next
+  // page states: move the class from one state of this page to the next. Step by step text (a text box set to show one
+  // bullet or paragraph at a time) is revealed one step at a time by Next, and hidden again one at a time by Back.
   const sts = pageStates(page), curSid = stateOfPage(page, (live.states || {})[page.id]), curIx = sts.findIndex((x) => x.id === curSid);
   const sbar = $("lvStateBar"), nbar = $("lvNavBar");
   const qOpen = !!live.ask; // no moving on until the question is closed
-  sbar.hidden = nbar.hidden = sts.length < 2 || lvSelected > live.unlocked;
+  const stTotal = stepTotal(page, curSid), stShown = Math.min(stTotal, Number((tstate.stepOf || {})[page.id]) || 0);
+  sbar.hidden = nbar.hidden = (sts.length < 2 && !stTotal) || lvSelected > live.unlocked;
   if (sbar.hidden) { sbar.replaceChildren(); nbar.replaceChildren(); }
   else {
-    const goState = (id) => link.send({ t: "state", pageId: page.id, to: id });
+    // step: how many steps show on arriving (0 going on, all going back)
+    const goState = (id, step) => link.send({ t: "state", pageId: page.id, to: id, step });
+    const goStep = (n) => link.send({ t: "step", pageId: page.id, n });
     const why = qOpen ? "Close the question first" : "";
-    sbar.replaceChildren(...sts.map((x, i) => el("button", { class: "t-stbtn", text: (i + 1) + ". " + (x.name || "State " + (i + 1)), "aria-pressed": i === curIx ? "true" : "false", disabled: qOpen && i !== curIx, title: i !== curIx ? why : "", onclick: () => goState(x.id) })));
+    sbar.replaceChildren(...(sts.length < 2 ? [] : sts.map((x, i) => el("button", { class: "t-stbtn", text: (i + 1) + ". " + (x.name || "State " + (i + 1)), "aria-pressed": i === curIx ? "true" : "false", disabled: qOpen && i !== curIx, title: i !== curIx ? why : "", onclick: () => goState(x.id, i < curIx ? 999 : 0) }))));
+    const canNextState = curIx < sts.length - 1 && !qOpen;
+    const canBackState = curIx > 0 && !qOpen;
+    lvNavActs.next = stShown < stTotal ? () => goStep(stShown + 1) : canNextState ? () => goState(sts[curIx + 1].id, 0) : null;
+    lvNavActs.back = stShown > 0 ? () => goStep(stShown - 1) : canBackState ? () => goState(sts[curIx - 1].id, 999) : null;
     nbar.replaceChildren(
-      el("button", { text: "◀ Back", disabled: curIx <= 0 || qOpen, title: why, onclick: () => goState(sts[curIx - 1].id) }),
-      el("button", { class: "aero-btn-primary", text: "Next ▶", disabled: curIx >= sts.length - 1 || qOpen, title: why, onclick: () => goState(sts[curIx + 1].id) }));
+      el("button", { text: "◀ Back", disabled: !lvNavActs.back, title: stShown > 0 ? "" : why, onclick: () => lvNavActs.back && lvNavActs.back() }),
+      el("button", { class: "aero-btn-primary", text: "Next ▶", disabled: !lvNavActs.next, title: stShown < stTotal ? "" : why, onclick: () => lvNavActs.next && lvNavActs.next() }),
+      ...(stTotal ? [el("span", { class: "t-ctl-info", text: "Item " + stShown + " of " + stTotal }),
+        el("button", { text: "Show all", disabled: stShown >= stTotal, onclick: () => goStep(stTotal) })] : []));
   }
   // the page as students see it
   $("lvPage").hidden = true; $("lvView").hidden = false; $("lvCtl").hidden = !$("lvPollBar").childElementCount; // only polls use this bar now
@@ -1756,6 +1770,16 @@ function openAsk() {
   setTimeout(() => $("askPromptIn0") && $("askPromptIn0").focus(), 20);
 }
 $("lvAskBtn").onclick = openAsk;
+// Control room: the right arrow (or Space) is Next, the left arrow is Back (not while typing, and Space not on a button)
+document.addEventListener("keydown", (e) => {
+  if ($("liveView").hidden || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const ae = document.activeElement, tag = (ae && ae.tagName) || "";
+  if (/INPUT|TEXTAREA|SELECT/.test(tag) || (ae && ae.isContentEditable)) return;
+  if (document.querySelector("dialog[open], .t-modal, [role=dialog]:not([hidden])")) return;
+  const space = e.key === " " && tag !== "BUTTON" && tag !== "A";
+  if (e.key === "ArrowRight" || space) { if (lvNavActs.next) { e.preventDefault(); lvNavActs.next(); } }
+  else if (e.key === "ArrowLeft") { if (lvNavActs.back) { e.preventDefault(); lvNavActs.back(); } }
+});
 // Q opens the question box from anywhere in the class view (not while typing)
 document.addEventListener("keydown", (e) => {
   if ($("liveView").hidden || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1984,7 +2008,7 @@ function lvViewState() {
   const closed = {};
   for (const pg of pages) for (const b of pollsOf(pg)) { const k = pollKey(pg, b); if (L.revealed && L.revealed[k]) closed[k] = true; }
   return { live: true, sessionId: "lv" + L.sessionId + ":" + n, title: lesson.title, unlocked: n, from: Math.min(L.from || 0, n), total: lesson.pages.length, pages,
-    myVotes: {}, closed, goto: null, stateOf: L.states || {}, staged: L.staged || null, now: Date.now(), paused: !!L.paused, qpaused: qp,
+    myVotes: {}, closed, goto: null, stateOf: L.states || {}, stepOf: tstate.stepOf || {}, staged: L.staged || null, now: Date.now(), paused: !!L.paused, qpaused: qp,
     ask: a && !qp ? { id: a.id, prompt: a.prompt, endsAt: a.endsAt, part: a.part || 1, parts: a.parts || 1, allowSim: !!a.allowSim, imageId: a.imageId || "", sim: a.sim || "",
       ...(a.blockId ? { blockId: a.blockId, pageId: a.pageId, options: a.options || [], round: a.round || 1 } : {}), mine: "", done: false, prev: [] } : null,
     show: null, signedIn: true, me: "preview", spMine: {}, blockAns: {}, spExtra: {}, myFb: [], myQs: [],
@@ -2221,7 +2245,11 @@ function navGo(i, sid, isState) {
   lvSelected = i;
   const stObj = pageStates(lesson.pages[i]).find((x) => x.id === sid);
   if (isState && stObj && stObj.off) return;
-  if (isState && i <= live.unlocked && !live.ask) link.send({ t: "state", pageId: lesson.pages[i].id, to: sid });
+  if (isState && i <= live.unlocked && !live.ask) {
+    // step by step text: going on to a later state starts with none showing, going back to an earlier one shows all
+    const pg = lesson.pages[i], sts = pageStates(pg), cur = stateOfPage(pg, (live.states || {})[pg.id]);
+    link.send({ t: "state", pageId: pg.id, to: sid, step: sts.findIndex((x) => x.id === sid) < sts.findIndex((x) => x.id === cur) ? 999 : 0 });
+  }
   renderLive();
 }
 // Page thumbnails don't run sims (a running copy for every page made the Control room slow): a sim shows as a still

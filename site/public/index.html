@@ -176,7 +176,7 @@
     <button class="aero-btn-primary" id="askBackBtn">Back to the question</button>
   </div>
 
-<script src="common.js?v=63"></script>
+<script src="common.js?v=64"></script>
 <script src="dash.js?v=6"></script>
 <script src="notice.js?v=2"></script>
 <script>
@@ -351,6 +351,7 @@ function render() {
   // each poll (one per page of the lesson) has its own vote and its own "voting closed"
   const opts = {
     stateId: (state.stateOf || {})[pg.id],
+    stepN: (state.stepOf || {})[pg.id], // step by step text: how many steps the teacher has shown (none given: all)
     stretch: true,
     sideQ: true,               // question blocks go to the sidebar, not onto the page
     fillSim: true,             // the page's sim fills the whole page (beside the sidebar when it shows)

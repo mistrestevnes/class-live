@@ -261,23 +261,29 @@ function inline(text) {
   return frag;
 }
 
-function formatText(src) {
+// steps: "bullet" or "para" marks the pieces a teacher reveals one at a time (data-si = which step, counted within this box).
+// bullet: every bullet and every plain paragraph is a step. para: everything between two blank lines is one step.
+function formatText(src, steps) {
   const wrap = el("div", { class: "cl-text" });
   const paras = String(src || "").replace(/\r/g, "").split(/\n\s*\n/);
+  let si = -1;
+  const mark = (node, own) => { if (steps === "bullet" || steps === "para") node.dataset.si = String(own); return node; };
   for (const para of paras) {
     const lines = para.split("\n").filter((l) => l.trim() !== "");
     if (!lines.length) continue;
+    if (steps === "para") ++si;
     let ul = null;
     let p = null;
     for (const line of lines) {
       const bullet = line.match(/^\s*[-•]\s+(.*)$/);
       if (bullet) {
         p = null;
-        if (!ul) wrap.append((ul = el("ul")));
-        ul.append(el("li", {}, inline(bullet[1])));
+        if (!ul) wrap.append((ul = mark(el("ul"), steps === "para" ? si : -1)));
+        ul.append(mark(el("li", {}, inline(bullet[1])), steps === "bullet" ? ++si : si));
+        if (steps === "bullet") delete ul.dataset.si;
       } else {
         ul = null;
-        if (!p) wrap.append((p = el("p")));
+        if (!p) { if (steps === "bullet") ++si; wrap.append((p = mark(el("p"), si))); }
         else p.append(el("br"));
         p.append(inline(line));
       }
@@ -285,6 +291,16 @@ function formatText(src) {
   }
   return wrap;
 }
+// how many steps a text box has (0 when it isn't step by step)
+function stepCount(b) {
+  if (!b || b.type !== "text" || (b.steps !== "bullet" && b.steps !== "para") || !String(b.text || "").trim()) return 0;
+  return new Set([...formatText(b.text, b.steps).querySelectorAll("[data-si]")].map((e) => e.dataset.si)).size;
+}
+// the step by step text boxes showing in a state, in the order their steps come: top to bottom, then left to right
+function stepBlocks(page, sid) {
+  return (page.blocks || []).filter((b) => stepCount(b) && blockShowsIn(b, sid)).sort((a, c) => Math.round(a.y || 0) - Math.round(c.y || 0) || Math.round(a.x || 0) - Math.round(c.x || 0));
+}
+function stepTotal(page, sid) { return stepBlocks(page, sid).reduce((t, b) => t + stepCount(b), 0); }
 
 // ---------------------------------------------------------------- freeform pages
 // A page is a 1366 x 599 canvas. Every block has x, y, w, h in canvas units and the whole canvas is scaled to fit
@@ -443,7 +459,7 @@ function blockInner(b, opts = {}) {
   if (b.type === "heading" || b.type === "text") {
     if (!(b.text || "").trim()) return null; // blank boxes aren't shown
     const head = b.type === "heading";
-    return [el("div", { class: "cl-ctextin" + (head ? " cl-chead" : ""), style: textStyle(b) }, head ? inline(b.text) : formatText(b.text))];
+    return [el("div", { class: "cl-ctextin" + (head ? " cl-chead" : ""), style: textStyle(b) }, head ? inline(b.text) : formatText(b.text, b.steps))];
   }
   if (b.type === "image") {
     if (!b.imageId) return opts.edit ? ph("Picture", "Choose a picture in the window on the right") : null;
@@ -512,7 +528,8 @@ window.addEventListener("message", (e) => {
   for (const f of document.querySelectorAll(".cl-sim iframe")) if (f.contentWindow === e.source && f._clMsg) postSimState(f);
 });
 // shows the blocks of the chosen state and locks the sims, right in the page (nothing reloads)
-function applyStates(root, sid) {
+// stepN: how many steps of the step by step text are showing (undefined: show everything)
+function applyStates(root, sid, stepN) {
   for (const c of root.querySelectorAll(".cl-canvas[data-bgi]")) { // each state can have its own background picture
     let m = {}; try { m = JSON.parse(c.dataset.bgi) || {}; } catch {}
     const id = bgImageOf({ bgImg: m }, sid), want = bgCss(c.dataset.bg, id);
@@ -524,6 +541,16 @@ function applyStates(root, sid) {
     const locked = !!lk && lk.split(",").includes(sid);
     n.classList.toggle("cl-locked", locked);
     if (locked) n.setAttribute("inert", ""); else n.removeAttribute("inert");
+  }
+  // step by step text: steps not yet revealed stay hidden but keep their space, so nothing moves when one appears
+  const geoOf = (n) => (n.dataset.g || "0,0").split(",").map(Number); // x, y, w, h
+  const sb = [...root.querySelectorAll(".cl-cblock[data-steps]")].filter((n) => !n.classList.contains("cl-nostate"))
+    .sort((a, c) => (geoOf(a)[1] - geoOf(c)[1]) || (geoOf(a)[0] - geoOf(c)[0]));
+  let off = 0;
+  for (const n of sb) {
+    const items = [...n.querySelectorAll("[data-si]")];
+    for (const it of items) it.style.visibility = typeof stepN === "number" && off + Number(it.dataset.si) >= stepN ? "hidden" : "";
+    off += new Set(items.map((x) => x.dataset.si)).size;
   }
 }
 const BLOCK_CLASS = { heading: "cl-ctext", text: "cl-ctext", image: "cl-cimg", sim: "cl-csim", video: "cl-cvid", poll: "cl-cpoll", question: "cl-cq" };
@@ -546,7 +573,7 @@ function renderBlock(b, opts = {}) {
   if (!inner) return null;
   // a sim set to fill the page until a question opens: wider than it is drawn while no question is open (see fqWidth)
   const fq = b.type === "sim" && b.fullUntilQ && !opts.preview && !opts.edit;
-  return el("div", { class: "cl-cblock " + (BLOCK_CLASS[b.type] || "") + (b.type === "question" ? " cl-qblock" + qLow(b) : "") + (fq ? " cl-fq" : ""), ...stateAttrs(b), "data-g": geo(b), style: box }, inner);
+  return el("div", { class: "cl-cblock " + (BLOCK_CLASS[b.type] || "") + (b.type === "question" ? " cl-qblock" + qLow(b) : "") + (fq ? " cl-fq" : ""), ...stateAttrs(b), ...(b.type === "text" && !b.side && (b.steps === "bullet" || b.steps === "para") ? { "data-steps": b.steps } : {}), "data-g": geo(b), style: box }, inner);
 }
 
 // A sim that fills the page until a question opens: its drawn width while a question is open, otherwise from its left edge
@@ -659,7 +686,7 @@ function mountPage(container, page, opts = {}, decoratePoll) {
     container._ro = fitCanvasBox(fit, container);
   }
   if (opts.sideBox) applyStates(opts.sideBox, stateOfPage(page, opts.stateId));
-  applyStates(container, stateOfPage(page, opts.stateId));
+  applyStates(container, stateOfPage(page, opts.stateId), opts.stepN);
   syncSimStates(container, page, stateOfPage(page, opts.stateId));
   if (opts.fillSim) { const f = container.querySelector(".cl-canvas-fit"); if (f && f._fit) f._fit(); } // a state change can change which sim shows
   // each poll on the page (one per page of the lesson) gets its own votes: opts.forPoll(block, key) gives its choice, results, etc.

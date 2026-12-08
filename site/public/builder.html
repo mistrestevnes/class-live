@@ -192,6 +192,8 @@
     <button class="aero-btn-primary" id="pvBack">◀ Back to building</button>
     <button id="pvPrev">◀ Page</button>
     <button id="pvNext">Page ▶</button>
+    <button id="pvIPrev" hidden>◀ Item</button>
+    <button id="pvINext" hidden>Item ▶</button>
     <span id="pvLabel" style="font-weight:700"></span>
     <span id="pvS" class="t-row" style="gap:6px"></span>
     <span id="pvQ" class="t-row" style="gap:6px"></span>
@@ -202,7 +204,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=63"></script>
+<script src="common.js?v=64"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -401,7 +403,7 @@ $("pgDown").onclick = () => moveState(curSid(), 1);
 // ---------------------------------------------------------------- page states
 let edState = "";
 const curSid = () => stateOfPage(ed.pages[edPage], edState);
-function setState(id) { snapSims(); for (const b of ed.pages[edPage].blocks) simOverride.delete(b); edState = id; edSel = edSel; renderAll(); if (pvOn) pvRender(); }
+function setState(id) { pvStepN = 0; snapSims(); for (const b of ed.pages[edPage].blocks) simOverride.delete(b); edState = id; edSel = edSel; renderAll(); if (pvOn) pvRender(); }
 // + Page: a blank page. Copy: a page that starts with copies of the elements of the page you were on.
 function addState(copy) {
   const pg = ed.pages[edPage];
@@ -1067,6 +1069,20 @@ function nextField(page) {
   Promise.all(sims.map((x) => simReportsWork(x.url))).then((r) => { if (r.some((v) => v === false)) note.hidden = false; });
   return el("div", { class: "cl-field", style: "margin-top:8px;max-width:235px" }, el("span", { text: "Self-paced: Next button appears" }), sel, note);
 }
+// "Show this text": all at once, one bullet at a time, or one paragraph at a time (the Control room's Next shows the next step)
+function stepField(b) {
+  const cur = b.steps === "bullet" || b.steps === "para" ? b.steps : "";
+  const pick = (v) => { if (v) b.steps = v; else delete b.steps; changed(); renderStage(); renderTools(); if (pvOn) pvRender(); };
+  const row = (v, label, hint) => el("div", { style: "margin:2px 0 6px" },
+    el("label", { style: "display:flex;align-items:center;gap:8px;margin:0" }, el("input", { type: "radio", name: "stepmode", checked: cur === v, onchange: () => pick(v) }), el("span", { style: "margin:0", text: label })),
+    hint ? el("div", { class: "t-hint", style: "margin:0 0 0 24px", text: hint }) : null);
+  const n = stepCount(b);
+  return el("div", { class: "cl-field b-checks" }, el("span", { text: "Show this text" }),
+    row("", "All at once"),
+    row("bullet", "One bullet at a time", "Every bullet and every plain paragraph is one step."),
+    row("para", "One paragraph at a time", "Everything between two blank lines is one step; a list shows together."),
+    n ? el("p", { class: "t-hint", text: "This box has " + n + (n === 1 ? " step" : " steps") + ". In the Control room, Next shows the next one and Back hides the last. Students and the TV see only what you have shown. The page here shows all of the text so you can edit it." }) : null);
+}
 function renderTools() {
   requestAnimationFrame(fitCanvas);
   $("winTools").classList.remove("b-adding");
@@ -1118,6 +1134,7 @@ function renderTools() {
           el("input", { type: "number", min: MIN_FONT, step: 2, value: size, "aria-label": "Font size", onchange: (e) => setSize(b, +e.target.value) }),
           el("button", { class: "t-small", text: "A+", "aria-label": "Larger", onclick: () => setSize(b, size + 4) }))),
       colorField("Text color", b.color || autoInk(page.bg), (c) => { b.color = c; changed(); renderStage(); if (!c) renderTools(); }, INK_SWATCHES, b.color ? "Automatic" : null),
+      ...(b.type === "text" ? [stepField(b)] : []),
       el("p", { class: "t-hint", text: "Type any size you like. Type right on the page. Blank line = new paragraph · start a line with - for a bullet · **bold** · v_f for subscript · m/s^2 for superscript" }));
   } else if (b.type === "poll") parts.push((() => {
     const cur = Math.max(MIN_FONT, Number(b.psize) || PSIZE), setP = (v) => { b.psize = Math.max(MIN_FONT, Math.round(v) || PSIZE); changed(); renderStage(); renderTools(); };
@@ -1386,7 +1403,7 @@ async function uploadSim(file, id) {
 }
 
 // ---------------------------------------------------------------- preview: the real student page in a Chromebook-sized frame
-let pvFrame = null, pvOn = false, pvQ = -1, pvEnds = 0, pvSeq = 0;
+let pvFrame = null, pvOn = false, pvQ = -1, pvEnds = 0, pvSeq = 0, pvStepN = 0; // pvStepN: step by step text showing in Preview
 function pvQuestions() { return (ed.pages[edPage].blocks || []).filter((x) => x.type === "question" && x.kind !== "gc" && blockShowsIn(x, curSid())); }
 const pvNum = (q) => ed.pages[edPage].blocks.filter((x) => x.type === "question").indexOf(q) + 1;
 function pvAsk() {
@@ -1402,9 +1419,11 @@ function pvSetQ(i) {
 }
 // before you open a question in the preview, one set to appear by itself shows read only, as students see it
 function pvStaged() { if (pvQ >= 0) return null; const q = pvQuestions().find((x) => x.auto); return q ? { blockId: q.id, pageId: ed.pages[edPage].id } : null; }
+const pvStepsOn = () => stepTotal(ed.pages[edPage], curSid()); // steps in this page's state (0: none)
 function pvState() {
   const pages = ed.pages.slice(0, edPage + 1).map((pg) => ({ ...pg, questions: [] }));
   return { live: true, sessionId: "pv" + edPage, title: ed.title, unlocked: edPage, total: ed.pages.length, pages, myVotes: {}, closed: {}, stateOf: { [ed.pages[edPage].id]: curSid() },
+    stepOf: pvStepsOn() ? { [ed.pages[edPage].id]: Math.min(pvStepN, pvStepsOn()) } : {},
     now: Date.now(), paused: false, qpaused: false, ask: pvAsk(), show: null, staged: pvStaged(), signedIn: true, me: "preview", spMine: {}, myQs: [] };
 }
 function pvSend() { if (pvFrame && pvFrame.contentWindow) pvFrame.contentWindow.postMessage({ clPreview: pvState() }, location.origin); }
@@ -1434,15 +1453,22 @@ function pvRender() {
     ...VIEWS.map(([name, h]) => el("button", { "aria-pressed": String(pvH === h), text: name, onclick: () => { pvH = h; pvFit(); pvRender(); } })));
   $("pvPrev").disabled = ci <= 0;
   $("pvNext").disabled = ci >= sts.length - 1;
+  const stN = pvStepsOn(), stShown = Math.min(pvStepN, stN);
+  $("pvIPrev").hidden = $("pvINext").hidden = !stN;
+  $("pvIPrev").disabled = stShown <= 0;
+  $("pvINext").disabled = stShown >= stN;
+  if (stN) $("pvLabel").textContent += " · Item " + stShown + " of " + stN;
   pvSend();
 }
 $("bPreviewBtn").onclick = () => {
-  pvOn = true; pvQ = -1; $("bPreview").hidden = false;
+  pvOn = true; pvQ = -1; pvStepN = 0; $("bPreview").hidden = false;
   if (!pvFrame) { pvFrame = el("iframe", { src: "/?preview=1", title: "Student screen preview" }); $("bPreviewHold").append(pvFrame); }
   pvFit(); pvRender();
 };
 $("pvBack").onclick = () => { pvOn = false; $("bPreview").hidden = true; renderAll(); };
-function pvStep(d) { const sts = pageStates(ed.pages[edPage]), i = sts.findIndex((x) => x.id === curSid()) + d; if (i < 0 || i >= sts.length) return; edState = sts[i].id; pvQ = -1; pvSeq++; pvRender(); }
+function pvStep(d) { const sts = pageStates(ed.pages[edPage]), i = sts.findIndex((x) => x.id === curSid()) + d; if (i < 0 || i >= sts.length) return; edState = sts[i].id; pvStepN = d > 0 ? 0 : 999; pvQ = -1; pvSeq++; pvRender(); }
+$("pvIPrev").onclick = () => { pvStepN = Math.max(0, Math.min(pvStepN, pvStepsOn()) - 1); pvRender(); };
+$("pvINext").onclick = () => { pvStepN = Math.min(pvStepsOn(), Math.min(pvStepN, pvStepsOn()) + 1); pvRender(); };
 $("pvPrev").onclick = () => pvStep(-1);
 $("pvNext").onclick = () => pvStep(1);
 window.addEventListener("resize", pvFit);

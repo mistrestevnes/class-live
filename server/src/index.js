@@ -46,6 +46,9 @@ const flatFeed = (tree) => (Array.isArray(tree) ? tree : []).flatMap((n) => (n &
 });
 const DOC_TYPES = { pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", csv: "text/csv", txt: "text/plain", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" };
 const MAX_DOC_BYTES = 25_000_000;
+// a number of steps showing: a whole number, 0 to 999 (999 means all)
+const stepNum = (v) => Math.max(0, Math.min(999, Math.floor(Number(v)) || 0));
+
 function cleanFeed(raw) {
   let count = 0;
   const bad = () => { throw new Error("The feed is too big or malformed."); };
@@ -1354,11 +1357,22 @@ export class Classroom extends DurableObject {
         const ids = pg && Array.isArray(pg.states) ? pg.states.filter((x) => x && !x.off).map((x) => x.id) : [];
         if (!pg || !ids.includes(msg.to)) return;
         this.live.states = { ...(this.live.states || {}), [pg.id]: msg.to };
+        // step by step text: the page's new state starts with none showing (going on) or all showing (going back)
+        this.live.steps = { ...(this.live.steps || {}), [pg.id]: { sid: msg.to, n: stepNum(msg.step) } };
         const st = this.live.staged;
         if (st && st.pageId === pg.id) { const qb = (pg.blocks || []).find((b) => b.id === st.blockId); if (!qb || !showsIn(qb, msg.to)) this.live.staged = null; }
         this.autoStage(pg, msg.to);
         await this.ctx.storage.put("live", this.live);
         await this.setAlarms();
+        break;
+      }
+      // the teacher shows or hides step by step text: n steps of the page's state are showing
+      case "step": {
+        if (!this.live) return;
+        const pg = this.pages().find((p) => p.id === msg.pageId);
+        if (!pg) return;
+        this.live.steps = { ...(this.live.steps || {}), [pg.id]: { sid: this.stateNow(pg), n: stepNum(msg.n) } };
+        await this.ctx.storage.put("live", this.live);
         break;
       }
       case "unstage": {
@@ -1393,6 +1407,7 @@ export class Classroom extends DurableObject {
         if (idx >= 0) {
           if (idx > this.live.unlocked) { this.live.unlocked = idx; this.autoStage(this.pages()[idx], this.stateNow(this.pages()[idx])); await this.setAlarms(); }
           this.live.goto = { page: idx, n: ((this.live.goto && this.live.goto.n) || 0) + 1 };
+          this.markScreenMove(idx);
           this.live.screenPage = idx;
         }
         await this.ctx.storage.put("live", this.live);
@@ -1641,6 +1656,7 @@ export class Classroom extends DurableObject {
         if (!this.live) return;
         const n = Math.max(0, Math.min(Number(msg.n) || 0, this.live.unlocked));
         if (this.live.screenPage === n) return;
+        this.markScreenMove(n);
         this.live.screenPage = n;
         await this.ctx.storage.put("live", this.live);
         break;
@@ -1652,6 +1668,25 @@ export class Classroom extends DurableObject {
     this.broadcast();
   }
 
+  // the screen on the TV is about to change to page n: a page reached going on starts with its step by step text hidden,
+  // a page reached going back shows all of it
+  markScreenMove(n) {
+    const L = this.live, pg = this.pages()[n];
+    if (!L || !pg) return;
+    const cur = L.screenPage ?? L.unlocked;
+    L.steps = { ...(L.steps || {}), [pg.id]: { sid: this.stateNow(pg), n: n < cur ? 999 : 0 } };
+  }
+  // how many steps of each page's step by step text are showing: pages already passed show everything, pages not reached nothing
+  stepMap() {
+    const L = this.live, out = {};
+    if (!L) return out;
+    const pages = this.pages(), cur = Math.min(L.screenPage ?? L.unlocked, pages.length - 1);
+    pages.forEach((pg, i) => {
+      const e = (L.steps || {})[pg.id];
+      out[pg.id] = i < cur ? 999 : i > cur ? 0 : e && e.sid === this.stateNow(pg) ? e.n : 0;
+    });
+    return out;
+  }
   // the page's current state id ("" when it has none)
   stateNow(pg) {
     // greyed-out states (off) are skipped
@@ -2802,7 +2837,7 @@ export class Classroom extends DurableObject {
     const poll = pg && pollsOf(pg).find((b) => showsIn(b, this.stateNow(pg)));
     const resultsKey = poll ? pollKey(pg, poll) : "";
     if (poll && this.live.revealed[resultsKey]) results = tallyOf(poll, this.votes[resultsKey]);
-    return { ...base, live: true, title: this.liveLesson.title, page: pg, pageNum: n, results, resultsKey, stateId: (this.live.states || {})[pg && pg.id] || "", staged: this.live.staged || null };
+    return { ...base, live: true, title: this.liveLesson.title, page: pg, pageNum: n, results, resultsKey, stateId: (this.live.states || {})[pg && pg.id] || "", stepN: pg ? this.stepMap()[pg.id] : 0, staged: this.live.staged || null };
   }
 
   async studentMessage(sid, msg, stu) {
@@ -3354,6 +3389,7 @@ export class Classroom extends DurableObject {
       closed,
       goto: this.live.goto || null,
       stateOf: this.live.states || {},
+      stepOf: this.stepMap(),
       staged: this.live.staged || null,
       simTrig: this.live.simTrig || {}, // sim questions the teacher has opened (qid -> time)
     };
@@ -3429,6 +3465,7 @@ export class Classroom extends DurableObject {
     }
     return {
       live: this.live,
+      stepOf: this.stepMap(),
       lesson: this.liveLesson,
       tallies,
       presence: this.presence(),
