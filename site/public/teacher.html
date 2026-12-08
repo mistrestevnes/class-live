@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="app.css?v=69">
 <link rel="stylesheet" href="teacher.css?v=47">
 <link rel="stylesheet" href="aerolab.css?v=8">
+<link rel="stylesheet" href="fonts.css?v=1">
 <style>
 /* self-paced lesson panel under a lesson in the list */
 html.teacher .t-slesson .t-small[aria-pressed="true"] { background: var(--aero-emerald, #1f6b4f); color: #fff; }
@@ -402,7 +403,7 @@ html.teacher .qz-dot-done { background: #2F6FD6; }
 </section>
 
 <div class="aero-panel t-gcov" id="gcOv" hidden></div>
-<script src="common.js?v=64"></script>
+<script src="common.js?v=65"></script>
 <script src="trivia-starter.js?v=1"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -988,7 +989,7 @@ const newPage = newCanvasPage;
 function pageLabel(p, i) {
   if (p.name) return p.name;
   const h = (p.blocks || []).find((b) => (b.type === "heading" || b.type === "text") && b.text && b.text.trim());
-  if (h) return h.text.trim().split("\n")[0].slice(0, 60);
+  if (h) return plainText(h.text).trim().split("\n")[0].slice(0, 60);
   const poll = (p.blocks || []).find((b) => b.type === "poll");
   if (poll) return "Poll: " + (poll.question || "").slice(0, 50);
   return "Page " + (i + 1);

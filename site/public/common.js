@@ -246,44 +246,117 @@ function optBody(o, plain) {
   return el("span", { class: "cl-optbody" }, pic, txt);
 }
 function markPics(list, options) { if (anyPics(options)) list.classList.add("cl-haspics"); return list; }
-function inline(text) {
-  const frag = document.createDocumentFragment();
+// ---- text markup. Stored as plain text so old lessons keep working:
+//   **bold**  *italic*  v_f (subscript)  ^2 (superscript)   (the old marks, still read)
+//   {b|..} {i|..} {u|..} {s|..} {sub|..} {sup|..} {c=#1D1D1F|..} {f=Lora|..} {z=40|..}   (the text panel writes these; they nest)
+//   \x writes the character x as it is (so \{ \} \* \^ \_ \\ show as typed)
+//   a paragraph or list starts on a new line after a blank line; a line starting "- " is a bullet, "1. " a numbered item;
+//   <<a=c;l=1.6;sb=0;sa=12;in=2>> at the start of a paragraph sets align (l c r j), line height, space before and after (px), indent (steps of 40px);
+//   <<e>> alone is an empty paragraph.
+const FONT_LIST = [
+  ["Inter", "'Inter AeroLab','Inter',system-ui,sans-serif"],
+  ["Arial", "Arial,Arimo,'Helvetica Neue',sans-serif"],
+  ["Source Sans 3", "'Source Sans 3',Arial,sans-serif"],
+  ["Atkinson Hyperlegible", "'Atkinson Hyperlegible',Arial,sans-serif"],
+  ["Georgia", "Georgia,Tinos,'Times New Roman',serif"],
+  ["Lora", "Lora,Georgia,serif"],
+  ["Times New Roman", "'Times New Roman',Tinos,Times,serif"],
+  ["Courier New", "'Courier New',Cousine,monospace"],
+  ["Roboto Mono", "'Roboto Mono','Courier New',monospace"],
+];
+const fontCss = (name) => { const f = FONT_LIST.find((x) => x[0] === name); return f ? f[1] : ""; };
+const INLINE_OPEN = /^\{(b|i|u|s|sub|sup|c=#[0-9a-fA-F]{3,8}|f=[A-Za-z0-9 ]{1,40}|z=\d{1,3})\|/;
+const PH = { "*": "", "_": "", "^": "" }, PH_BACK = { "": "*", "": "_", "": "^" };
+const unPH = (t) => t.replace(/[-]/g, (c) => PH_BACK[c]);
+function tokenNode(tag) {
+  if (tag === "b") return el("strong");
+  if (tag === "i") return el("em");
+  if (tag === "u" || tag === "s" || tag === "sub" || tag === "sup") return el(tag);
+  const [k, v] = [tag[0], tag.slice(2)];
+  if (k === "c") { const c = safeColor(v); return el("span", c ? { style: "color:" + c } : {}); }
+  if (k === "f") return el("span", fontCss(v) ? { style: "font-family:" + fontCss(v).replace(/"/g, "'") } : {});
+  return el("span", { style: "font-size:" + Math.max(MIN_FONT, +v) + "px" });
+}
+function legacyMarks(parent, text) {
   const parts = text.split(/(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|[A-Za-zΔ]_[A-Za-z0-9]+|\^-?[0-9A-Za-z]+)/g);
   for (const part of parts) {
     if (!part) continue;
-    if (/^\*\*\*[^*]+\*\*\*$/.test(part)) frag.append(el("strong", {}, el("em", { text: part.slice(3, -3) })));
-    else if (/^\*\*[^*]+\*\*$/.test(part)) frag.append(el("strong", { text: part.slice(2, -2) }));
-    else if (/^\*[^*\s][^*]*\*$/.test(part)) frag.append(el("em", { text: part.slice(1, -1) }));
-    else if (/^[A-Za-zΔ]_[A-Za-z0-9]+$/.test(part)) frag.append(part[0], el("sub", { text: part.slice(2) }));
-    else if (/^\^-?[0-9A-Za-z]+$/.test(part)) frag.append(el("sup", { text: part.slice(1) }));
-    else frag.append(part);
+    if (/^\*\*\*[^*]+\*\*\*$/.test(part)) parent.append(el("strong", {}, el("em", { text: unPH(part.slice(3, -3)) })));
+    else if (/^\*\*[^*]+\*\*$/.test(part)) parent.append(el("strong", { text: unPH(part.slice(2, -2)) }));
+    else if (/^\*[^*\s][^*]*\*$/.test(part)) parent.append(el("em", { text: unPH(part.slice(1, -1)) }));
+    else if (/^[A-Za-zΔ]_[A-Za-z0-9]+$/.test(part)) parent.append(unPH(part[0]), el("sub", { text: unPH(part.slice(2)) }));
+    else if (/^\^-?[0-9A-Za-z]+$/.test(part)) parent.append(el("sup", { text: unPH(part.slice(1)) }));
+    else parent.append(unPH(part));
   }
+}
+function parseInline(src, parent) {
+  let buf = "", i = 0;
+  const flush = () => { if (buf) { legacyMarks(parent, buf); buf = ""; } };
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === "\\" && i + 1 < src.length) { const n = src[i + 1]; buf += PH[n] || n; i += 2; continue; }
+    if (ch === "{") {
+      const m = INLINE_OPEN.exec(src.slice(i, i + 60));
+      if (m) {
+        let depth = 1, j = i + m[0].length;
+        while (j < src.length && depth) { const c = src[j]; if (c === "\\") { j += 2; continue; } if (c === "{") depth++; else if (c === "}") depth--; j++; }
+        if (!depth) { flush(); const node = tokenNode(m[1]); parseInline(src.slice(i + m[0].length, j - 1), node); parent.append(node); i = j; continue; }
+      }
+    }
+    buf += ch; i++;
+  }
+  flush();
+}
+function inline(text) {
+  const frag = document.createDocumentFragment();
+  parseInline(String(text == null ? "" : text), frag);
   return frag;
 }
-
-// steps: "bullet" or "para" marks the pieces a teacher reveals one at a time (data-si = which step, counted within this box).
-// bullet: every bullet and every plain paragraph is a step. para: everything between two blank lines is one step.
+// the plain words of a piece of text, without any marks (for page names)
+function plainText(src) {
+  const line = String(src || "").replace(/\r/g, "").split("\n").map((l) => l.replace(/^<<[a-z0-9=.;-]*>>/, "").replace(/^\s*(?:[-•]|\d+[.)])\s+/, "")).find((l) => l.trim()) || "";
+  const d = el("div"); d.append(inline(line)); return d.textContent;
+}
+const ATTR_RE = /^<<([a-z0-9=.;-]*)>>/;
+function parseAttrs(str) { const o = {}; for (const kv of String(str || "").split(";")) { const [k, v] = kv.split("="); if (k) o[k] = v === undefined ? true : v; } return o; }
+function applyAttrs(node, at, list) {
+  const st = [];
+  const al = { l: "left", c: "center", r: "right", j: "justify" }[at.a];
+  if (al) st.push("text-align:" + al);
+  const lh = parseFloat(at.l); if (lh > 0 && lh <= 4) st.push("line-height:" + lh);
+  const sb = parseFloat(at.sb), sa = parseFloat(at.sa);
+  if (sb >= 0 && sb <= 400) st.push("margin-top:" + sb + "px");
+  if (sa >= 0 && sa <= 400) st.push("margin-bottom:" + sa + "px");
+  const ind = Math.round(parseFloat(at.in)); if (ind > 0 && ind <= 8) st.push((list ? "margin-left:" : "padding-left:") + ind * 40 + "px");
+  if (st.length) node.style.cssText += st.join(";") + ";";
+  return node;
+}
 function formatText(src, steps) {
   const wrap = el("div", { class: "cl-text" });
   const paras = String(src || "").replace(/\r/g, "").split(/\n\s*\n/);
   let si = -1;
   const mark = (node, own) => { if (steps === "bullet" || steps === "para") node.dataset.si = String(own); return node; };
   for (const para of paras) {
-    const lines = para.split("\n").filter((l) => l.trim() !== "");
+    let lines = para.split("\n").filter((l) => l.trim() !== "");
     if (!lines.length) continue;
+    let at = {};
+    const am = ATTR_RE.exec(lines[0].trim());
+    if (am) { at = parseAttrs(am[1]); lines[0] = lines[0].trim().slice(am[0].length); if (!lines[0].trim()) lines = lines.slice(1); }
+    if (!lines.length) { if (at.e) wrap.append(applyAttrs(el("p", {}, el("br")), at)); continue; }
     if (steps === "para") ++si;
-    let ul = null;
+    let list = null, listKind = "";
     let p = null;
     for (const line of lines) {
-      const bullet = line.match(/^\s*[-•]\s+(.*)$/);
-      if (bullet) {
+      const bullet = line.match(/^\s*[-•]\s+(.*)$/), numbered = bullet ? null : line.match(/^\s*\d+[.)]\s+(.*)$/);
+      if (bullet || numbered) {
         p = null;
-        if (!ul) wrap.append((ul = mark(el("ul"), steps === "para" ? si : -1)));
-        ul.append(mark(el("li", {}, inline(bullet[1])), steps === "bullet" ? ++si : si));
-        if (steps === "bullet") delete ul.dataset.si;
+        const kind = bullet ? "ul" : "ol";
+        if (!list || listKind !== kind) { list = applyAttrs(mark(el(kind), steps === "para" ? si : -1), at, true); listKind = kind; wrap.append(list); }
+        list.append(mark(el("li", {}, inline((bullet || numbered)[1])), steps === "bullet" ? ++si : si));
+        if (steps === "bullet") delete list.dataset.si;
       } else {
-        ul = null;
-        if (!p) { if (steps === "bullet") ++si; wrap.append((p = mark(el("p"), si))); }
+        list = null;
+        if (!p) { if (steps === "bullet") ++si; wrap.append((p = applyAttrs(mark(el("p"), si), at))); }
         else p.append(el("br"));
         p.append(inline(line));
       }
@@ -428,7 +501,8 @@ function canvasify(page) {
 const blockBox = (b) => "left:" + Math.round(b.x || 0) + "px;top:" + Math.round(b.y || 0) + "px;width:" + Math.round(b.w || 200) + "px;height:" + Math.round(b.h || 100) + "px";
 function textStyle(b) {
   const c = safeColor(b.color);
-  return "font-size:" + Math.max(MIN_FONT, b.size || (b.type === "heading" ? HEAD_SIZE : TEXT_SIZE)) + "px" + (c ? ";color:" + c : "");
+  const ff = b.font ? fontCss(b.font) : "", al = b.type === "heading" ? { l: "left", c: "center", r: "right", j: "justify" }[b.align] : "";
+  return "font-size:" + Math.max(MIN_FONT, b.size || (b.type === "heading" ? HEAD_SIZE : TEXT_SIZE)) + "px" + (c ? ";color:" + c : "") + (ff ? ";font-family:" + ff.replace(/"/g, "'") : "") + (al ? ";text-align:" + al : "");
 }
 
 // question text formatting: size (px on the 1366-wide canvas), bold, italic

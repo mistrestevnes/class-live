@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="app.css?v=69">
 <link rel="stylesheet" href="teacher.css?v=16">
 <link rel="stylesheet" href="aerolab.css?v=8">
+<link rel="stylesheet" href="fonts.css?v=1">
 <style>
   html.builder { --edge: 16px; }
   html.builder body { overflow: hidden; }
@@ -96,6 +97,11 @@
   .t-cb-poll.sel > .t-body, .t-cb-question.sel > .t-body { overflow: auto; }
   .t-ta { display: block; width: 100%; height: 100%; box-sizing: border-box; padding: 7px 12px; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; line-height: 1.4; resize: none; overflow: auto; }
   .t-ta.cl-chead { font-weight: 700; line-height: 1.2; }
+  .t-ta-rte { overflow: auto; }
+  .t-rte { min-height: 100%; outline: 0; box-sizing: border-box; cursor: text; }
+  .t-rte.t-empty::before { content: attr(data-ph); opacity: .45; pointer-events: none; position: absolute; }
+  .t-rte-head { white-space: pre-wrap; }
+  .t-rte.b-sidetxt-rte { min-height: 1.5em; }
   .t-ph { padding: 7px 12px; opacity: .45; }
   .t-rich.t-in { font-weight: inherit !important; }
   .t-float { position: absolute; z-index: 5; pointer-events: none; border: 3px dashed rgba(180, 35, 24, .8); border-radius: 9px; background: rgba(255, 255, 255, .55); color: #B42318;
@@ -204,7 +210,8 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=64"></script>
+<script src="common.js?v=65"></script>
+<script src="rte.js?v=1"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -238,7 +245,7 @@ function newBlock(type) {
 function pageLabel(p, i) {
   if (p.name) return p.name;
   const h = (p.blocks || []).find((b) => (b.type === "heading" || b.type === "text") && b.text && b.text.trim());
-  if (h) return h.text.trim().split("\n")[0].slice(0, 60);
+  if (h) return plainText(h.text).slice(0, 60);
   const poll = (p.blocks || []).find((b) => b.type === "poll");
   if (poll) return "Poll: " + (poll.question || "").slice(0, 50);
   return "Page " + (i + 1);
@@ -577,8 +584,8 @@ function sidebarEdit(page, list) {
     if (b.type === "question") item = el("div", { class: "cl-cblock cl-qblock" }, ...blockBody(b, true)); // the real question box: type the question here
     else if (b.type === "table") item = el("div", { class: "cl-cblock cl-sidetbl" }, tableReplica(b));
     else if (sel) { // text or a heading being edited: typed right where it shows, at its real size
-      const ta = el("textarea", { class: "b-sidetxt", rows: 1, value: b.text || "", "aria-label": b.type === "heading" ? "Heading text" : "Text",
-        oninput: (e) => { b.text = e.target.value; growSide(e.target); changed(); refreshPageLabels(); } });
+      const ta = RTE.box(b, { side: true, onSave: () => { changed(); refreshPageLabels(); } });
+      ta.classList.add("b-sidetxt-rte", "t-rich");
       item = el("div", { class: "cl-cblock aero-panel cl-sidetext" + (b.type === "heading" ? " cl-sidehead" : "") }, ta);
     } else item = sideTextEl(b);
     item.classList.add("b-sitem");
@@ -800,8 +807,7 @@ function choiceList(b) {
 function blockBody(b, sel) {
   if (b.type === "heading" || b.type === "text") {
     const head = b.type === "heading";
-    if (sel) return [el("textarea", { class: "t-ta" + (head ? " cl-chead" : ""), style: textStyle(b), value: b.text || "", placeholder: head ? "Heading" : "Type here…", "aria-label": head ? "Heading text" : "Text",
-      oninput: (e) => { b.text = e.target.value; changed(); refreshPageLabels(); markOverflow(); } })];
+    if (sel) { const ed = RTE.box(b); ed.classList.add("t-rich"); const wrap = el("div", { class: "cl-ctextin t-ta-rte" + (head ? " cl-chead" : ""), style: textStyle(b) }, ed); ed._rte.wrap = wrap; return [wrap]; }
     return blockInner(b, { edit: EDIT }) || [el("div", { class: "t-ph", style: textStyle(b), text: head ? "Heading · click to type" : "Text · click to type" })];
   }
   if (b.type === "poll" && sel) {
@@ -924,11 +930,11 @@ $("bCanvas").addEventListener("pointerdown", (e) => {
     const b = ed.pages[edPage].blocks[+item.dataset.i];
     if (!b || b === edSel) return;
     edSel = b;
-    if (isSideText(b)) { renderStage(); renderTools(); requestAnimationFrame(() => { const x = document.querySelector(".b-sidetxt"); if (x) x.focus(); }); return; }
+    if (isSideText(b)) { renderStage(); renderTools(); requestAnimationFrame(() => { const x = document.querySelector(".b-sidetxt-rte"); if (x) x.focus(); }); return; }
     // a question or table: no redraw, so a click into the question text lands there
     for (const n of document.querySelectorAll(".b-sitem")) n.classList.toggle("sel", n === item);
     for (const n of document.querySelectorAll(".t-cb.sel")) n.classList.remove("sel");
-    const was = document.querySelector(".b-sidetxt"); if (was) { renderStage(); }
+    const was = document.querySelector(".b-sidetxt-rte"); if (was) { renderStage(); }
     renderTools();
     return;
   }
@@ -961,7 +967,7 @@ function addBlock(type, cx, cy, where) {
     if (before) page.blocks.splice(page.blocks.indexOf(before), 0, b); else page.blocks.push(b);
     edSel = b;
     changed(); renderAll();
-    requestAnimationFrame(() => { const t = document.querySelector(".b-sidetxt"); if (t) t.focus(); });
+    requestAnimationFrame(() => { const t = document.querySelector(".b-sidetxt-rte"); if (t) t.focus(); });
     return;
   }
   if (type === "question" || type === "table") page.sidebar = true; // these only show in the sidebar
@@ -1014,6 +1020,54 @@ function colorField(label, value, onPick, swatches, autoLabel) {
     ...swatches.map((c) => el("button", { class: "t-sw", style: "background:" + c, title: c, "aria-label": c, onclick: () => { input.value = hex7(c); onPick(c); } })), input);
   if (autoLabel) row.append(el("button", { class: "t-small", text: autoLabel, onclick: () => onPick("") }));
   return el("div", { class: "cl-field" }, el("span", { text: label }), row);
+}
+
+// the Text panel: font, style, size, color, paragraph. It works on the words selected in the box (nothing selected: the whole box).
+function textPanel(b, page) {
+  const head = b.type === "heading", side = isSideText(b);
+  const keep = { onpointerdown: (e) => e.preventDefault() };
+  const dflt = () => ({ b: false, i: false, u: false, s: false, sub: false, sup: false, font: b.font || "Inter", size: Math.max(MIN_FONT, b.size || (head ? HEAD_SIZE : TEXT_SIZE)), color: safeColor(b.color) || autoInk(page.bg), a: head ? (b.align || "l") : "l", l: "", sb: "", sa: "", in: 0, list: "none" });
+  const fontSel = el("select", { "aria-label": "Font", onchange: (e) => RTE.setFont(e.target.value) }, ...FONT_LIST.map(([n]) => el("option", { value: n, text: n })));
+  const sizeIn = el("input", { type: "number", min: MIN_FONT, step: 2, "aria-label": "Font size", style: "width:56px", onchange: (e) => RTE.setSize(+e.target.value) });
+  const cur = () => (RTE.look() || dflt());
+  const tog = (label, cmd, style, aria) => { const x = el("button", { class: "t-small", title: aria, "aria-label": aria, "aria-pressed": "false", style, ...keep, onclick: () => RTE.toggle(cmd) }); x.innerHTML = label; return x; };
+  const Bb = tog("B", "bold", "font-weight:900", "Bold"), Ib = tog("I", "italic", "font-style:italic", "Italic"), Ub = tog("U", "underline", "text-decoration:underline", "Underline"),
+    Sb = tog("S", "strikeThrough", "text-decoration:line-through", "Strikethrough"), SUBb = tog("x<sub>2</sub>", "subscript", "", "Subscript"), SUPb = tog("x<sup>2</sup>", "superscript", "", "Superscript");
+  if (head) { Bb.disabled = true; Bb.title = "Headings are always bold"; }
+  const color = colorField("Text color", dflt().color, (c) => RTE.setColor(c), INK_SWATCHES, "Automatic");
+  const alignBtns = [["l", "Left"], ["c", "Center"], ["r", "Right"], ["j", "Justify"]].map(([k, t]) => el("button", { class: "t-small", text: t, "aria-pressed": "false", ...keep, onclick: () => RTE.setPara("a", k === "l" ? "" : k) }));
+  const lineIn = el("input", { type: "number", min: 0.8, max: 4, step: 0.1, "aria-label": "Line spacing", placeholder: "auto", style: "width:68px", onchange: (e) => RTE.setPara("l", e.target.value) });
+  const befIn = el("input", { type: "number", min: 0, max: 400, step: 2, "aria-label": "Space before", placeholder: "0", style: "width:52px", onchange: (e) => RTE.setPara("sb", e.target.value) });
+  const aftIn = el("input", { type: "number", min: 0, max: 400, step: 2, "aria-label": "Space after", placeholder: "0", style: "width:52px", onchange: (e) => RTE.setPara("sa", e.target.value) });
+  const listSel = el("select", { "aria-label": "Bullets and numbers", onchange: (e) => RTE.setList(e.target.value) }, el("option", { value: "none", text: "No bullets" }), el("option", { value: "ul", text: "Bullets" }), el("option", { value: "ol", text: "Numbers" }));
+  const refresh = () => {
+    const L = RTE.look() || dflt();
+    for (const [btn, v] of [[Bb, L.b || head], [Ib, L.i], [Ub, L.u], [Sb, L.s], [SUBb, L.sub], [SUPb, L.sup]]) btn.setAttribute("aria-pressed", String(!!v));
+    if (document.activeElement !== fontSel) fontSel.value = L.font;
+    if (document.activeElement !== sizeIn) sizeIn.value = L.size;
+    const ci = color.querySelector("input[type=color]"); if (ci && L.color) ci.value = hex7(L.color);
+    ["l", "c", "r", "j"].forEach((k, i) => alignBtns[i].setAttribute("aria-pressed", String(L.a === k)));
+    if (document.activeElement !== lineIn) lineIn.value = L.l;
+    if (document.activeElement !== befIn) befIn.value = L.sb;
+    if (document.activeElement !== aftIn) aftIn.value = L.sa;
+    listSel.value = L.list;
+  };
+  RTE.hook(refresh); refresh();
+  const row = (...kids) => el("div", { style: "display:flex;gap:4px;margin-top:6px;align-items:center;flex-wrap:wrap" }, ...kids);
+  const out = [
+    el("div", { class: "cl-field" }, el("span", { text: "Font" }), fontSel,
+      row(el("button", { class: "t-small", text: "A−", "aria-label": "Smaller", ...keep, onclick: () => RTE.setSize(cur().size - 4) }), sizeIn,
+        el("button", { class: "t-small", text: "A+", "aria-label": "Larger", ...keep, onclick: () => RTE.setSize(cur().size + 4) })),
+      row(Bb, Ib, Ub, Sb, SUBb, SUPb)),
+    color,
+    el("div", { class: "cl-field", style: "margin-top:10px" }, el("span", { text: "Paragraph" }), row(...alignBtns)),
+  ];
+  if (!head) out[2].append(
+    row(el("span", { text: "Line spacing" }), lineIn),
+    row(el("span", { text: "Before" }), befIn, el("span", { text: "After" }), aftIn, el("span", { text: "px" })),
+    row(listSel, el("button", { class: "t-small", text: "⇤", title: "Less indent", "aria-label": "Less indent", ...keep, onclick: () => RTE.indent(-1) }), el("button", { class: "t-small", text: "⇥", title: "More indent", "aria-label": "More indent", ...keep, onclick: () => RTE.indent(1) })));
+  out.push(el("p", { class: "t-hint", text: "Select words on the page to change just those words. With nothing selected, font, size and color apply to the whole box. Enter starts the next paragraph or bullet." + (side ? " Sizes here are what students see in the sidebar." : "") }));
+  return out;
 }
 function setSize(b, n) { b.size = Math.max(MIN_FONT, Math.round(n) || TEXT_SIZE); changed(); renderStage(); renderTools(); }
 async function fitImageBox(b) { // the box takes the picture's shape, keeping its width
@@ -1084,6 +1138,7 @@ function stepField(b) {
     n ? el("p", { class: "t-hint", text: "This box has " + n + (n === 1 ? " step" : " steps") + ". In the Control room, Next shows the next one and Back hides the last. Students and the TV see only what you have shown. The page here shows all of the text so you can edit it." }) : null);
 }
 function renderTools() {
+  RTE.hook(null);
   requestAnimationFrame(fitCanvas);
   $("winTools").classList.remove("b-adding");
   const page = ed.pages[edPage], tools = $("bTools");
@@ -1123,19 +1178,9 @@ function renderTools() {
       } }), el("span", { style: "display:inline;margin:0", text: pageStates(page).length > 1 ? "Locked on this page" : "Locked" }))));
   }
   const set = (k) => (e) => { b[k] = e.target.value; changed(); refreshPageLabels(); };
-  if (isSideText(b)) {
-    parts.push(el("p", { class: "t-hint", text: (b.type === "heading" ? "A heading" : "Text") + " in the student sidebar, at the size students see. Type in it right where it is. Use ▲ ▼ on it to move it above or below the other things in the sidebar. Blank line = new paragraph · start a line with - for a bullet · **bold**" }));
-  } else if (b.type === "heading" || b.type === "text") {
-    const size = Math.max(MIN_FONT, b.size || (b.type === "heading" ? HEAD_SIZE : TEXT_SIZE));
-    parts.push(
-      el("label", { class: "cl-field" }, el("span", { text: "Font size" }),
-        el("div", { class: "t-sizerow" },
-          el("button", { class: "t-small", text: "A−", "aria-label": "Smaller", disabled: size <= MIN_FONT, onclick: () => setSize(b, size - 4) }),
-          el("input", { type: "number", min: MIN_FONT, step: 2, value: size, "aria-label": "Font size", onchange: (e) => setSize(b, +e.target.value) }),
-          el("button", { class: "t-small", text: "A+", "aria-label": "Larger", onclick: () => setSize(b, size + 4) }))),
-      colorField("Text color", b.color || autoInk(page.bg), (c) => { b.color = c; changed(); renderStage(); if (!c) renderTools(); }, INK_SWATCHES, b.color ? "Automatic" : null),
-      ...(b.type === "text" ? [stepField(b)] : []),
-      el("p", { class: "t-hint", text: "Type any size you like. Type right on the page. Blank line = new paragraph · start a line with - for a bullet · **bold** · v_f for subscript · m/s^2 for superscript" }));
+  if (isSideText(b) || b.type === "heading" || b.type === "text") {
+    parts.push(...textPanel(b, page));
+    if (b.type === "text" && !isSideText(b)) parts.push(stepField(b));
   } else if (b.type === "poll") parts.push((() => {
     const cur = Math.max(MIN_FONT, Number(b.psize) || PSIZE), setP = (v) => { b.psize = Math.max(MIN_FONT, Math.round(v) || PSIZE); changed(); renderStage(); renderTools(); };
     return el("div", { class: "cl-field" }, el("span", { text: "Poll text size" }),
