@@ -1207,6 +1207,17 @@ function renderTools() {
           el("option", { value: "text", text: "Written answer", selected: b.kind !== "mc" }),
           el("option", { value: "mc", text: "Multiple choice", selected: b.kind === "mc" }),
           el("option", { value: "gc", text: "Group chat", selected: b.kind === "gc" }))),
+      b.kind === "gc" ? null : el("label", { class: "cl-field" }, el("span", { text: "Where it shows" }),
+        el("select", { "aria-label": "Where it shows", onchange: (e) => {
+          if (e.target.value === "float") { // off the sidebar: a card over the page, in the usual starting place
+            const [w, h, x, y] = BLOCK_START.question;
+            Object.assign(b, { float: true, x, y, w, h });
+            if (!pageNeedsSide(page)) delete page.sidebar;
+          } else { delete b.float; page.sidebar = true; }
+          edSel = b; changed(); renderAll();
+        } },
+          el("option", { value: "float", text: "Floating over the page", selected: !!b.float }),
+          el("option", { value: "side", text: "In the sidebar", selected: !b.float }))),
       (() => {
         const f = qFormat(b), setQ = (k, v) => { b[k] = v; changed(); renderStage(); renderTools(); };
         return el("div", { class: "cl-field" }, el("span", { text: "Question text" }),
