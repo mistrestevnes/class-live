@@ -160,6 +160,9 @@ Smaller possible follow-ups: pictures on impromptu-question choices; Control roo
 
 The full roadmap is the "Class Live roadmap" document in the Class Live project (`claude/class-live-roadmap.md`). Ask me to attach it if you need the detail. (Items 2 and 3 above have not been added to that roadmap yet.)
 
+9. Possibility (Joseph, 2026-12-08, not decided, needs "go"): each question gets its own thread where students comment and ask questions, maybe opening in its own window.
+10. Joseph asked (2026-12-08) to see each student's response as they type and every group chat; I asked him 3 numbered questions, waiting for answers.
+
 ## Testing setup used so far
 Local tests: `npx wrangler dev --local --port 8787 --persist-to <tmp dir>` in `server/` runs the Worker (setup with POST /api/setup, then drive it with /api/t, /api/s, /api/screen), plus a small static server for `site/public` (clean URLs, `.html` fallback) that proxies /api, /img, /video, /doc and /sim to the Worker, and Playwright against that. The student page can also be driven without a Worker with `index.html?preview` and `postMessage({clPreview: state})`. To check WYSIWYG, measure the same items in the builder stage and in Preview's Chromebook view (sizes, fonts) and compare. It lives in /tmp and won't carry over. Question block ids must match `/^[a-z0-9]{4,16}$/`.
 
