@@ -383,7 +383,7 @@ function stepTotal(page, sid) { return stepBlocks(page, sid).reduce((t, b) => t 
 const CANVAS_W = 1366, CANVAS_H = 599, CANVAS_BG = "#FFFFFF", MIN_FONT = 1, HEAD_SIZE = 55, TEXT_SIZE = 31;
 const OLD_W = 1600, OLD_HEAD = 64, OLD_TEXT = 36;
 // width, height (and place) a new block starts at: a sim is 1020 x 599 at the left, the question fills the rest on the right
-const BLOCK_START = { heading: [1025, 94], text: [854, 239], image: [546, 342], sim: [1020, 599, 0, 0], video: [820, 461], poll: [939, 478], question: [346, 599, 1020, 0], table: [346, 110] };
+const BLOCK_START = { heading: [1025, 94], text: [854, 239], image: [546, 342], sim: [1020, 599, 0, 0], video: [820, 461], poll: [939, 478], question: [500, 300, 840, 280], table: [346, 110] };
 
 // A page can have a background picture for each of its states: page.bgImg = { stateId: { imageId } }.
 // It covers the page area, centered, and is trimmed at the edges (never stretched); the background color is under it.
@@ -634,7 +634,7 @@ const qLow = (b) => ((b.y || 0) + (b.h || 0) >= CANVAS_H - 12 ? " cl-qlow" : "")
 const geo = (b) => [b.x || 0, b.y || 0, b.w || 200, b.h || 100].map((v) => Math.round(v)).join(",");
 // ---- the student sidebar: questions (not group chat), data tables, and text or headings the teacher put there, stacked in the page's order
 const isSideText = (b) => !!(b && b.side && (b.type === "heading" || b.type === "text"));
-const isSideBlock = (b) => !!b && (b.type === "table" || (b.type === "question" && b.kind !== "gc") || isSideText(b));
+const isSideBlock = (b) => !!b && (b.type === "table" || (b.type === "question" && b.kind !== "gc" && !b.float) || isSideText(b));
 // a text or heading in the sidebar: full width, its own height, the sidebar's text size (a heading is larger)
 function sideTextEl(b) {
   return el("div", { class: "cl-cblock aero-panel cl-sidetext" + (b.type === "heading" ? " cl-sidehead" : ""), ...stateAttrs(b) }, formatText(b.text || ""));
@@ -676,7 +676,7 @@ function renderPage(page, opts = {}) {
     if (opts.sideQ && b.type === "table") { side.push(el("div", { class: "cl-cblock cl-sidetbl", "data-id": b.id || "", ...stateAttrs(b) })); continue; } // where the table goes in the sidebar
     const n = renderBlock(b, b.type === "question" ? { ...opts, qn: ++qn } : opts);
     if (!n) continue;
-    if (opts.sideQ && b.type === "question" && b.kind !== "gc" && n.classList.contains("cl-qblock")) side.push(n);
+    if (opts.sideQ && b.type === "question" && b.kind !== "gc" && !b.float && n.classList.contains("cl-qblock")) side.push(n);
     else canvas.append(n);
   }
   const fit = el("div", { class: "cl-canvas-fit" + (opts.stretch ? " cl-stretch" : "") }, canvas);

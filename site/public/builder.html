@@ -210,7 +210,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=65"></script>
+<script src="common.js?v=66"></script>
 <script src="rte.js?v=1"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -238,7 +238,7 @@ function newBlock(type) {
   if (type === "image") return { ...base, imageId: "", caption: "" };
   if (type === "sim") return { ...base, url: "" };
   if (type === "video") return { ...base, videoId: "", caption: "" };
-  if (type === "question") return { ...base, id: newId(), prompt: "", min: 3, kind: "text", options: ["", ""] };
+  if (type === "question") return { ...base, id: newId(), prompt: "", min: 3, kind: "text", options: ["", ""], float: true }; // new questions float over the page; older ones (no float) stay in the sidebar
   if (type === "table") return { ...base, id: newId(), title: "", cols: DT_STARTER.slice(), entry: "student", axes: "auto", simKey: "" };
   return { ...base, text: "", size: type === "heading" ? HEAD_SIZE : TEXT_SIZE, color: "" };
 }
@@ -951,7 +951,7 @@ $("bCanvas").addEventListener("pointerdown", (e) => {
 
 // ---- adding blocks: drag one from the Tools window onto the page, or click it
 // a page with a question or a data table always has the student sidebar (they only appear there)
-const pageNeedsSide = (page) => (page.blocks || []).some((x) => x && (x.type === "table" || (x.type === "question" && x.kind !== "gc")));
+const pageNeedsSide = (page) => (page.blocks || []).some((x) => x && (x.type === "table" || (x.type === "question" && x.kind !== "gc" && !x.float)));
 function addBlock(type, cx, cy, where) {
   const page = ed.pages[edPage], n = page.blocks.length;
   if (type === "poll" && pollIn(page, curSid())) return; // one poll on each page of the lesson
@@ -970,7 +970,7 @@ function addBlock(type, cx, cy, where) {
     requestAnimationFrame(() => { const t = document.querySelector(".b-sidetxt-rte"); if (t) t.focus(); });
     return;
   }
-  if (type === "question" || type === "table") page.sidebar = true; // these only show in the sidebar
+  if (type === "table") page.sidebar = true; // a table only shows in the sidebar (a new question floats over the page)
   const fixed = BLOCK_START[type].length > 2; // a sim and a question have a place of their own when added with a click
   if (!fixed || cx != null) {
     b.x = cx == null ? 100 + ((n * 40) % 400) : cx - b.w / 2;
