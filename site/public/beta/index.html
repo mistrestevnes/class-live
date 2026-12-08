@@ -851,6 +851,8 @@ document.addEventListener('visibilitychange',function(){
 
 render();
 start();
+/* students cannot paste or drop text into their notes (the teacher's editor still can) */
+['paste','drop'].forEach(function(t){document.addEventListener(t,function(e){var n=e.target;if(!S.teacher&&n&&n.tagName==='TEXTAREA')e.preventDefault();},true);});
 })();
 </script>
 </body>
