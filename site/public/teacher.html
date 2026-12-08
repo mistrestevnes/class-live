@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=71">
-<link rel="stylesheet" href="teacher.css?v=47">
+<link rel="stylesheet" href="teacher.css?v=48">
 <link rel="stylesheet" href="aerolab.css?v=8">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -1984,7 +1984,7 @@ function sideQuestions(page) {
           el("div", { class: "t-gcprev-k", text: "Group chat · " + (b.writeMin || 2) + " min writing, " + (b.chatMin || 5) + " min talking" + (mine ? " · running" : "") }),
           el("div", { class: "t-gcprev-q", style: "white-space:pre-wrap" }, (b.prompt || "").trim() ? formatText(b.prompt) : "(No question typed yet)")),
         mine ? el("button", { class: "t-greenbtn", text: "Group chat running" + many + " · open it", onclick: () => { gcShow = true; gcKey = ""; renderGcT(); } })
-          : el("button", { class: "t-small", text: "Show groups", disabled: !!gcWhy, title: gcWhy || "See who is in which group and change it before you start",
+          : el("button", { class: "t-small", text: "Show groups" + many, disabled: !!gcWhy, title: gcWhy || "See who is in which group and change it before you start",
             onclick: () => gcOpen({ prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, blockId: b.id }) }),
         mine ? null : el("button", { class: "t-redbtn", text: (done ? "Run group chat again" : "Start group chat") + many, disabled: !!gcWhy || !(b.prompt || "").trim(), title: gcWhy,
             onclick: () => gcOpen({ prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, blockId: b.id }) }));
@@ -2044,6 +2044,9 @@ function lvFitView() {
   // each red button sits directly under its question card
   let doc = null; try { doc = lvFrame.contentDocument; } catch {}
   // the status bar (and, when open, the running controls) sit over the answer area, right under the question text
+  // two or more questions: each one's buttons shrink to a single short row so they all fit
+  const nBtn = qb.querySelectorAll(".t-qprev-btns:not(.t-qrun)").length;
+  for (const g of qb.querySelectorAll(".t-qprev-btns")) g.classList.toggle("t-qcompact", nBtn > 1 && !g.classList.contains("t-qrun"));
   for (const g of qb.querySelectorAll(".t-qprev-btns")) {
     const slot = doc && doc.querySelector('[data-id="' + g.dataset.bid + '"]');
     const ps = slot ? slot.querySelectorAll(".cl-ask-prompt") : [];
@@ -2065,6 +2068,25 @@ function lvFitView() {
     g.style.left = (h.offsetLeft + ar.left * s) + "px";
     g.style.top = (h.offsetTop + pr.bottom * s + 6) + "px";
     g.style.width = Math.max(150, ar.width * s) + "px";
+  }
+  // several questions on one page can sit on top of each other: stack their buttons so every one stays reachable (later ones move down, never over an earlier one)
+  const gs = [...qb.querySelectorAll(".t-qprev-btns")].filter((g) => g.style.visibility !== "hidden" && g.style.position === "absolute")
+    .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top) || parseFloat(a.style.left) - parseFloat(b.style.left));
+  const placed = [];
+  for (const g of gs) {
+    for (let k = 0; k < 20; k++) {
+      const L = parseFloat(g.style.left), T = parseFloat(g.style.top), W = g.offsetWidth, H = g.offsetHeight;
+      const hit = placed.find((o) => L < o.L + o.W && o.L < L + W && T < o.T + o.H && o.T < T + H);
+      if (!hit) break;
+      g.style.top = (hit.T + hit.H + 4) + "px";
+    }
+    placed.push({ L: parseFloat(g.style.left), T: parseFloat(g.style.top), W: g.offsetWidth, H: g.offsetHeight });
+  }
+  // keep the whole stack inside the preview: if it runs past the bottom, move it up (never onto another button)
+  if (placed.length) {
+    const bottom = Math.max(...placed.map((o) => o.T + o.H)), top = Math.min(...placed.map((o) => o.T));
+    const over = bottom - (h.offsetTop + h.offsetHeight), room = top - h.offsetTop;
+    if (over > 0) for (const g of gs) g.style.top = (parseFloat(g.style.top) - Math.min(over, Math.max(0, room))) + "px";
   }
 }
 window.addEventListener("message", (e) => { if (e.origin === location.origin && e.data && e.data.clPreviewReady && lvFrame && e.source === lvFrame.contentWindow) { lvFrameReady = true; lvSendView(); } });

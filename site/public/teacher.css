@@ -608,3 +608,8 @@ html.teacher .t-pollbar > span { display: block; height: 100%; background: #1F7A
 .t-tblplot svg { max-width: 100%; height: auto; }
 .t-tbl { border-collapse: collapse; margin-top: 4px; font-size: 16px; }
 .t-tbl th, .t-tbl td { border: 1px solid var(--aero-line); padding: 2px 8px; text-align: right; }
+
+/* several questions on one page: each one's buttons are one short row */
+html.teacher #liveView .t-qbar .t-qprev-btns.t-qcompact { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 6px; background: #1c1c1c; padding: 3px; border-radius: 6px; }
+html.teacher #liveView .t-qbar .t-qprev-btns.t-qcompact .t-gcprev { display: none; }
+html.teacher #liveView .t-qbar .t-qprev-btns.t-qcompact button { flex: 1 1 0; min-height: 32px; font-size: 15px; padding: 2px 8px; white-space: nowrap; }
