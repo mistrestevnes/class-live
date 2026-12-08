@@ -453,7 +453,7 @@ async function route() {
   const gm = h.match(/^#\/progress(?:\/([^/]*)(?:\/([^/]*))?)?$/);
   if (gm) { if (gm[1]) prog.sim = decodeURIComponent(gm[1]); if (gm[2] !== undefined) prog.cls = decodeURIComponent(gm[2]); return showProgress(); }
   if (h === "#/videos") return showVideos();
-  const qm = h.match(/^#\/quizzes(?:\/(new|edit|results)(?:\/([a-z0-9]+))?)?$/);
+  const qm = h.match(/^#\/quizzes(?:\/(new|edit|copy|results)(?:\/([a-z0-9]+))?)?$/);
   if (qm) return showQuizzes(qm[1], qm[2]);
   const sm2 = h.match(/^#\/simeditor(?:\/([a-z0-9]+))?$/);
   if (sm2) return showSimEditor(sm2[1]);
@@ -3652,6 +3652,7 @@ async function showQuizzes(sub, id) {
     qzt.quizzes = list; qzt.periods = ro.periods || []; qzt.repo = repo;
   } catch (e) { return B.replaceChildren(el("p", { class: "t-hint", text: e.message })); }
   if (sub === "new") return qzEditor(null);
+  if (sub === "copy") { const z = qzt.quizzes.find((x) => x.id === id); return z ? qzEditor(null, z) : B.replaceChildren(el("p", { class: "t-hint", text: "That quiz was not found." })); }
   if (sub === "edit") { const z = qzt.quizzes.find((x) => x.id === id); return z ? qzEditor(z) : B.replaceChildren(el("p", { class: "t-hint", text: "That quiz was not found." })); }
   if (sub === "results") return qzResults(id);
   $("qzNew").hidden = false;
@@ -3681,6 +3682,7 @@ async function showQuizzes(sub, id) {
         el("button", { class: "t-small", text: "Results", onclick: () => (location.hash = "#/quizzes/results/" + z.id) }),
         el("button", { class: "t-small", text: "Preview", onclick: () => qzPreview(z) }),
         el("button", { class: "t-small", text: "Edit", onclick: () => (location.hash = "#/quizzes/edit/" + z.id) }),
+        el("button", { class: "t-small", text: "Copy to another class", onclick: () => (location.hash = "#/quizzes/copy/" + z.id) }),
         el("button", { class: "t-small", text: "Delete", onclick: async () => {
           if (!confirm("Delete " + z.title + " and every answer students handed in? This can't be undone.")) return;
           try { await tapi("/api/quizzes/" + z.id, { method: "DELETE" }); } catch (e) { return alert(e.message); }
@@ -3714,15 +3716,17 @@ function qzPreview(z) {
   draw();
   document.body.appendChild(back);
 }
-function qzEditor(z) {
+// copyOf: a copy of that quiz for another class (a new quiz with the same questions, key, pictures and settings, and nobody assigned yet)
+function qzEditor(z, copyOf) {
   $("qzNew").hidden = true;
   qzt.edit = z;
-  qzt.pics = z ? z.qs.map((q) => q.imageId || "") : [];
+  const base = z || copyOf;
+  qzt.pics = base ? base.qs.map((q) => q.imageId || "") : [];
   const B = $("qzBody");
-  const paste = el("textarea", { class: "qz-paste", spellcheck: false, "aria-label": "The quiz", value: z ? qzToText(z) : "" });
+  const paste = el("textarea", { class: "qz-paste", spellcheck: false, "aria-label": "The quiz", value: base ? qzToText(base) : "" });
   const preview = el("div", { class: "qz-preview" });
-  const attempts = el("input", { type: "number", min: "1", max: "99", step: "1", class: "qz-small", value: z ? String(z.attempts) : "" });
-  const minutes = el("input", { type: "number", min: "1", max: "300", step: "1", class: "qz-small", value: z && z.minutes ? String(z.minutes) : "" });
+  const attempts = el("input", { type: "number", min: "1", max: "99", step: "1", class: "qz-small", value: base ? String(base.attempts) : "" });
+  const minutes = el("input", { type: "number", min: "1", max: "300", step: "1", class: "qz-small", value: base && base.minutes ? String(base.minutes) : "" });
   const blocks = new Set(z ? z.blocks : []), studs = new Set(z ? z.students : []);
   const err = el("span", { class: "aero-chip aero-chip-warn cl-error qz-err" });
   const drawPreview = () => {
@@ -3750,7 +3754,7 @@ function qzEditor(z) {
   paste.addEventListener("input", drawPreview);
   // a quiz file (.html): its questions fill the box above, its pictures are uploaded, and its answer key goes into the
   // Answer: lines here, so it is saved on the server only; the file itself is not kept
-  let source = z ? z.source || "" : "";
+  let source = base ? base.source || "" : "";
   const loadHtml = async (html) => {
     err.textContent = "";
     let r;
@@ -3792,7 +3796,7 @@ function qzEditor(z) {
   B.replaceChildren(el("div", { class: "aero-panel qz-edit" },
     el("div", { class: "qz-cols" },
       el("div", { class: "qz-left" },
-        el("h3", { text: z ? "Edit " + z.title : "New quiz" }),
+        el("h3", { text: z ? "Edit " + z.title : copyOf ? "Copy " + copyOf.title + " to another class" : "New quiz" }),
         el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter. Typed number: Answer: with the number, Unit: if it has one, and Directions: (like north, south) if students pick a direction; then Answer: ends with the direction, like 12 north. No Answer: line means a written answer." }),
         el("div", { class: "qz-import" }, importer), paste,
         el("div", { class: "qz-settings" },
@@ -3802,7 +3806,7 @@ function qzEditor(z) {
         el("div", { class: "qz-save" }, save, el("button", { class: "t-small", text: "Cancel", onclick: () => (location.hash = "#/quizzes") }), err)),
       el("div", { class: "qz-right" }, el("h3", { text: "What students will get" }), preview))));
   drawPreview();
-  if (!z && qzt.pendingRepo) { // Set up from the quiz repo: the file comes straight from GitHub through the server
+  if (!z && !copyOf && qzt.pendingRepo) { // Set up from the quiz repo: the file comes straight from GitHub through the server
     const path = qzt.pendingRepo; qzt.pendingRepo = "";
     err.textContent = "Loading " + path + "…";
     tapi("/api/quizrepo/file?path=" + encodeURIComponent(path)).then((r) => { source = path; return loadHtml(r.html); }).catch((x) => { err.textContent = x.message; });
