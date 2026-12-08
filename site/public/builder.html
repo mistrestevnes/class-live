@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Lesson builder</title>
-<link rel="stylesheet" href="app.css?v=69">
+<link rel="stylesheet" href="app.css?v=70">
 <link rel="stylesheet" href="teacher.css?v=16">
 <link rel="stylesheet" href="aerolab.css?v=8">
 <link rel="stylesheet" href="fonts.css?v=1">
@@ -140,6 +140,8 @@
   .b-states button { padding: 3px 10px; font-size: 12px; min-height: 0; }
   .b-states button[aria-pressed="true"] { background: var(--aero-emerald, #1f6b4f); color: #fff; }
   .t-cb.t-off > .t-body { opacity: .28; }
+  .t-qtag { position: absolute; left: calc(10px * var(--is, 1.6)); bottom: calc(8px * var(--is, 1.6)); z-index: 7; padding: calc(3px * var(--is, 1.6)) calc(10px * var(--is, 1.6)); border-radius: calc(5px * var(--is, 1.6)); font: 700 calc(15px * var(--is, 1.6)) Helvetica, Arial, sans-serif; color: #FFFFFF; background: #2B6DE0; pointer-events: none; white-space: nowrap; }
+  .t-cb-question.sel { z-index: 6; }
   .t-lockbadge { position: absolute; right: 0; top: 0; z-index: 5; padding: calc(4px * var(--is, 1.6)) calc(10px * var(--is, 1.6)); font: 700 calc(14px * var(--is, 1.6)) Helvetica, Arial, sans-serif; color: #FFFFFF; background: #8A5A00; pointer-events: none; }
   .b-statelist { margin: 0 0 10px; }
   .b-staterow { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
@@ -633,6 +635,17 @@ function markOverflow() {
   }
 }
 
+// ---- questions on a page: each one off the sidebar gets a tag when there are two or more, so overlapping cards can be told apart
+const qNum = (page, b) => page.blocks.filter((x) => x.type === "question").indexOf(b) + 1;
+const qFloats = (page) => page.blocks.filter((x) => x && x.type === "question" && !isSideBlock(x) && blockShowsIn(x, curSid()));
+function qListField(page) { // "Questions on this page": click one to pick it (cards can sit on top of each other)
+  const qs = page.blocks.filter((x) => x && x.type === "question" && blockShowsIn(x, curSid()));
+  if (qs.length < 2) return null;
+  return el("div", { class: "cl-field" }, el("span", { text: "Questions on this page" }),
+    ...qs.map((q) => el("button", { class: "t-small", style: "display:block;max-width:235px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" + (q === edSel ? ";outline:2px solid #17A673" : ""),
+      text: qNum(page, q) + ". " + (String(plainText(q.prompt) || "").replace(/\*/g, "").trim().slice(0, 40) || "(no question typed)") + (q.kind === "gc" ? " · group chat" : q.float ? "" : " · sidebar"),
+      onclick: () => { edSel = q; renderAll(); } })));
+}
 // ---- one block on the page
 function editBlock(page, b, i) {
   const sel = b === edSel;
@@ -640,6 +653,7 @@ function editBlock(page, b, i) {
   const wrap = el("div", { class: "cl-cblock t-cb t-cb-" + b.type + (b.type === "question" ? qLow(b) : "") + (sel ? " sel" : "") + (blockShowsIn(b, sid) ? "" : " t-off"), "data-i": i, style: blockBox(b) });
   wrap.append(el("div", { class: "t-body" }, ...blockBody(b, sel)));
   if (blockLockedIn(b, sid)) wrap.append(el("div", { class: "t-lockbadge", text: "Locked on this page" }));
+  if (b.type === "question" && !isSideBlock(b) && qFloats(page).length > 1) wrap.append(el("div", { class: "t-qtag", text: "Question " + qNum(page, b) + " of " + page.blocks.filter((x) => x.type === "question").length }));
   if (sel) {
     wrap.append(el("div", { class: "t-bar" },
       el("button", { class: "t-mv", text: "⋮⋮ Move", "aria-label": "Drag to move" }),
@@ -970,6 +984,10 @@ function addBlock(type, cx, cy, where) {
     requestAnimationFrame(() => { const t = document.querySelector(".b-sidetxt-rte"); if (t) t.focus(); });
     return;
   }
+  if (type === "question") { // a new floating question starts a little up and to the left of the ones already there, so none sits exactly on top of another
+    const k = Math.min(6, qFloats(page).length);
+    if (k) { b.x = Math.max(0, b.x - 40 * k); b.y = Math.max(0, b.y - 40 * k); }
+  }
   if (type === "table") page.sidebar = true; // a table only shows in the sidebar (a new question floats over the page)
   const fixed = BLOCK_START[type].length > 2; // a sim and a question have a place of their own when added with a click
   if (!fixed || cx != null) {
@@ -1155,10 +1173,11 @@ function renderTools() {
           onpointerdown: (e) => { if (!off) startPalette(e, type, label); } });
       }), el("button", { text: "Background", "aria-pressed": String(bgOpen), onclick: () => { bgOpen = !bgOpen; renderTools(); } })),
       bgBox,
-      el("label", { title: locked ? "This page has a question or data table, which only show in the sidebar" : "" },
+      el("label", { title: locked ? "This page has a sidebar question or data table" : "" },
         el("input", { type: "checkbox", checked: locked || !!page.sidebar, disabled: locked, onchange: (e) => { if (e.target.checked) page.sidebar = true; else delete page.sidebar; changed(); } }),
         " Show sidebar"),
-      locked ? el("p", { class: "t-hint", text: "On, because this page has a question or data table." }) : el("p", { class: "t-hint", text: "Off: the sim fills the whole student page." }),
+      locked ? el("p", { class: "t-hint", text: "On, because this page has a sidebar question or data table." }) : el("p", { class: "t-hint", text: "Off: the sim fills the whole student page." }),
+      qListField(page),
       nextField(page));
     return;
   }
@@ -1202,6 +1221,7 @@ function renderTools() {
         el("div", { class: "t-row" },
           el("button", { class: "t-small", text: "▲ Earlier", disabled: at === 0, onclick: () => swapQ(-1) }),
           el("button", { class: "t-small", text: "Later ▼", disabled: at === qsOn.length - 1, onclick: () => swapQ(1) }))),
+      qListField(page),
       el("label", { class: "cl-field" }, el("span", { text: "Kind of answer" }),
         el("select", { onchange: (e) => { b.kind = e.target.value; if (b.kind === "mc" && !(b.options || []).length) b.options = ["", ""]; changed(); renderStage(); } },
           el("option", { value: "text", text: "Written answer", selected: b.kind !== "mc" }),

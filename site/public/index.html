@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live</title>
-<link rel="stylesheet" href="app.css?v=69">
+<link rel="stylesheet" href="app.css?v=70">
 <link rel="stylesheet" href="aerolab.css?v=8">
 <link rel="stylesheet" href="fonts.css?v=1">
 <link rel="stylesheet" href="dash.css?v=5">
@@ -577,7 +577,7 @@ function pageHasFullSim(pg) {
 }
 function fillQBlocks(pg) {
   const bi = blockAskInfo();
-  const fq = pageHasFullSim(pg);
+  const fq = pageHasFullSim(pg), sid0 = stateOfPage(pg, (state.stateOf || {})[pg.id]);
   // only one question shows at a time: the one running, otherwise the latest one that was opened
   const qids = (pg.blocks || []).filter((x) => x.type === "question").map((x) => x.id);
   const runId = bi && bi.reachable && page === bi.idx ? bi.a.blockId : null;
@@ -594,8 +594,16 @@ function fillQBlocks(pg) {
     if (PREVIEW && Array.isArray(state.fade) && state.fade.includes(id)) {
       // the teacher's preview: a question not opened yet, shown faded where students will see it
       const b = (pg.blocks || []).find((x) => x.id === id);
-      const key = "f" + JSON.stringify([b.prompt, b.kind, b.options, b.qsize, b.qbold, b.qital]);
-      if (slot._sk !== key || !slot.firstChild) { slot._sk = key; slot.replaceChildren(questionCard(b)); }
+      // two or more cards over the page: a tag on each tells them apart, and a click brings one to the front (teacher only)
+      const allQ = (pg.blocks || []).filter((x) => x.type === "question"), many = allQ.filter((x) => !isSideBlock(x) && blockShowsIn(x, sid0)).length > 1 && !isSideBlock(b);
+      const key = "f" + JSON.stringify([b.prompt, b.kind, b.options, b.qsize, b.qbold, b.qital, many]);
+      if (slot._sk !== key || !slot.firstChild) {
+        slot._sk = key;
+        const card = questionCard(b);
+        slot.replaceChildren(card);
+        if (many) slot.append(el("div", { class: "cl-qtag", text: "Question " + (allQ.indexOf(b) + 1) + " of " + allQ.length }));
+        slot.onclick = () => { window._qz = (window._qz || 10) + 1; slot.style.zIndex = String(window._qz); };
+      }
       slot.hidden = false; slot.style.opacity = ".45";
       continue;
     }
