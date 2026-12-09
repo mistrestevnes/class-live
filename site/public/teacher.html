@@ -1945,7 +1945,7 @@ function qBlockControls(page) {
     const staged = !running && stg === b.id;
     const hiddenNow = ids.length > 0 && b.id !== shownId;
     const opts = b.kind === "mc" ? (b.options || []).map((o) => String(o).trim()).filter(Boolean) : [];
-    const open = () => link.send({ t: "ask", blockId: b.id, pageId: page.id, options: opts, parts: [{ prompt: b.prompt || "", seconds: Math.round((Number(b.min) || 3) * 60) }] });
+    const open = () => link.send({ t: "ask", blockId: b.id, pageId: page.id, options: opts, limit: b.kind === "mc" ? 0 : b.charLimit || 0, parts: [{ prompt: b.prompt || "", seconds: Math.round((Number(b.min) || 3) * 60) }] });
     const see = () => { setTab("resp"); openSaved(ids[ids.length - 1]); };
     const status = staged ? "Showing to students · waiting for you to start the timer"
       : running ? (ids.length > 1 ? "Open now · answering again" : "Open now")
@@ -1977,7 +1977,7 @@ function sideQuestions(page) {
   box.replaceChildren(...qs.map((b) => {
     const n = allQs.indexOf(b) + 1, ids = bqOf(b.id), many = qs.length > 1 ? " " + n : "";
     const opts = b.kind === "mc" ? (b.options || []).map((o) => String(o).trim()).filter(Boolean) : [];
-    const open = () => link.send({ t: "ask", blockId: b.id, pageId: page.id, options: opts, parts: [{ prompt: b.prompt || "", seconds: Math.round((Number(b.min) || 3) * 60) }] });
+    const open = () => link.send({ t: "ask", blockId: b.id, pageId: page.id, options: opts, limit: b.kind === "mc" ? 0 : b.charLimit || 0, parts: [{ prompt: b.prompt || "", seconds: Math.round((Number(b.min) || 3) * 60) }] });
     const busy = !!a, why = a ? "Another question is open" : "";
     if (b.kind === "gc") {
       const g = gcLive(), mine = !!(g && g.blockId === b.id), done = ((tstate.live.gcDone) || []).some((x) => x.blockId === b.id);

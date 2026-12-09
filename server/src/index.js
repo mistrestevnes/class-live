@@ -1466,6 +1466,8 @@ export class Classroom extends DurableObject {
           parts[0].blockId = blockId; parts[0].pageId = msg.pageId;
           parts[0].options = Array.isArray(msg.options) ? msg.options.map((o) => String(o || "").trim().slice(0, 300)).filter(Boolean).slice(0, 8) : [];
           if (parts[0].options.length < 2) parts[0].options = [];
+          const lim = Math.round(Number(msg.limit)); // a written answer's character limit (the teacher ticked it on the question)
+          if (!parts[0].options.length && lim >= 1 && lim <= 5000) parts[0].limit = lim;
         }
         this.live.staged = null; // a question shown and waiting for its timer has now started (or another took its place)
         if (msg.preparedId) (this.live.sent ||= {})[String(msg.preparedId).replace(/[^a-z0-9]/gi, "").slice(0, 20)] = Date.now(); // for the "asked" mark
@@ -1746,7 +1748,7 @@ export class Classroom extends DurableObject {
     set.i = i;
     this.live.ask = { id, prompt: p.prompt, seconds: p.seconds, startedAt: now, endsAt: now + p.seconds * 1000,
       part: i + 1, parts: set.parts.length, allowSim: !!set.allowSim, paused: false, pausedAt: 0,
-      imageId: p.imageId || "", sim: p.sim || "" };
+      imageId: p.imageId || "", sim: p.sim || "", ...(p.limit ? { limit: p.limit } : {}) };
     let round = 0;
     if (p.blockId) {
       const bq = ((this.live.bq ||= {})[p.blockId] ||= []);
@@ -1956,7 +1958,7 @@ export class Classroom extends DurableObject {
     if (!a.paused && Date.now() > a.endsAt + 5000) return;
     await this.loadQA(a.id);
     // typing again after submitting means the answer is being changed, so it is not "submitted" until they press Submit again
-    this.qa[a.id][stu.name] = { text: String(msg.text || "").slice(0, 5000), at: Date.now(), done: !!msg.submit };
+    this.qa[a.id][stu.name] = { text: String(msg.text || "").slice(0, a.limit || 5000), at: Date.now(), done: !!msg.submit };
     await this.ctx.storage.put("qa:" + a.id, this.qa[a.id]);
     // if this student's answer is on display, the screens need the new wording
     const sh = this.live.show;
@@ -2934,7 +2936,7 @@ export class Classroom extends DurableObject {
     return {
       paused: !!L.paused,
       qpaused: qp, // the question is paused: students get a pause screen, the TV shows the page
-      ask: a && !qp ? { id: a.id, prompt: a.prompt, endsAt: a.endsAt, part: a.part || 1, parts: a.parts || 1, allowSim: !!a.allowSim, imageId: a.imageId || "", sim: a.sim || "",
+      ask: a && !qp ? { id: a.id, prompt: a.prompt, endsAt: a.endsAt, part: a.part || 1, parts: a.parts || 1, allowSim: !!a.allowSim, limit: a.limit || 0, imageId: a.imageId || "", sim: a.sim || "",
         ...(a.blockId ? { blockId: a.blockId, pageId: a.pageId, options: a.options || [], round: a.round || 1 } : {}) } : null,
       show: q ? { qid: sh.qid, prompt: q.prompt, answers: sh.codes.filter((c) => qa[c]).map((c) => qa[c].text) } : null,
     };

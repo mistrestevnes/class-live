@@ -1283,6 +1283,11 @@ function renderTools() {
       b.kind === "gc" ? null : el("label", { class: "cl-field" }, el("span", { text: "Time (minutes)" }),
         el("input", { type: "number", min: "0.5", max: "60", step: "0.5", value: b.min || 3, style: "width:90px",
           oninput: (e) => { b.min = Math.max(0.5, Math.min(60, Number(e.target.value) || 3)); changed(); } })),
+      b.kind === "gc" || b.kind === "mc" ? null : el("div", { class: "cl-field b-checks" }, el("span", { text: "Character limit" }),
+        el("label", {}, el("input", { type: "checkbox", checked: !!b.charLimit, onchange: (e) => { if (e.target.checked) b.charLimit = 250; else delete b.charLimit; changed(); if (pvOn) pvRender(); renderTools(); } }),
+          el("span", { style: "display:inline;margin:0", text: "Limit how many characters students can type" })),
+        b.charLimit ? el("input", { type: "number", min: "1", max: "5000", step: "1", value: b.charLimit, style: "width:90px", "aria-label": "Character limit",
+          oninput: (e) => { const v = Math.round(Number(e.target.value)); b.charLimit = v >= 1 && v <= 5000 ? v : 250; changed(); if (pvOn) pvRender(); } }) : null),
       b.kind === "gc" ? null : el("div", { class: "cl-field b-checks" }, el("span", { text: "When it appears" }),
         el("label", {}, el("input", { type: "checkbox", checked: !!b.auto, onchange: (e) => { if (e.target.checked) b.auto = true; else delete b.auto; changed(); if (pvOn) pvRender(); } }),
           el("span", { style: "display:inline;margin:0", text: "By itself when this page opens" })),
@@ -1510,7 +1515,7 @@ function pvAsk() {
   const q = pvQuestions()[pvQ];
   if (!q) return null;
   return { id: "pvq" + pvSeq, prompt: q.prompt || "", endsAt: pvEnds, noTimer: true, part: 1, parts: 1, allowSim: false, imageId: "", sim: "", blockId: q.id, pageId: ed.pages[edPage].id,
-    options: q.kind === "mc" ? (q.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: "", done: false };
+    limit: q.kind === "text" || !q.kind ? q.charLimit || 0 : 0, options: q.kind === "mc" ? (q.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: "", done: false };
 }
 function pvSetQ(i) {
   pvQ = i; pvSeq++; const q = pvQuestions()[i];

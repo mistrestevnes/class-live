@@ -108,7 +108,7 @@
       <div class="cl-askprev" id="askPrev" hidden></div>
       <div class="cl-options" id="askOpts" hidden></div>
       <textarea id="askText" rows="6" aria-label="Your answer"></textarea>
-      <div class="cl-ask-foot"><span id="askNote" class="aero-muted"></span><button id="askToSim" hidden>Go back to the sim</button><button class="aero-btn-primary" id="askSubmit">Submit</button></div>
+      <div class="cl-ask-foot"><span id="askNote" class="aero-muted"></span><span id="askCount" class="aero-muted" hidden></span><button id="askToSim" hidden>Go back to the sim</button><button class="aero-btn-primary" id="askSubmit">Submit</button></div>
     </section>
   </div>
 
@@ -702,6 +702,10 @@ function applyCover() {
     $("askText").value = a.mine || "";
     $("askText").disabled = false;
     $("askNote").textContent = "";
+    // a character limit (ticked on the question): the box stops at the limit and a counter shows how many are used
+    const lim = !opts.length && a.limit > 0 ? a.limit : 0;
+    if (lim) $("askText").maxLength = lim; else $("askText").removeAttribute("maxlength");
+    $("askCount").hidden = !lim; askCountDraw();
     if (askUp) setTimeout(() => $("askText").focus(), 50);
   }
   clearInterval(askTimer);
@@ -761,7 +765,14 @@ function saveAsk() {
   askDirty = false;
   link.send({ t: "askAnswer", qid: askId, text: $("askText").value });
 }
+function askCountDraw() {
+  const a = state.ask, lim = a && !(a.options || []).length && a.limit > 0 ? a.limit : 0, n = $("askText").value.length;
+  $("askCount").textContent = lim ? n + " / " + lim + " characters" : "";
+  $("askCount").style.color = lim && n >= lim ? "#B3261E" : "";
+  $("askCount").style.fontWeight = lim && n >= lim ? "700" : "";
+}
 $("askText").oninput = () => {
+  askCountDraw();
   growQ(true);
   askDirty = true;
   clearTimeout(askSaveTimer);
@@ -1667,7 +1678,7 @@ function selfBuild() {
   if (open) {
     const m = mine(open), now = Date.now();
     ask = { id: "self_" + open.id, prompt: open.prompt || "", endsAt: now + 31536000000, startedAt: now, part: 1, parts: 1, allowSim: true, imageId: "", sim: "",
-      blockId: open.id, pageId: pg.id, options: open.kind === "mc" ? (open.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: m.text || "", done: !!m.done, paused: false, pausedAt: 0 };
+      limit: open.kind !== "mc" && open.charLimit > 0 ? open.charLimit : 0, blockId: open.id, pageId: pg.id, options: open.kind === "mc" ? (open.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: m.text || "", done: !!m.done, paused: false, pausedAt: 0 };
   }
   return { live: true, sessionId: "self" + SP.id, title: SP.title, unlocked: st.pi, from: 0, total: SP.pages.length, pages: SP.pages, myVotes: {}, closed: {}, goto: null,
     stateOf: { [pg.id]: st.sid }, staged: null, now: Date.now(), paused: false, qpaused: false, ask, show: null, signedIn: true, me: "", spMine: {}, tblMine: SP.prog.tbl,
