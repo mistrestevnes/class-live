@@ -1611,7 +1611,7 @@ export class Classroom extends DurableObject {
         const now = Date.now();
         this.live.gc = { id: rid(8), prompt, blockId: String(msg.blockId || "").slice(0, 16), startedAt: now, writeSec, chatSec, voteSec: 60, finalSec: writeSec, phase: "write", writeEndsAt: now + writeSec * 1000, chatEndsAt: 0, phaseEndsAt: 0, vote: {}, final: {}, vote2: {}, forder: {},
           groups, alias: this.gcAliases(Object.keys(groups)), resp: {}, order: {}, msgs: [], muted: {}, conf: [], intro,
-          ...(peer ? { mode: "peer", reviewSec, reviseSec, rev: {}, assign: {}, final: {} } : {}) };
+          ...(peer ? { mode: "peer", reviewSec, reviseSec, rev: {}, assign: {}, final: {}, ...(msg.explainer ? { explainer: true } : {}) } : {}) };
         await this.ctx.storage.put("live", this.live);
         await this.setAlarms();
         break;
@@ -1806,7 +1806,7 @@ export class Classroom extends DurableObject {
   async saveGcRev(msg, stu) {
     const g = this.gcStudent(stu, msg);
     if (!g || g.mode !== "peer" || g.phase !== "review" || !g.assign[stu.name] || Date.now() > g.phaseEndsAt + 5000) return;
-    (g.rev ||= {})[stu.name] = { text: String(msg.text || "").slice(0, 2000), at: Date.now(), done: !!msg.submit };
+    (g.rev ||= {})[stu.name] = { text: String(msg.text || "").slice(0, g.explainer ? 500 : 2000), at: Date.now(), done: !!msg.submit };
     await this.ctx.storage.put("live", this.live);
     this.broadcast({ teachersOnly: true });
   }
@@ -1912,7 +1912,7 @@ export class Classroom extends DurableObject {
     if (!g || !stu || !this.inBlock(stu) || g.phase === "ended" || !g.groups[stu.name]) return null;
     if (g.mode === "peer") {
       const me = stu.name, ph = g.phase, own = g.resp[me], rv = (g.rev || {})[me], fv = (g.final || {})[me];
-      const out = { id: g.id, mode: "peer", intro: ph === "write" ? g.intro || "" : "", phase: ph, prompt: g.prompt, endsAt: this.gcEnd(g), alias: "", size: Object.keys(g.groups).length, muted: false, mine: { text: own ? own.text : "", done: !!(own && own.done) } };
+      const out = { id: g.id, mode: "peer", explainer: !!g.explainer, intro: ph === "write" ? g.intro || "" : "", phase: ph, prompt: g.prompt, endsAt: this.gcEnd(g), alias: "", size: Object.keys(g.groups).length, muted: false, mine: { text: own ? own.text : "", done: !!(own && own.done) } };
       if (ph === "review") {
         const a = g.assign[me];
         out.reviewOf = a ? (g.resp[a] || {}).text || "" : null;   // null: there was nobody to give them
@@ -1920,7 +1920,7 @@ export class Classroom extends DurableObject {
       } else if (ph === "revise" || ph === "result") {
         out.orig = own ? own.text : "";
         out.reviews = Object.keys(g.assign).filter((r) => g.assign[r] === me && (g.rev || {})[r] && g.rev[r].text.trim()).map((r) => g.rev[r].text);
-        out.mine = { text: fv ? fv.text : out.orig, done: !!(fv && fv.done) };
+        out.mine = { text: fv ? fv.text : g.explainer ? "" : out.orig, done: !!(fv && fv.done) };   // an explainer's reply starts empty: it answers the question, it does not revise the answer
       }
       return out;
     }

@@ -643,7 +643,7 @@ function qListField(page) { // "Questions on this page": click one to pick it (c
   if (qs.length < 2) return null;
   return el("div", { class: "cl-field" }, el("span", { text: "Questions on this page" }),
     ...qs.map((q) => el("button", { class: "t-small", style: "display:block;max-width:235px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" + (q === edSel ? ";outline:2px solid #17A673" : ""),
-      text: qNum(page, q) + ". " + (String(plainText(q.prompt) || "").replace(/\*/g, "").trim().slice(0, 40) || "(no question typed)") + (q.kind === "gc" ? (q.mode === "peer" ? " · peer review" : " · group chat") : q.float ? "" : " · sidebar"),
+      text: qNum(page, q) + ". " + (String(plainText(q.prompt) || "").replace(/\*/g, "").trim().slice(0, 40) || "(no question typed)") + (q.kind === "gc" ? (q.mode === "peer" ? (q.explainer ? " · explainer" : " · peer review") : " · group chat") : q.float ? "" : " · sidebar"),
       onclick: () => { edSel = q; renderAll(); } })));
 }
 // ---- one block on the page
@@ -834,7 +834,7 @@ function blockBody(b, sel) {
     const mc = b.kind === "mc", gcq = b.kind === "gc";
     const card = el("section", { class: "aero-panel cl-cover-box cl-inline cl-qcard t-qedit" },
       richPrompt(b),
-      gcq ? el("p", { class: "aero-muted", text: (b.mode === "peer" ? "Peer review: students write a response, review a classmate's response without names, then revise their own using the comments." : "Group chat: students write an answer, then talk in small groups under made-up names.") + " This box is not shown to students." }) : null,
+      gcq ? el("p", { class: "aero-muted", text: (b.mode === "peer" && b.explainer ? "Explainer: students answer the question, then each asks one question about a classmate's answer (no names), then answers the question asked about their own." : b.mode === "peer" ? "Peer review: students write a response, review a classmate's response without names, then revise their own using the comments." : "Group chat: students write an answer, then talk in small groups under made-up names.") + " This box is not shown to students." }) : null,
       gcq ? null : mc ? choiceList(b) : el("textarea", { rows: 6, disabled: true, "aria-label": "Your answer" }),
       el("div", { class: "cl-ask-foot" }, el("span", { class: "aero-muted" }), mc || gcq ? null : el("button", { class: "aero-btn-primary", text: "Submit", disabled: true })));
     applyQFormat(card, b);
@@ -1233,10 +1233,10 @@ function renderTools() {
           el("p", { class: "t-hint", text: first.qdef ? "New questions in this lesson start with this size, shape and place. Questions already there don't change." : "New questions start at the standard size and place. Move and resize this one, then press the button." }));
       })() : null,
       el("label", { class: "cl-field" }, el("span", { text: "Kind of answer" }),
-        el("select", { onchange: (e) => { b.kind = e.target.value; if (b.kind === "mc" && !(b.options || []).length) b.options = ["", ""]; changed(); renderStage(); } },
+        el("select", { onchange: (e) => { b.kind = e.target.value; if (b.kind === "mc" && !(b.options || []).length) b.options = ["", ""]; changed(); renderStage(); renderTools(); } },
           el("option", { value: "text", text: "Written answer", selected: b.kind !== "mc" }),
           el("option", { value: "mc", text: "Multiple choice", selected: b.kind === "mc" }),
-          el("option", { value: "gc", text: "Group work (chat or peer review)", selected: b.kind === "gc" }))),
+          el("option", { value: "gc", text: "Group work (chat, peer review or explainer)", selected: b.kind === "gc" }))),
       b.kind === "gc" ? null : el("label", { class: "cl-field" }, el("span", { text: "Where it shows" }),
         el("select", { "aria-label": "Where it shows", onchange: (e) => {
           if (e.target.value === "float") { // off the sidebar: a card over the page, in the usual starting place
@@ -1261,12 +1261,13 @@ function renderTools() {
           el("p", { class: "t-hint", text: "Select words in the question, then click Bold or Italic (or press Cmd+B / Cmd+I). Click again to undo it." }));
       })(),
       b.kind === "gc" ? el("label", { class: "cl-field" }, el("span", { text: "Group work mode" }),
-        el("select", { "aria-label": "Group work mode", onchange: (e) => { if (e.target.value === "peer") b.mode = "peer"; else delete b.mode; changed(); renderStage(); renderTools(); } },
+        el("select", { "aria-label": "Group work mode", onchange: (e) => { if (e.target.value === "peer" || e.target.value === "explainer") b.mode = "peer"; else delete b.mode; if (e.target.value === "explainer") b.explainer = true; else delete b.explainer; changed(); renderStage(); renderTools(); } },
           el("option", { value: "chat", text: "Group chat (write, talk, vote)", selected: b.mode !== "peer" }),
-          el("option", { value: "peer", text: "Peer review (write, review, revise)", selected: b.mode === "peer" }))) : null,
-      b.kind === "gc" && b.mode === "peer" ? el("div", { class: "cl-field" }, el("span", { text: "Writing, reviewing, then revising time (minutes)" }),
+          el("option", { value: "explainer", text: "Explainer (answer, ask, reply)", selected: b.mode === "peer" && !!b.explainer }),
+          el("option", { value: "peer", text: "Peer review (write, review, revise)", selected: b.mode === "peer" && !b.explainer }))) : null,
+      b.kind === "gc" && b.mode === "peer" ? el("div", { class: "cl-field" }, el("span", { text: b.explainer ? "Answering, asking, then replying time (minutes)" : "Writing, reviewing, then revising time (minutes)" }),
         el("div", { class: "t-row" },
-          ...[["writeMin", 2, "Writing minutes"], ["reviewMin", 3, "Reviewing minutes"], ["reviseMin", 3, "Revising minutes"]].map(([k, d, lab]) =>
+          ...(b.explainer ? [["writeMin", 2, "Answering minutes"], ["reviewMin", 3, "Asking minutes"], ["reviseMin", 3, "Replying minutes"]] : [["writeMin", 2, "Writing minutes"], ["reviewMin", 3, "Reviewing minutes"], ["reviseMin", 3, "Revising minutes"]]).map(([k, d, lab]) =>
             el("input", { type: "number", min: "0.5", max: "30", step: "0.5", value: b[k] || d, style: "width:80px", "aria-label": lab,
               oninput: (e) => { b[k] = Math.max(0.5, Math.min(30, Number(e.target.value) || d)); changed(); } })))) : null,
       b.kind === "gc" && b.mode !== "peer" ? el("div", { class: "cl-field" }, el("span", { text: "Writing time, then talking time (minutes)" }),
@@ -1277,7 +1278,7 @@ function renderTools() {
             oninput: (e) => { b.chatMin = Math.max(1, Math.min(60, Number(e.target.value) || 5)); changed(); } }))) : null,
       b.kind === "gc" ? el("label", { class: "cl-field" }, el("span", { text: "Instructions students see first (optional)" }),
         el("textarea", { rows: 6, maxLength: 1500, style: "width:100%", "aria-label": "Instructions for students", value: b.intro || "",
-          placeholder: b.mode === "peer" ? "If empty, students see: How this works: 1. Write your response. 2. You get a classmate's response (no names) and write helpful comments. 3. You get the comments on yours, then revise it." : "If empty, students see: How this works: 1. Write your own answer first. 2. Answers are shared in your group and you talk about them. 3. Vote on the best answer. 4. Write your own final version and vote on those.",
+          placeholder: b.mode === "peer" && b.explainer ? "If empty, students see: How this works: 1. Answer the question. 2. You get a classmate's answer (no names) and ask one question about it. 3. You get the question asked about your answer, and you answer it." : b.mode === "peer" ? "If empty, students see: How this works: 1. Write your response. 2. You get a classmate's response (no names) and write helpful comments. 3. You get the comments on yours, then revise it." : "If empty, students see: How this works: 1. Write your own answer first. 2. Answers are shared in your group and you talk about them. 3. Vote on the best answer. 4. Write your own final version and vote on those.",
           oninput: (e) => { if (e.target.value.trim()) b.intro = e.target.value; else delete b.intro; changed(); } })) : null,
       b.kind === "gc" ? null : el("label", { class: "cl-field" }, el("span", { text: "Time (minutes)" }),
         el("input", { type: "number", min: "0.5", max: "60", step: "0.5", value: b.min || 3, style: "width:90px",
@@ -1286,7 +1287,7 @@ function renderTools() {
         el("label", {}, el("input", { type: "checkbox", checked: !!b.auto, onchange: (e) => { if (e.target.checked) b.auto = true; else delete b.auto; changed(); if (pvOn) pvRender(); } }),
           el("span", { style: "display:inline;margin:0", text: "By itself when this page opens" })),
         el("p", { class: "t-hint", text: "Students see it right away but can't answer until you press Start timer in the Control room." })),
-      el("p", { class: "t-hint", text: b.kind === "gc" && b.mode === "peer" ? "A peer review takes over the students' whole screen when you press Start peer review in the Control room. Everyone writes a response, then reviews one classmate's response without names, then revises their own using the comments. You see every stage, with names. This box is not shown to students." : b.kind === "gc" ? "A group chat takes over the students' whole screen when you press Start group chat in the Control room. Everyone first writes an answer, then talks about it in a small group under made-up names. This box is not shown to students." : "Students don't see this question until you press Open question in the Control room. It appears in this box on their page, so make the box big enough to write in. After it closes they still see their answer, and you can reopen it so they answer again after discussion." }));
+      el("p", { class: "t-hint", text: b.kind === "gc" && b.mode === "peer" && b.explainer ? "An explainer takes over the students' whole screen when you press Start explainer in the Control room. Everyone answers the question, then asks one question about a classmate's answer without names, then answers the question asked about their own. You see every stage, with names. This box is not shown to students." : b.kind === "gc" && b.mode === "peer" ? "A peer review takes over the students' whole screen when you press Start peer review in the Control room. Everyone writes a response, then reviews one classmate's response without names, then revises their own using the comments. You see every stage, with names. This box is not shown to students." : b.kind === "gc" ? "A group chat takes over the students' whole screen when you press Start group chat in the Control room. Everyone first writes an answer, then talks about it in a small group under made-up names. This box is not shown to students." : "Students don't see this question until you press Open question in the Control room. It appears in this box on their page, so make the box big enough to write in. After it closes they still see their answer, and you can reopen it so they answer again after discussion." }));
   } else if (b.type === "table") {
     b.cols = (Array.isArray(b.cols) ? b.cols : DT_STARTER.slice()).slice(0, DT_MAX_COLS).map((c) => String(c == null ? "" : c)); // two to four columns (a blank one shows as "Column 3" to students)
     while (b.cols.length < 2) b.cols.push("");

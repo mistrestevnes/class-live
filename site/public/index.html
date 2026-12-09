@@ -1102,15 +1102,16 @@ function gcSendDraft(submit) {
 // "How this works": the teacher's own words for the question, or a standard text for the mode
 const GC_INTRO = {
   chat: "How this works:\n1. Write your own answer first, before reading anyone else's.\n2. Everyone's answers are shared in your group, and you talk about them.\n3. Vote for the answer that is the best start for the final answer.\n4. Write your own final version, and vote on the final versions.\nEveryone has a made-up name.",
+  explainer: "How this works:\n1. Answer the question.\n2. You get a classmate's answer (no names) and ask one question about it.\n3. You get the question a classmate asked about your answer, and you answer it.\nNobody sees your name except your teacher.",
   peer: "How this works:\n1. Write your response.\n2. You get a classmate's response (no names) and write helpful comments for its author.\n3. You get the comments on your response, then you revise it.\nNobody sees your name except your teacher."
 };
 function gcIntro(g) {
-  return el("div", { class: "cl-gc-card cl-gc-intro" }, el("div", { style: "white-space:pre-wrap", text: (g.intro || "").trim() || GC_INTRO[g.mode === "peer" ? "peer" : "chat"] }));
+  return el("div", { class: "cl-gc-card cl-gc-intro" }, el("div", { style: "white-space:pre-wrap", text: (g.intro || "").trim() || GC_INTRO[g.mode === "peer" ? (g.explainer ? "explainer" : "peer") : "chat"] }));
 }
 function gcClock() {
   const g = state.gc; if (!g) return;
   const left = Math.max(0, Math.ceil((g.endsAt - serverNow()) / 1000));
-  const lab = { write: "Writing ", chat: "Talking ", review: "Reviewing ", revise: "Revising " }[g.phase] || "";
+  const lab = (g.explainer ? { write: "Answering ", review: "Asking ", revise: "Replying " } : { write: "Writing ", chat: "Talking ", review: "Reviewing ", revise: "Revising " })[g.phase] || "";
   $("gcTime").textContent = g.phase === "result" ? "" : lab + clock(left);
 }
 function renderGc() {
@@ -1176,7 +1177,8 @@ function renderGcPeer(g) {
   const ph = g.phase, ta = $("gcText"), ref = $("gcRef");
   $("gcMe").textContent = "Nobody's name is shown. Your teacher sees who wrote what.";
   $("gcWrite").hidden = false; $("gcChat").hidden = true; $("gcConfBtn").hidden = true;
-  $("gcTitle").textContent = { write: "Your response", review: "Review a response", revise: "Revise your response", result: "Done" }[ph] || "Peer review";
+  const ex = !!g.explainer;
+  $("gcTitle").textContent = (ex ? { write: "Your answer", review: "Ask a question", revise: "Answer the question", result: "Done" } : { write: "Your response", review: "Review a response", revise: "Revise your response", result: "Done" })[ph] || (ex ? "Explainer" : "Peer review");
   gcPlace("peer");
   if (gcSeen !== ph) { gcSeen = ph; ta.value = g.mine.text || ""; gcDirty = false; gcRespKey = ""; }
   if (g.mine.text && !ta.value && !gcDirty && document.activeElement !== ta) ta.value = g.mine.text;
@@ -1184,20 +1186,27 @@ function renderGcPeer(g) {
   let noBox = false, note = "";
   if (ph === "write") {
     $("gcPrompt").textContent = g.prompt; ref.replaceChildren(gcIntro(g));
-    note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "When time is up, a classmate will read and comment on what you wrote. Nobody sees your name.";
+    note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : ex ? "When time is up, a classmate will read your answer and ask you a question about it. Nobody sees your name." : "When time is up, a classmate will read and comment on what you wrote. Nobody sees your name.";
   } else if (ph === "review") {
-    $("gcPrompt").textContent = "Read this response, then write helpful comments for its author: what is good, what is missing, what could be clearer. " + g.prompt;
-    if (g.reviewOf == null) { ref.replaceChildren(el("div", { class: "aero-muted", text: "There is no response for you to review. Please wait for the next step." })); noBox = true; }
-    else ref.replaceChildren(card("A classmate's response", g.reviewOf || "(They wrote nothing.)"));
-    note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "Your comments go to the author. They do not see your name.";
+    $("gcPrompt").textContent = (ex ? "Read this answer, then ask one question about it. " : "Read this response, then write helpful comments for its author: what is good, what is missing, what could be clearer. ") + g.prompt;
+    if (g.reviewOf == null) { ref.replaceChildren(el("div", { class: "aero-muted", text: ex ? "There is no answer for you to ask about. Please wait for the next step." : "There is no response for you to review. Please wait for the next step." })); noBox = true; }
+    else ref.replaceChildren(card(ex ? "A classmate's answer" : "A classmate's response", g.reviewOf || (ex ? "(They wrote nothing.)" : "(They wrote nothing.)")));
+    note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : ex ? "Your question goes to the author. They do not see your name." : "Your comments go to the author. They do not see your name.";
   } else if (ph === "revise") {
-    $("gcPrompt").textContent = "Read the comments below, then improve your response. " + g.prompt;
     const rv = g.reviews || [];
-    ref.replaceChildren(...(rv.length ? rv.map((t, i) => card("Comment " + (i + 1), t)) : [el("div", { class: "aero-muted", text: "Nobody wrote comments on your response. You can still improve it." })]));
-    note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "Your teacher sees your revised response.";
+    if (ex) {
+      $("gcPrompt").textContent = rv.length > 1 ? "A classmate asked a question about your answer. Write your answer to each question." : "A classmate asked a question about your answer. Write your answer to it.";
+      ref.replaceChildren(card("Your answer", g.orig || "(nothing written)"), ...(rv.length ? rv.map((t, i) => card(rv.length > 1 ? "Question " + (i + 1) : "The question", t)) : [el("div", { class: "aero-muted", text: "Nobody asked a question about your answer. Please wait for the next step." })]));
+      if (!rv.length) noBox = true;
+      note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "Your teacher sees your reply.";
+    } else {
+      $("gcPrompt").textContent = "Read the comments below, then improve your response. " + g.prompt;
+      ref.replaceChildren(...(rv.length ? rv.map((t, i) => card("Comment " + (i + 1), t)) : [el("div", { class: "aero-muted", text: "Nobody wrote comments on your response. You can still improve it." })]));
+      note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "Your teacher sees your revised response.";
+    }
   } else {
     $("gcPrompt").textContent = "This activity is finished. Your teacher will close it.";
-    ref.replaceChildren(card("Your final response", g.mine.text || "(nothing written)")); noBox = true;
+    ref.replaceChildren(card(ex ? "Your reply" : "Your final response", g.mine.text || "(nothing written)")); noBox = true;
   }
   ta.hidden = noBox; $("gcSubmit").hidden = noBox;
   $("gcSubmit").textContent = g.mine.done && !gcDirty ? "Submitted ✓" : "Submit";
