@@ -1621,7 +1621,7 @@ function previewStateFor(lesson, step, qi, ends) {
   const pages = lesson.pages.slice(0, step.i + 1).map((pg) => ({ ...pg, questions: [] }));
   const pq = qi >= 0 ? previewQs(step)[qi] : null;
   const q = pq ? null : previewQs(step)[0];
-  const ask = pq ? { id: "pvw" + qi + ":" + ends, prompt: pq.prompt || "", endsAt: ends, part: 1, parts: 1, allowSim: false, imageId: "", sim: "", blockId: pq.id, pageId: step.pg.id,
+  const ask = pq ? { id: "pvw" + qi + ":" + ends, prompt: pq.prompt || "", endsAt: ends, part: 1, parts: 1, allowSim: false, imageId: "", sim: "", blockId: pq.id, pageId: step.pg.id, limit: pq.kind === "mc" || pq.kind === "gc" ? 0 : pq.charLimit || 0,
     options: pq.kind === "mc" ? (pq.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: "", done: false } : null;
   return { live: true, sessionId: "pvw" + lesson.id + ":" + step.i + ":" + step.st.id, title: lesson.title, unlocked: step.i, from: 0, total: lesson.pages.length, pages,
     myVotes: {}, closed: {}, goto: null, stateOf: { [step.pg.id]: step.st.id }, staged: q ? { blockId: q.id, pageId: step.pg.id } : null, now: Date.now(),
