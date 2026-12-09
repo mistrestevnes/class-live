@@ -307,7 +307,7 @@ html.teacher .t-editpage.cl-page { font-size: 18px; font-weight: 400; line-heigh
 @media (hover: none) { .t-grip, .t-trash { opacity: 1; } }
 html.teacher .t-in { display: block; width: 100%; font: inherit; color: inherit; background: transparent; border: 1px dashed transparent; border-radius: 4px; padding: 2px 4px; resize: none; overflow: hidden; }
 html.teacher .t-in:hover { border-color: var(--aero-line-strong); }
-html.teacher .t-in:focus { outline: none; border-color: var(--aero-emerald); background: #FFFFFF; }
+html.teacher .t-in:focus { outline: none; border-color: var(--aero-emerald); background: #FFFFFF; color: #1C1C1E; caret-color: #1C1C1E; }
 html.teacher .t-in.cl-heading { font-family: var(--aero-font-head); font-size: 1.6em; font-weight: 600; line-height: 1.2; }
 html.teacher .t-in.cl-question, html.teacher .t-in.cl-ask-prompt { font-size: 1.05em; font-weight: 600; }
 .t-choices { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
