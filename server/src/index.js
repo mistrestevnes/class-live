@@ -2510,7 +2510,8 @@ export class Classroom extends DurableObject {
 
   // ---------------------------------------------------------------- quizzes
   // The teacher pastes a quiz on the teacher page. "quizzes" = list of ids; "quiz:<id>" = { id, title, intro, qs, attempts, minutes, blocks, students, at }.
-  // A question: { type: "mc" | "num" | "text", prompt, choices (mc), answer (mc: choice index; num: the number), unit (num), imageId }.
+  // A question: { type: "mc" | "num" | "text", prompt, choices (mc), answer (mc: choice index; num: the number), unit (num), limit (text, optional), imageId }.
+  // A text question with a limit is the character-limited kind: the student's box stops at that many characters (default 250).
   // Answer keys stay here: students get questions without them. Attempts: "qtry:<quiz>:<code>:<n>"; the one being typed: "qdraft:<quiz>:<code>".
   async quizAll() {
     const out = [];
@@ -2555,7 +2556,14 @@ export class Classroom extends DurableObject {
         const dir = dirs.length ? String(r.dir || "").trim() : "";
         if (dirs.length && !dirs.includes(dir)) return err(n + "its answer needs one of its directions.");
         qs.push({ type: "num", prompt, answer, unit: String(r.unit || "").trim().slice(0, 40), ...(dirs.length ? { dirs, dir } : {}), imageId });
-      } else if (r.type === "text") qs.push({ type: "text", prompt, imageId });
+      } else if (r.type === "text") {
+        if (r.limit === undefined || r.limit === null || r.limit === "") qs.push({ type: "text", prompt, imageId });
+        else {
+          const limit = Number(r.limit);
+          if (!Number.isInteger(limit) || limit < 1 || limit > 5000) return err(n + "the character limit must be a whole number from 1 to 5000.");
+          qs.push({ type: "text", prompt, limit, imageId });
+        }
+      }
       else return err(n + "unknown kind of question.");
     }
     const codes = new Set(this.roster.periods.flatMap((x) => x.students.map((s) => s.code)));
@@ -2617,7 +2625,7 @@ export class Classroom extends DurableObject {
     const started = !!q.startedAt, closed = !!(started && q.minutes && !d && !used && Date.now() >= q.startedAt + q.minutes * 60000);
     return { id: q.id, title: quizTitle(q.title), intro: q.intro, minutes: q.minutes, attempts: q.attempts, used, review, started, closed,
       draft: d ? { endsAt: d.endsAt, order: d.order, locked: d.locked || [], answers: q.qs.map((_, i) => String(d.answers[i] || "")),
-        qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, imageId: x.imageId || "" })) } : null };
+        qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, limit: x.type === "text" && x.limit ? x.limit : undefined, imageId: x.imageId || "" })) } : null };
   }
   async quizList(stu) {
     const out = [];
@@ -2646,7 +2654,7 @@ export class Classroom extends DurableObject {
     } else if (b.op === "save" || b.op === "submit") {
       if (d) { // (no draft: it was already handed in, or its time ran out)
         const a = Array.isArray(b.answers) ? b.answers : [], was = new Set(d.locked || []);
-        d.answers = Object.fromEntries(q.qs.map((x, i) => [i, was.has(i) ? String(d.answers[i] || "") : String(a[i] == null ? "" : a[i]).slice(0, x.type === "text" ? 5000 : 90)]));
+        d.answers = Object.fromEntries(q.qs.map((x, i) => [i, was.has(i) ? String(d.answers[i] || "") : String(a[i] == null ? "" : a[i]).slice(0, x.type === "text" ? x.limit || 5000 : 90)]));
         // locks only grow, and only on answered questions
         for (const i of Array.isArray(b.locked) ? b.locked : []) if (Number.isInteger(i) && i >= 0 && i < q.qs.length && String(d.answers[i] || "").trim()) was.add(i);
         d.locked = [...was];

@@ -363,8 +363,13 @@ function quizDraw() {
       el("input", { type: "radio", name: "qzd" + i, value: d, checked: parts[1] === d, onchange: () => qzType(qzQuiz(q.id), i, cur()) }), el("span", { text: d })))) : null;
     ans = el("div", { class: "qz-numrow" }, box, x.unit ? el("span", { class: "qz-unit", text: x.unit }) : null, dirs);
   } else {
-    const box = el("textarea", { maxLength: 5000, class: "qz-text", "aria-label": "Your answer", value: answers[i], oninput: () => qzType(qzQuiz(q.id), i, box.value) });
-    ans = box;
+    // a character-limited question (x.limit): the box stops at the limit and a counter under it shows how many are used
+    const max = x.limit || 5000;
+    const count = x.limit ? el("div", { class: "qz-count", "aria-live": "polite" }) : null;
+    const tally = () => { if (!count) return; const n = box.value.length; count.textContent = n + " / " + max + " characters"; count.classList.toggle("full", n >= max); };
+    const box = el("textarea", { maxLength: max, class: "qz-text", "aria-label": "Your answer", value: answers[i], oninput: () => { tally(); qzType(qzQuiz(q.id), i, box.value); } });
+    tally();
+    ans = count ? el("div", {}, box, count) : box;
   }
   const row = el("div", { class: "dash-q qz-q" }, el("div", { class: "dash-prompt qz-prompt" }, el("span", { class: "qz-n", text: (pos + 1) + "." }), el("div", {}, formatText(x.prompt))),
     x.imageId ? el("div", { class: "dash-media" }, el("img", { src: "/img/" + x.imageId, alt: "" })) : null, ans, warn);
