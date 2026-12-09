@@ -2600,8 +2600,6 @@ function renderAnswers() {
             ...(rounds.length ? [el("div", { class: "t-roundrow" }, ...rounds.map((r) => el("div", { class: "t-round" + (r.answers ? "" : " cur") },
               el("div", { class: "t-round-label", text: roundLabel(r.round, r.n) }),
               el("div", { text: (r.answers ? ((r.answers[x.code] || {}).text || "") : x.text) || "—" }))))] : [el("div", { class: "t-ans-body", "data-code": x.code, text: x.text })])),
-          live ? el("button", { class: on ? "aero-btn-primary" : "", text: on ? "On the TV" : "Show on TV", "aria-pressed": on ? "true" : "false",
-            onclick: () => link.send({ t: "show", qid: q.id, code: x.code, on: !on }) }) : null,
           el("div", { class: "t-fb" + (x.done ? "" : " t-fb-wait"), style: "flex-basis:100%" },
             x.fb && x.fb.text ? el("div", { class: "t-fbsent", text: "You: " + x.fb.text }) : null,
             el("button", { class: thumbOn ? "aero-btn-primary" : "", "aria-pressed": String(thumbOn), "aria-label": "Thumbs up", text: "👍", onclick: () => sendFb(!thumbOn) }),
@@ -3137,9 +3135,21 @@ function peerRows(g, who) {
       fin ? line("Revised response:", fin.text.trim() || "(nothing written)", !fin.text.trim()) : null);
   });
 }
+// signed in right now but not in this activity (they were not in the list when it started): the teacher can add them
+const gcMissing = (g) => blockStudents().filter((x) => x.connected && !g.groups[x.code]).map((x) => x.code);
+function gcMissingBar(g) {
+  const miss = gcMissing(g);
+  if (!miss.length) return null;
+  const size = {}; for (const v of Object.values(g.groups)) size[v] = (size[v] || 0) + 1;
+  const nG = Math.max(1, ...Object.keys(size).map(Number));
+  const smallest = () => { let best = 1; for (let k = 1; k <= nG; k++) if ((size[k] || 0) < (size[best] || 0)) best = k; return best; };
+  return el("div", { class: "t-gcconf", style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center" },
+    el("b", { text: "Signed in but not in this activity:" }),
+    ...miss.map((c) => el("span", {}, gcWho(c) + " ", el("button", { class: "t-small", text: "Add", onclick: () => link.send({ t: "gcAdd", code: c, group: smallest() }) }))));
+}
 function drawPeer(g, view) {
   const ov = $("gcOv");
-  const key = JSON.stringify([view, g.id, g.phase, g.resp, g.rev, g.assign, g.final, g.writeEndsAt, g.phaseEndsAt, Object.keys(names).length]);
+  const key = JSON.stringify([view, g.id, g.phase, g.resp, g.rev, g.assign, g.final, g.writeEndsAt, g.phaseEndsAt, Object.keys(names).length, view ? 0 : gcMissing(g)]);
   if (key === gcKey) return;
   gcKey = key;
   const ph = g.phase, n = Object.keys(g.groups).length;
@@ -3158,6 +3168,7 @@ function drawPeer(g, view) {
       view ? null : el("button", { class: "t-small", text: "End peer review", onclick: () => { if (confirm("End the peer review for everyone? It is saved in Past lessons, and you can still read it from the Control room.")) link.send({ t: "gcEnd" }); } }),
       el("button", { class: "t-small", text: view ? "Close" : "Back to class", onclick: () => { if (view) gcViewG = null; else gcShow = false; $("gcOv").hidden = true; gcKey = ""; } })),
     el("p", { class: "t-hint", style: "margin:0", text: "Prompt: " + g.prompt }),
+    view ? null : gcMissingBar(g),
     el("div", { class: "t-gcans", style: "max-height:none;overflow:auto;flex:1" }, ...peerRows(g, gcWho)));
   gcClockT();
 }
@@ -3200,7 +3211,8 @@ function gcDrawSetup() {
       el("div", { class: "t-row", style: "justify-content:flex-end" },
         el("button", { class: "aero-btn-primary", text: "Start peer review", disabled: !d.codes.length, onclick: () => {
           if (!d.prompt.trim()) return document.getElementById("gcP").focus();
-          link.send({ t: "gcStart", mode: "peer", intro: d.intro || "", blockId: d.blockId || "", prompt: d.prompt.trim(), writeSec: Math.round(d.writeMin * 60), reviewSec: Math.round(d.reviewMin * 60), reviseSec: Math.round(d.reviseMin * 60), groups: Object.fromEntries(d.codes.map((c) => [c, 1])) });
+          const now = blockStudents().filter((x) => x.connected).map((x) => x.code);   // whoever is signed in at this moment (the list above may be old)
+          link.send({ t: "gcStart", mode: "peer", intro: d.intro || "", blockId: d.blockId || "", prompt: d.prompt.trim(), writeSec: Math.round(d.writeMin * 60), reviewSec: Math.round(d.reviewMin * 60), reviseSec: Math.round(d.reviseMin * 60), groups: Object.fromEntries([...new Set([...d.codes, ...now])].map((c) => [c, 1])) });
           gcDraft = null; gcKey = "";
         } })));
     return;
@@ -3228,6 +3240,14 @@ function gcDrawSetup() {
       el("button", { class: "aero-btn-primary", text: "Start group chat", disabled: !d.codes.length, onclick: () => {
         if (!d.prompt.trim()) return document.getElementById("gcP").focus();
         if (!d.blockId) { try { localStorage.setItem("cl_gcWrite", String(d.writeMin)); localStorage.setItem("cl_gcChat", String(d.chatMin)); } catch {} }
+        // anyone who signed in since this screen was opened goes into the smallest group
+        for (const c of blockStudents().filter((x) => x.connected).map((x) => x.code)) {
+          if (d.groups[c]) continue;
+          const size = {}; for (const v of Object.values(d.groups)) size[v] = (size[v] || 0) + 1;
+          const nG2 = Math.max(1, ...Object.keys(size).map(Number));
+          let best = 1; for (let k = 1; k <= nG2; k++) if ((size[k] || 0) < (size[best] || 0)) best = k;
+          d.groups[c] = best;
+        }
         link.send({ t: "gcStart", intro: d.intro || "", blockId: d.blockId || "", prompt: d.prompt.trim(), writeSec: Math.round(d.writeMin * 60), chatSec: Math.round(d.chatMin * 60), groups: d.groups });
         gcDraft = null; gcKey = "";
       } })));
@@ -3249,7 +3269,7 @@ function renderGcT() {
   btn.textContent = "Group chat" + (conf ? " · " + conf + " ⚑" : " (running)");
   if (!gcShow) { ov.hidden = true; return; }
   ov.hidden = false;
-  const key = JSON.stringify([g.phase, g.groups, g.resp, g.msgs, g.muted, g.conf, g.order, g.writeEndsAt, g.chatEndsAt, g.phaseEndsAt, g.vote, g.vote2, g.final, g.forder, Object.keys(names).length]);
+  const key = JSON.stringify([g.phase, g.groups, g.resp, g.msgs, g.muted, g.conf, g.order, g.writeEndsAt, g.chatEndsAt, g.phaseEndsAt, g.vote, g.vote2, g.final, g.forder, Object.keys(names).length, gcMissing(g)]);
   if (key === gcKey) return;
   gcKey = key;
   // keep each group's scroll place (stick to the end when it was at the end)
@@ -3293,6 +3313,7 @@ function renderGcT() {
       el("button", { class: "t-small", text: "End group chat", onclick: () => { if (confirm("End the group chat for everyone? It is saved in Past lessons.")) link.send({ t: "gcEnd" }); } }),
       el("button", { class: "t-small", text: "Back to class", onclick: () => { gcShow = false; $("gcOv").hidden = true; } })),
     el("p", { class: "t-hint", style: "margin:0", text: "Prompt: " + g.prompt }),
+    gcMissingBar(g),
     el("div", { class: "t-gcgrid" }, ...gs.map(card)));
   for (const b of ov.querySelectorAll("[data-gcs]")) { const sv = gcScroll[b.dataset.gcs]; b.scrollTop = !sv || sv.end ? b.scrollHeight : sv.top; }
   gcClockT();

@@ -1650,6 +1650,22 @@ export class Classroom extends DurableObject {
         await this.setAlarms();
         break;
       }
+      // a signed-in student who was not in the list when it started (late, or reconnecting): the teacher adds them
+      case "gcAdd": {
+        const g = this.live && this.live.gc;
+        if (!g || g.phase === "ended" || !CODE_RE.test(msg.code || "") || g.groups[msg.code]) return;
+        const roster = this.roster.periods.find((x) => x.id === this.live.periodId);
+        const ok = new Set(roster ? roster.students.map((x) => x.code) : this.roster.periods.flatMap((x) => x.students.map((y) => y.code)));
+        if (!ok.has(msg.code)) return;
+        const n = g.mode === "peer" ? 1 : Math.max(1, Math.min(40, Math.round(Number(msg.group)) || 1));
+        const used = new Set(Object.values(g.alias));
+        let alias = ""; for (let k = 0; k < 20 && (!alias || used.has(alias)); k++) alias = this.gcAliases([msg.code])[msg.code];
+        if (used.has(alias)) alias += "2";
+        g.groups[msg.code] = n; g.alias[msg.code] = alias;
+        await this.ctx.storage.put("live", this.live);
+        this.broadcast();
+        break;
+      }
       case "gcMute": {
         const g = this.live && this.live.gc;
         if (!g || !CODE_RE.test(msg.code || "")) return;
