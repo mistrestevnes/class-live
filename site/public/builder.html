@@ -621,7 +621,7 @@ function tableReplica(b) {
     el("td", { class: "x s" }, r === 0 ? el("button", { class: "aero-btn-primary", tabindex: "-1", text: "Save" }) : null))) : [];
   const note = tr ? "Do trial 1 in the sim, type your numbers, then press Save to open the next trial." : auto ? "The sim fills in this table. Rows: 0 of " + DT_MAX_ROWS + "." : "0 of " + DT_MAX_ROWS + " rows";
   return el("aside", { class: "aero-panel cl-dt" + (cols.length > 2 ? " wide" : ""), inert: "" },
-    el("div", { class: "cl-dt-top" }, el("span", { class: "cl-dt-title", text: b.title || "Data table" }), el("button", { text: "Hide" })),
+    el("div", { class: "cl-dt-top" }, el("span", { class: "cl-dt-title", text: b.title || "Data table" })),
     el("div", {}, el("table", { class: "cl-dt-table" }, head, el("tbody", {}, ...rows))),
     el("div", { class: "cl-dt-foot" }, tr || auto ? null : el("button", { text: "Add row" }), el("span", { class: "cl-grow" }), el("button", { class: "aero-btn-primary", text: "Graph" })),
     el("p", { class: "cl-dt-note aero-muted", text: note }));
