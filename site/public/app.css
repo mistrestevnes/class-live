@@ -518,3 +518,6 @@ body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
 .cl-gc-card.voted { outline: 3px solid #2B6DE0; }
 .cl-gc-card button { margin-top: 8px; }
 #gcRef { max-height: 140px; overflow: auto; margin-bottom: 8px; }
+
+#gc.peer #gcRef { max-height: 240px; }
+.cl-gc-card[data-peer] { background: rgba(255,255,255,.06); }

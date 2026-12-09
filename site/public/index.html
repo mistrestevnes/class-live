@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live</title>
-<link rel="stylesheet" href="app.css?v=71">
+<link rel="stylesheet" href="app.css?v=72">
 <link rel="stylesheet" href="aerolab.css?v=8">
 <link rel="stylesheet" href="fonts.css?v=1">
 <link rel="stylesheet" href="dash.css?v=5">
@@ -1074,7 +1074,7 @@ function gcPlace(phase) {
   if (gcCur && gcCur !== phase) gcMini = false;   // a new step starts: the window comes back so they see it
   gcCur = phase;
   if (!gcRects[phase]) {
-    const w = phase === "write" ? 580 : 840, h = phase === "write" ? 440 : 480;
+    const w = phase === "peer" ? 720 : phase === "write" ? 580 : 840, h = phase === "peer" ? 600 : phase === "write" ? 440 : 480;
     gcRects[phase] = { w: Math.min(w, innerWidth - 20), h: Math.min(h, innerHeight - 20), x: Math.max(10, (innerWidth - w) / 2), y: 20 };
   }
   gcApply();
@@ -1094,13 +1094,15 @@ function gcPlace(phase) {
 }
 function gcSendDraft(submit) {
   clearTimeout(gcSaveTimer);
-  link.send({ t: state.gc && state.gc.phase === "final" ? (submit ? "gcFinalSubmit" : "gcFinal") : (submit ? "gcSubmit" : "gcResp"), text: $("gcText").value });
+  const pg = state.gc, peer = !!(pg && pg.mode === "peer");
+  const kind = peer ? (pg.phase === "review" ? "gcRev" : pg.phase === "revise" ? "gcFinal" : "gcResp") : (pg && pg.phase === "final" ? "gcFinal" : "gcResp");
+  link.send({ t: submit ? (kind === "gcResp" ? "gcSubmit" : kind + "Submit") : kind, text: $("gcText").value });
   gcDirty = false;
 }
 function gcClock() {
   const g = state.gc; if (!g) return;
   const left = Math.max(0, Math.ceil((g.endsAt - serverNow()) / 1000));
-  const lab = { write: "Writing ", chat: "Talking " }[g.phase] || "";
+  const lab = { write: "Writing ", chat: "Talking ", review: "Reviewing ", revise: "Revising " }[g.phase] || "";
   $("gcTime").textContent = g.phase === "result" ? "" : lab + clock(left);
 }
 function renderGc() {
@@ -1110,6 +1112,9 @@ function renderGc() {
   if (g.id !== gcId) { gcId = g.id; gcSeen = ""; gcPhase = ""; gcMsgKey = ""; gcRespKey = ""; $("gcText").value = g.mine.text || ""; $("gcIn").value = ""; $("gcConfBox").hidden = true; gcDirty = false; }
   if (!gcTick) gcTick = setInterval(gcClock, 500);
   gcClock();
+  $("gc").classList.toggle("peer", g.mode === "peer");
+  if (g.mode === "peer") return renderGcPeer(g);
+  $("gcTitle").hidden = false; $("gcText").hidden = false; $("gcSubmit").hidden = false;
   $("gcMe").textContent = "Your name here: " + g.alias + " · " + g.size + " in your group";
   const fin = g.phase === "final", writing = g.phase === "write" || fin;
   if (gcSeen !== g.phase) { gcSeen = g.phase; if (fin) { $("gcText").value = g.mine.text || ""; gcDirty = false; } gcRespKey = ""; }
@@ -1157,6 +1162,38 @@ function renderGc() {
   }
   $("gcIn").disabled = !!g.muted; $("gcSend").disabled = !!g.muted;
   $("gcIn").placeholder = g.muted ? "Your teacher has paused your chat." : "Type a message";
+}
+// peer review: write your response, then read a classmate's response and write comments, then read the comments about yours and revise it. Nobody sees any names.
+function renderGcPeer(g) {
+  const ph = g.phase, ta = $("gcText"), ref = $("gcRef");
+  $("gcMe").textContent = "Nobody's name is shown. Your teacher sees who wrote what.";
+  $("gcWrite").hidden = false; $("gcChat").hidden = true; $("gcConfBtn").hidden = true;
+  $("gcTitle").textContent = { write: "Your response", review: "Review a response", revise: "Revise your response", result: "Done" }[ph] || "Peer review";
+  gcPlace("peer");
+  if (gcSeen !== ph) { gcSeen = ph; ta.value = g.mine.text || ""; gcDirty = false; gcRespKey = ""; }
+  if (g.mine.text && !ta.value && !gcDirty && document.activeElement !== ta) ta.value = g.mine.text;
+  const card = (label, text) => el("div", { class: "cl-gc-card" }, el("div", { class: "cl-gc-num", text: label }), el("div", { text, style: "white-space:pre-wrap" }));
+  let noBox = false, note = "";
+  if (ph === "write") {
+    $("gcPrompt").textContent = g.prompt; ref.replaceChildren();
+    note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "When time is up, a classmate will read and comment on what you wrote. Nobody sees your name.";
+  } else if (ph === "review") {
+    $("gcPrompt").textContent = "Read this response, then write helpful comments for its author: what is good, what is missing, what could be clearer. " + g.prompt;
+    if (g.reviewOf == null) { ref.replaceChildren(el("div", { class: "aero-muted", text: "There is no response for you to review. Please wait for the next step." })); noBox = true; }
+    else ref.replaceChildren(card("A classmate's response", g.reviewOf || "(They wrote nothing.)"));
+    note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "Your comments go to the author. They do not see your name.";
+  } else if (ph === "revise") {
+    $("gcPrompt").textContent = "Read the comments below, then improve your response. " + g.prompt;
+    const rv = g.reviews || [];
+    ref.replaceChildren(...(rv.length ? rv.map((t, i) => card("Comment " + (i + 1), t)) : [el("div", { class: "aero-muted", text: "Nobody wrote comments on your response. You can still improve it." })]));
+    note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "Your teacher sees your revised response.";
+  } else {
+    $("gcPrompt").textContent = "This activity is finished. Your teacher will close it.";
+    ref.replaceChildren(card("Your final response", g.mine.text || "(nothing written)")); noBox = true;
+  }
+  ta.hidden = noBox; $("gcSubmit").hidden = noBox;
+  $("gcSubmit").textContent = g.mine.done && !gcDirty ? "Submitted ✓" : "Submit";
+  $("gcNote").textContent = noBox ? "" : note;
 }
 $("gcText").addEventListener("input", () => { gcDirty = true; $("gcSubmit").textContent = "Submit"; clearTimeout(gcSaveTimer); gcSaveTimer = setTimeout(() => gcSendDraft(false), 600); });
 $("gcSubmit").onclick = () => { gcSendDraft(true); if (state.gc) state.gc.mine = { text: $("gcText").value, done: true }; renderGc(); };

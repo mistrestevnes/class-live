@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
-<link rel="stylesheet" href="app.css?v=71">
+<link rel="stylesheet" href="app.css?v=72">
 <link rel="stylesheet" href="teacher.css?v=48">
 <link rel="stylesheet" href="aerolab.css?v=8">
 <link rel="stylesheet" href="fonts.css?v=1">
@@ -1682,7 +1682,7 @@ function pageSummary(pg) {
   const cut = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
   const lines = [];
   bl.filter((b) => b.type === "question").forEach((b, i) =>
-    lines.push(["Question " + (i + 1), cut(plain(b.prompt) || "(no question typed)", 140) + " · " + (b.kind === "gc" ? (b.writeMin || 2) + " + " + (b.chatMin || 5) + " min · group chat" : (Number(b.min) || 3) + " min" + (b.kind === "mc" ? " · multiple choice" : "")) + (b.auto ? " · appears by itself" : "")]));
+    lines.push(["Question " + (i + 1), cut(plain(b.prompt) || "(no question typed)", 140) + " · " + (b.kind === "gc" ? (b.mode === "peer" ? (b.writeMin || 2) + " + " + (b.reviewMin || 3) + " + " + (b.reviseMin || 3) + " min · peer review" : (b.writeMin || 2) + " + " + (b.chatMin || 5) + " min · group chat") : (Number(b.min) || 3) + " min" + (b.kind === "mc" ? " · multiple choice" : "")) + (b.auto ? " · appears by itself" : "")]));
   const sims = [...new Set(bl.filter((b) => b.type === "sim" && b.url).map((b) => {
     const m = /^\/sim\/([a-z0-9]+)$/.exec(b.url), s = m && (simsCache || []).find((x) => x.id === m[1]);
     return s ? s.name || s.title || "Uploaded sim" : m ? "Uploaded sim" : b.url.replace(/^https:\/\//, "");
@@ -1951,7 +1951,7 @@ function qBlockControls(page) {
       : "Not shown to students yet";
     return el("div", { class: "t-qrow" + (running ? " run" : "") },
       el("div", { class: "t-qtext" }, el("strong", { text: nOf(b) + ". " }), el("span", { text: (b.prompt || "").trim() || "(No question typed yet)" }),
-        el("div", { class: "t-qrun", text: status + " · " + (b.kind === "gc" ? (b.writeMin || 2) + " + " + (b.chatMin || 5) + " min · group chat" : (Number(b.min) || 3) + " min · " + (b.kind === "mc" ? "multiple choice" : "written")) + (b.auto ? " · appears by itself" : "") })),
+        el("div", { class: "t-qrun", text: status + " · " + (b.kind === "gc" ? (b.mode === "peer" ? (b.writeMin || 2) + " + " + (b.reviewMin || 3) + " + " + (b.reviseMin || 3) + " min · peer review" : (b.writeMin || 2) + " + " + (b.chatMin || 5) + " min · group chat") : (Number(b.min) || 3) + " min · " + (b.kind === "mc" ? "multiple choice" : "written")) + (b.auto ? " · appears by itself" : "") })),
       running ? el("button", { text: "See responses", onclick: () => { viewQ = null; setTab("resp"); renderAnswers(); } }) : null,
       !running && ids.length ? el("button", { text: "See responses", onclick: see }) : null);
   }));
@@ -1966,7 +1966,7 @@ function sideQuestions(page) {
   const bqOf = (id) => (live && live.bq && live.bq[id]) || [];
   const qs = allQs.filter((x) => blockShowsIn(x, curSid) || (a && a.blockId === x.id && a.pageId === page.id));
   const fullSim = (page.blocks || []).some((x) => x.type === "sim" && x.fullUntilQ && blockShowsIn(x, curSid));
-  const key = JSON.stringify([page.id, curSid, fullSim, !!a, a && a.blockId, !!(a && a.paused), stg, gcLive() && gcLive().blockId, (live && live.gcDone || []).length, qs.map((b) => [b.id, b.prompt, b.kind, b.options, b.min, bqOf(b.id).length])]);
+  const key = JSON.stringify([page.id, curSid, fullSim, !!a, a && a.blockId, !!(a && a.paused), stg, gcLive() && gcLive().blockId, (live && live.gcDone || []).length, qs.map((b) => [b.id, b.prompt, b.kind, b.options, b.min, bqOf(b.id).length, b.mode, b.writeMin, b.chatMin, b.reviewMin, b.reviseMin])]);
   if (box._key === key) return;
   box._key = key;
   const askBox = $("lvAsk");
@@ -1978,16 +1978,19 @@ function sideQuestions(page) {
     const busy = !!a, why = a ? "Another question is open" : "";
     if (b.kind === "gc") {
       const g = gcLive(), mine = !!(g && g.blockId === b.id), done = ((tstate.live.gcDone) || []).some((x) => x.blockId === b.id);
-      const gcWhy = a ? "Another question is open" : g && !mine ? "Another group chat is running" : "";
+      const peer = b.mode === "peer", gcWhy = a ? "Another question is open" : g && !mine ? "Another group chat is running" : "";
+      const arg = { prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, reviewMin: b.reviewMin || 3, reviseMin: b.reviseMin || 3, mode: b.mode, blockId: b.id };
+      const doneG = peer && !mine ? ((tstate.live.gcDone) || []).filter((x) => x.blockId === b.id).pop() : null;
       return el("div", { class: "t-qprev-btns", "data-bid": b.id, "data-gc": "1", "data-bx": String(b.x || 0), "data-by": String(b.y || 0), "data-bw": String(b.w || 300) },
         el("div", { class: "t-gcprev" },
-          el("div", { class: "t-gcprev-k", text: "Group chat · " + (b.writeMin || 2) + " min writing, " + (b.chatMin || 5) + " min talking" + (mine ? " · running" : "") }),
+          el("div", { class: "t-gcprev-k", text: peer ? "Peer review · " + (b.writeMin || 2) + " min writing, " + (b.reviewMin || 3) + " reviewing, " + (b.reviseMin || 3) + " revising" + (mine ? " · running" : "") : "Group chat · " + (b.writeMin || 2) + " min writing, " + (b.chatMin || 5) + " min talking" + (mine ? " · running" : "") }),
           el("div", { class: "t-gcprev-q", style: "white-space:pre-wrap" }, (b.prompt || "").trim() ? formatText(b.prompt) : "(No question typed yet)")),
-        mine ? el("button", { class: "t-greenbtn", text: "Group chat running" + many + " · open it", onclick: () => { gcShow = true; gcKey = ""; renderGcT(); } })
+        mine ? el("button", { class: "t-greenbtn", text: (peer ? "Peer review running" : "Group chat running") + many + " · open it", onclick: () => { gcShow = true; gcKey = ""; renderGcT(); } })
+          : peer ? (doneG ? el("button", { class: "t-small", text: "See results" + many, onclick: () => { gcViewG = doneG; gcKey = ""; renderGcT(); } }) : null)
           : el("button", { class: "t-small", text: "Show groups" + many, disabled: !!gcWhy, title: gcWhy || "See who is in which group and change it before you start",
-            onclick: () => gcOpen({ prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, blockId: b.id }) }),
-        mine ? null : el("button", { class: "t-redbtn", text: (done ? "Run group chat again" : "Start group chat") + many, disabled: !!gcWhy || !(b.prompt || "").trim(), title: gcWhy,
-            onclick: () => gcOpen({ prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, blockId: b.id }) }));
+            onclick: () => gcOpen(arg) }),
+        mine ? null : el("button", { class: "t-redbtn", text: (done ? (peer ? "Run peer review again" : "Run group chat again") : (peer ? "Start peer review" : "Start group chat")) + many, disabled: !!gcWhy || !(b.prompt || "").trim(), title: gcWhy,
+            onclick: () => gcOpen(arg) }));
     }
     // a question students haven't seen yet (or one waiting for its timer) pulses until it is opened
     const red = (text, dis, pulse) => el("button", { class: "t-redbtn" + (pulse && !dis ? " t-pulse" : ""), text, disabled: dis, title: why, onclick: open });
@@ -2934,6 +2937,12 @@ async function showPast(id) {
     }
     for (const t of r.tables || []) parts.push(el("div", { class: "aero-panel", style: "margin-bottom:12px" }, el("div", { class: "t-row" }, el("div", { style: "flex:1" }, tableHead(t)), named ? el("button", { class: "t-small", text: "Download", onclick: () => downloadTable(t, who) }) : null), ...tableCards(t, who)));
     for (const g of r.gc || []) {
+      if (g.mode === "peer") {
+        parts.push(el("div", { class: "aero-panel", style: "margin-bottom:12px" },
+          el("h3", { style: "margin:0 0 6px", text: "Peer review · " + new Date(g.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " · " + Object.keys(g.groups || {}).length + " students" }),
+          el("div", { class: "t-ask-prompt" }, formatText(g.prompt)), ...peerRows(g, who)));
+        continue;
+      }
       const gs = [...new Set(Object.values(g.groups || {}))].sort((x, y) => x - y);
       parts.push(el("div", { class: "aero-panel", style: "margin-bottom:12px" },
         el("h3", { style: "margin:0 0 6px", text: "Group chat · " + new Date(g.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " · " + gs.length + " groups" }),
@@ -3112,7 +3121,46 @@ function blockStudents() {
 // ---------------------------------------------------------------- group chat
 // Students write their own answer, then talk it over in small groups under made-up names. The groups are made here, on
 // this computer. The groups are random for now (cohorts are not built yet). The server only gets who is in which group.
-let gcDraft = null, gcShow = false, gcKey = "", gcScroll = {}, gcTimeEl = null;
+let gcDraft = null, gcShow = false, gcKey = "", gcScroll = {}, gcTimeEl = null, gcViewG = null;
+// peer review: everything each student wrote, in order (response, the review they wrote and for whom, the reviews about theirs, their revision). who(code) gives the name.
+function peerRows(g, who) {
+  const codes = Object.keys(g.groups || {}).sort((a, b) => who(a).localeCompare(who(b)));
+  const line = (label, text, dim) => el("div", { style: "padding:2px 0;white-space:pre-wrap" + (dim ? ";opacity:.6" : "") }, el("b", { text: label + " " }), text);
+  return codes.map((c) => {
+    const resp = (g.resp || {})[c], a = (g.assign || {})[c], rv = (g.rev || {})[c], fin = (g.final || {})[c];
+    const got = Object.keys(g.assign || {}).filter((r) => g.assign[r] === c).map((r) => ({ r, t: ((g.rev || {})[r] || {}).text || "" }));
+    return el("div", { class: "t-sqitem" },
+      el("div", { style: "font-weight:700", text: who(c) }),
+      line("Response:", resp && resp.text.trim() ? resp.text : "(nothing written)", !(resp && resp.text.trim())),
+      g.assign && Object.keys(g.assign).length ? line("Reviewed " + (a ? who(a) : "nobody") + ":", rv && rv.text.trim() ? rv.text : a ? "(nothing written)" : "", !(rv && rv.text.trim())) : null,
+      ...(got.length ? got.map((x) => line("Comment from " + who(x.r) + ":", x.t.trim() || "(nothing written)", !x.t.trim())) : (g.assign && Object.keys(g.assign).length ? [line("Comments received:", "none", true)] : [])),
+      fin ? line("Revised response:", fin.text.trim() || "(nothing written)", !fin.text.trim()) : null);
+  });
+}
+function drawPeer(g, view) {
+  const ov = $("gcOv");
+  const key = JSON.stringify([view, g.id, g.phase, g.resp, g.rev, g.assign, g.final, g.writeEndsAt, g.phaseEndsAt, Object.keys(names).length]);
+  if (key === gcKey) return;
+  gcKey = key;
+  const ph = g.phase, n = Object.keys(g.groups).length;
+  const cnt = (o, f) => Object.keys(g.groups).filter((c) => o && o[c] && o[c].text.trim() && (!f || f(c))).length;
+  const status = view ? " · finished" : ph === "write" ? " · " + cnt(g.resp) + " of " + n + " have written something" : ph === "review" ? " · " + cnt(g.rev) + " of " + n + " have written a review" : ph === "revise" ? " · " + cnt(g.final) + " of " + n + " have revised" : "";
+  gcTimeEl = el("b", { id: "gcClock" });
+  ov.replaceChildren(
+    el("div", { class: "t-gchead" },
+      el("h2", { text: "Peer review", style: "margin:0" }),
+      view ? null : el("span", {}, el("b", { text: ({ write: "Writing · ", review: "Reviewing · ", revise: "Revising · ", result: "Done" })[ph] }), ph === "result" ? null : gcTimeEl, status),
+      view ? el("span", { text: "Finished" + status.replace(" · finished", "") }) : null,
+      el("span", { class: "cl-grow" }),
+      view ? null : el("button", { class: "t-small", text: "−30 seconds", onclick: () => link.send({ t: "gcMore", seconds: -30 }) }),
+      view ? null : el("button", { class: "t-small", text: "+1 minute", onclick: () => link.send({ t: "gcMore", seconds: 60 }) }),
+      view || ph === "result" ? null : el("button", { class: "t-small", text: ({ write: "Start reviews now", review: "Start revisions now", revise: "Finish now" })[ph], onclick: () => link.send({ t: "gcNext" }) }),
+      view ? null : el("button", { class: "t-small", text: "End peer review", onclick: () => { if (confirm("End the peer review for everyone? It is saved in Past lessons, and you can still read it from the Control room.")) link.send({ t: "gcEnd" }); } }),
+      el("button", { class: "t-small", text: view ? "Close" : "Back to class", onclick: () => { if (view) gcViewG = null; else gcShow = false; $("gcOv").hidden = true; gcKey = ""; } })),
+    el("p", { class: "t-hint", style: "margin:0", text: "Prompt: " + g.prompt }),
+    el("div", { class: "t-gcans", style: "max-height:none;overflow:auto;flex:1" }, ...peerRows(g, gcWho)));
+  gcClockT();
+}
 const gcLive = () => (tstate && tstate.live && tstate.live.gc) || null;
 const gcWho = (c) => shortName(names[c]) || c;
 function gcMakeGroups(codes) {
@@ -3130,7 +3178,7 @@ function gcOpen(pre) {
   if (pre && pre.blockId) gcDraft = null;   // started from a lesson question: its own prompt and times
   if (!gcDraft) {
     const codes = blockStudents().filter((x) => x.connected).map((x) => x.code);
-    gcDraft = pre && pre.blockId ? { prompt: pre.prompt, writeMin: pre.writeMin, chatMin: pre.chatMin, blockId: pre.blockId, groups: gcMakeGroups(codes), codes }
+    gcDraft = pre && pre.blockId ? { prompt: pre.prompt, writeMin: pre.writeMin, chatMin: pre.chatMin, reviewMin: pre.reviewMin || 3, reviseMin: pre.reviseMin || 3, mode: pre.mode === "peer" ? "peer" : "chat", blockId: pre.blockId, groups: gcMakeGroups(codes), codes }
       : { prompt: "", writeMin: Number(localStorage.getItem("cl_gcWrite")) || 2, chatMin: Number(localStorage.getItem("cl_gcChat")) || 5, groups: gcMakeGroups(codes), codes };
   }
   gcShow = true; gcDrawSetup();
@@ -3140,6 +3188,23 @@ function gcDrawSetup() {
   const ov = $("gcOv"), d = gcDraft;
   if (!d) return;
   ov.hidden = false; gcKey = "setup";
+  if (d.mode === "peer") {
+    const tm = (label, k, max) => el("label", { text: label + " " }, el("input", { type: "number", min: "0.5", max: String(max), step: "0.5", value: String(d[k]), style: "width:70px", oninput: (e) => { d[k] = Number(e.target.value); } }));
+    ov.replaceChildren(
+      el("div", { class: "t-gchead" }, el("h2", { text: "Peer review", style: "margin:0" }), el("span", { class: "cl-grow" }),
+        el("button", { class: "t-small", text: "Cancel", onclick: () => { gcShow = false; gcDraft = null; ov.hidden = true; } })),
+      el("label", { class: "t-gclab", text: "What should students write about?" }),
+      el("textarea", { id: "gcP", rows: 3, value: d.prompt, oninput: (e) => { d.prompt = e.target.value; } }),
+      el("div", { class: "t-row" }, tm("Writing (minutes)", "writeMin", 30), tm("Reviewing (minutes)", "reviewMin", 30), tm("Revising (minutes)", "reviseMin", 30)),
+      el("p", { class: "t-hint", style: "margin:0", text: d.codes.length + " students signed in. First each writes a response. Then each is given one classmate's response (not their own, names hidden) and writes comments. Then the comments go to the author, who revises. Only students signed in now take part (mark the others absent)." }),
+      el("div", { class: "t-row", style: "justify-content:flex-end" },
+        el("button", { class: "aero-btn-primary", text: "Start peer review", disabled: !d.codes.length, onclick: () => {
+          if (!d.prompt.trim()) return document.getElementById("gcP").focus();
+          link.send({ t: "gcStart", mode: "peer", blockId: d.blockId || "", prompt: d.prompt.trim(), writeSec: Math.round(d.writeMin * 60), reviewSec: Math.round(d.reviewMin * 60), reviseSec: Math.round(d.reviseMin * 60), groups: Object.fromEntries(d.codes.map((c) => [c, 1])) });
+          gcDraft = null; gcKey = "";
+        } })));
+    return;
+  }
   const nG = Math.max(0, ...Object.values(d.groups));
   const memberBox = (n) => {
     const mem = d.codes.filter((c) => d.groups[c] === n);
@@ -3172,7 +3237,14 @@ function renderGcT() {
   const btn = $("lvGcBtn");
   btn.textContent = g ? "Group chat (running)" : "Group chat";
   btn.disabled = !(tstate && tstate.live);
+  if (!g && gcViewG && !gcDraft) { ov.hidden = false; return drawPeer(gcViewG, true); }
   if (!g) { if (!gcDraft) { ov.hidden = true; gcKey = ""; gcTimeEl = null; } return; }
+  gcViewG = null;
+  if (g.mode === "peer") {
+    btn.textContent = "Peer review (running)";
+    if (!gcShow) { ov.hidden = true; return; }
+    ov.hidden = false; return drawPeer(g, false);
+  }
   const conf = (g.conf || []).length;
   btn.textContent = "Group chat" + (conf ? " · " + conf + " ⚑" : " (running)");
   if (!gcShow) { ov.hidden = true; return; }
