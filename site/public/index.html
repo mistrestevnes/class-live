@@ -720,7 +720,7 @@ function tickAsk() {
   $("topTime").hidden = inSide;
   $("sideTime").hidden = !inSide;
   $("askBackTime").textContent = over ? "Time's up" : clock(t);
-  if (SELF) { $("topTime").hidden = true; $("sideTime").hidden = true; } // a self-paced question has no clock
+  if (SELF || a.noTimer) { $("topTime").hidden = true; $("sideTime").hidden = true; } // a self-paced question (or the builder's preview) has no clock
   if (left > 11000) toastKey = ""; // time was added: warn again at 10 seconds
   else if (!over && left <= 10000 && toastKey !== a.id) { toastKey = a.id; showToast("10 seconds left", 3500); }
   if (over && askMin) { askMin = false; skipCd = true; applyCover(); return; } // time ran out while they were on the sim: bring the question back
