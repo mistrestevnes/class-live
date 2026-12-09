@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Lesson builder</title>
-<link rel="stylesheet" href="app.css?v=72">
+<link rel="stylesheet" href="app.css?v=73">
 <link rel="stylesheet" href="teacher.css?v=16">
 <link rel="stylesheet" href="aerolab.css?v=8">
 <link rel="stylesheet" href="fonts.css?v=1">
@@ -1275,6 +1275,10 @@ function renderTools() {
             oninput: (e) => { b.writeMin = Math.max(0.5, Math.min(30, Number(e.target.value) || 2)); changed(); } }),
           el("input", { type: "number", min: "1", max: "60", step: "0.5", value: b.chatMin || 5, style: "width:80px", "aria-label": "Talking minutes",
             oninput: (e) => { b.chatMin = Math.max(1, Math.min(60, Number(e.target.value) || 5)); changed(); } }))) : null,
+      b.kind === "gc" ? el("label", { class: "cl-field" }, el("span", { text: "Instructions students see first (optional)" }),
+        el("textarea", { rows: 6, maxLength: 1500, style: "width:100%", "aria-label": "Instructions for students", value: b.intro || "",
+          placeholder: b.mode === "peer" ? "If empty, students see: How this works: 1. Write your response. 2. You get a classmate's response (no names) and write helpful comments. 3. You get the comments on yours, then revise it." : "If empty, students see: How this works: 1. Write your own answer first. 2. Answers are shared in your group and you talk about them. 3. Vote on the best answer. 4. Write your own final version and vote on those.",
+          oninput: (e) => { if (e.target.value.trim()) b.intro = e.target.value; else delete b.intro; changed(); } })) : null,
       b.kind === "gc" ? null : el("label", { class: "cl-field" }, el("span", { text: "Time (minutes)" }),
         el("input", { type: "number", min: "0.5", max: "60", step: "0.5", value: b.min || 3, style: "width:90px",
           oninput: (e) => { b.min = Math.max(0.5, Math.min(60, Number(e.target.value) || 3)); changed(); } })),

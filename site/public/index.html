@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live</title>
-<link rel="stylesheet" href="app.css?v=72">
+<link rel="stylesheet" href="app.css?v=73">
 <link rel="stylesheet" href="aerolab.css?v=8">
 <link rel="stylesheet" href="fonts.css?v=1">
 <link rel="stylesheet" href="dash.css?v=5">
@@ -1074,7 +1074,7 @@ function gcPlace(phase) {
   if (gcCur && gcCur !== phase) gcMini = false;   // a new step starts: the window comes back so they see it
   gcCur = phase;
   if (!gcRects[phase]) {
-    const w = phase === "peer" ? 720 : phase === "write" ? 580 : 840, h = phase === "peer" ? 600 : phase === "write" ? 440 : 480;
+    const w = phase === "peer" ? 720 : phase === "write" ? 680 : 840, h = phase === "peer" ? 600 : phase === "write" ? 580 : 480;
     gcRects[phase] = { w: Math.min(w, innerWidth - 20), h: Math.min(h, innerHeight - 20), x: Math.max(10, (innerWidth - w) / 2), y: 20 };
   }
   gcApply();
@@ -1098,6 +1098,14 @@ function gcSendDraft(submit) {
   const kind = peer ? (pg.phase === "review" ? "gcRev" : pg.phase === "revise" ? "gcFinal" : "gcResp") : (pg && pg.phase === "final" ? "gcFinal" : "gcResp");
   link.send({ t: submit ? (kind === "gcResp" ? "gcSubmit" : kind + "Submit") : kind, text: $("gcText").value });
   gcDirty = false;
+}
+// "How this works": the teacher's own words for the question, or a standard text for the mode
+const GC_INTRO = {
+  chat: "How this works:\n1. Write your own answer first, before reading anyone else's.\n2. Everyone's answers are shared in your group, and you talk about them.\n3. Vote for the answer that is the best start for the final answer.\n4. Write your own final version, and vote on the final versions.\nEveryone has a made-up name.",
+  peer: "How this works:\n1. Write your response.\n2. You get a classmate's response (no names) and write helpful comments for its author.\n3. You get the comments on your response, then you revise it.\nNobody sees your name except your teacher."
+};
+function gcIntro(g) {
+  return el("div", { class: "cl-gc-card cl-gc-intro" }, el("div", { style: "white-space:pre-wrap", text: (g.intro || "").trim() || GC_INTRO[g.mode === "peer" ? "peer" : "chat"] }));
 }
 function gcClock() {
   const g = state.gc; if (!g) return;
@@ -1129,7 +1137,7 @@ function renderGc() {
       ref.replaceChildren(...(g.resp || []).map((r) => el("div", { class: "cl-gc-card" + (r.mine ? " mine" : "") },
           el("div", { class: "cl-gc-num", text: "Answer " + r.n + (r.mine ? " (yours)" : "") + " · " + (tl[r.n] || 0) + " vote" + ((tl[r.n] || 0) === 1 ? "" : "s") }), el("div", { text: r.text }))),
         el("div", { class: "aero-muted", text: (tl[0] || 0) + " voted to use ideas from several answers." }));
-    } else ref.replaceChildren();
+    } else ref.replaceChildren(...(g.phase === "write" ? [gcIntro(g)] : []));
     const ta = $("gcText");
     if (g.mine.text && !ta.value && !gcDirty && document.activeElement !== ta) ta.value = g.mine.text;
     $("gcSubmit").textContent = g.mine.done && !gcDirty ? "Submitted ✓" : "Submit";
@@ -1175,7 +1183,7 @@ function renderGcPeer(g) {
   const card = (label, text) => el("div", { class: "cl-gc-card" }, el("div", { class: "cl-gc-num", text: label }), el("div", { text, style: "white-space:pre-wrap" }));
   let noBox = false, note = "";
   if (ph === "write") {
-    $("gcPrompt").textContent = g.prompt; ref.replaceChildren();
+    $("gcPrompt").textContent = g.prompt; ref.replaceChildren(gcIntro(g));
     note = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "When time is up, a classmate will read and comment on what you wrote. Nobody sees your name.";
   } else if (ph === "review") {
     $("gcPrompt").textContent = "Read this response, then write helpful comments for its author: what is good, what is missing, what could be clearer. " + g.prompt;

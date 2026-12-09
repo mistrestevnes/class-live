@@ -520,4 +520,6 @@ body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
 #gcRef { max-height: 140px; overflow: auto; margin-bottom: 8px; }
 
 #gc.peer #gcRef { max-height: 240px; }
+.cl-gc-intro { font-size: 17px; }
+#gcRef:has(.cl-gc-intro) { max-height: 260px; }
 .cl-gc-card[data-peer] { background: rgba(255,255,255,.06); }

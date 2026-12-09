@@ -1604,13 +1604,13 @@ export class Classroom extends DurableObject {
           if (CODE_RE.test(c) && ok.has(c) && g >= 1 && g <= 40) groups[c] = g;
         }
         if (!Object.keys(groups).length) return;
-        const peer = msg.mode === "peer";
+        const peer = msg.mode === "peer", intro = String(msg.intro || "").slice(0, 1500);
         if (peer) for (const c of Object.keys(groups)) groups[c] = 1; // peer review is one group: the whole class
         const reviewSec = Math.max(30, Math.min(Number(msg.reviewSec) || 180, 1800)), reviseSec = Math.max(30, Math.min(Number(msg.reviseSec) || 180, 1800));
         const writeSec = Math.max(30, Math.min(Number(msg.writeSec) || 120, 1800)), chatSec = Math.max(60, Math.min(Number(msg.chatSec) || 300, 3600));
         const now = Date.now();
         this.live.gc = { id: rid(8), prompt, blockId: String(msg.blockId || "").slice(0, 16), startedAt: now, writeSec, chatSec, voteSec: 60, finalSec: writeSec, phase: "write", writeEndsAt: now + writeSec * 1000, chatEndsAt: 0, phaseEndsAt: 0, vote: {}, final: {}, vote2: {}, forder: {},
-          groups, alias: this.gcAliases(Object.keys(groups)), resp: {}, order: {}, msgs: [], muted: {}, conf: [],
+          groups, alias: this.gcAliases(Object.keys(groups)), resp: {}, order: {}, msgs: [], muted: {}, conf: [], intro,
           ...(peer ? { mode: "peer", reviewSec, reviseSec, rev: {}, assign: {}, final: {} } : {}) };
         await this.ctx.storage.put("live", this.live);
         await this.setAlarms();
@@ -1896,7 +1896,7 @@ export class Classroom extends DurableObject {
     if (!g || !stu || !this.inBlock(stu) || g.phase === "ended" || !g.groups[stu.name]) return null;
     if (g.mode === "peer") {
       const me = stu.name, ph = g.phase, own = g.resp[me], rv = (g.rev || {})[me], fv = (g.final || {})[me];
-      const out = { id: g.id, mode: "peer", phase: ph, prompt: g.prompt, endsAt: this.gcEnd(g), alias: "", size: Object.keys(g.groups).length, muted: false, mine: { text: own ? own.text : "", done: !!(own && own.done) } };
+      const out = { id: g.id, mode: "peer", intro: ph === "write" ? g.intro || "" : "", phase: ph, prompt: g.prompt, endsAt: this.gcEnd(g), alias: "", size: Object.keys(g.groups).length, muted: false, mine: { text: own ? own.text : "", done: !!(own && own.done) } };
       if (ph === "review") {
         const a = g.assign[me];
         out.reviewOf = a ? (g.resp[a] || {}).text || "" : null;   // null: there was nobody to give them
@@ -1912,7 +1912,7 @@ export class Classroom extends DurableObject {
     const mine = g.resp[stu.name];
     const members = Object.values(g.groups).filter((x) => x === n).length;
     const fin = (g.final || {})[stu.name], ph = g.phase;
-    const out = { id: g.id, phase: ph, prompt: g.prompt, endsAt: this.gcEnd(g), alias, size: members,
+    const out = { id: g.id, intro: ph === "write" ? g.intro || "" : "", phase: ph, prompt: g.prompt, endsAt: this.gcEnd(g), alias, size: members,
       mine: ph === "final" ? { text: fin ? fin.text : "", done: !!(fin && fin.done) } : { text: mine ? mine.text : "", done: !!(mine && mine.done) }, muted: !!g.muted[stu.name] };
     if (ph !== "write") {
       const finals = ph === "fvote" || ph === "result";

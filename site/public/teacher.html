@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
-<link rel="stylesheet" href="app.css?v=72">
+<link rel="stylesheet" href="app.css?v=73">
 <link rel="stylesheet" href="teacher.css?v=48">
 <link rel="stylesheet" href="aerolab.css?v=8">
 <link rel="stylesheet" href="fonts.css?v=1">
@@ -1979,7 +1979,7 @@ function sideQuestions(page) {
     if (b.kind === "gc") {
       const g = gcLive(), mine = !!(g && g.blockId === b.id), done = ((tstate.live.gcDone) || []).some((x) => x.blockId === b.id);
       const peer = b.mode === "peer", gcWhy = a ? "Another question is open" : g && !mine ? "Another group chat is running" : "";
-      const arg = { prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, reviewMin: b.reviewMin || 3, reviseMin: b.reviseMin || 3, mode: b.mode, blockId: b.id };
+      const arg = { prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, reviewMin: b.reviewMin || 3, reviseMin: b.reviseMin || 3, mode: b.mode, intro: b.intro || "", blockId: b.id };
       const doneG = peer && !mine ? ((tstate.live.gcDone) || []).filter((x) => x.blockId === b.id).pop() : null;
       return el("div", { class: "t-qprev-btns", "data-bid": b.id, "data-gc": "1", "data-bx": String(b.x || 0), "data-by": String(b.y || 0), "data-bw": String(b.w || 300) },
         el("div", { class: "t-gcprev" },
@@ -3178,7 +3178,7 @@ function gcOpen(pre) {
   if (pre && pre.blockId) gcDraft = null;   // started from a lesson question: its own prompt and times
   if (!gcDraft) {
     const codes = blockStudents().filter((x) => x.connected).map((x) => x.code);
-    gcDraft = pre && pre.blockId ? { prompt: pre.prompt, writeMin: pre.writeMin, chatMin: pre.chatMin, reviewMin: pre.reviewMin || 3, reviseMin: pre.reviseMin || 3, mode: pre.mode === "peer" ? "peer" : "chat", blockId: pre.blockId, groups: gcMakeGroups(codes), codes }
+    gcDraft = pre && pre.blockId ? { prompt: pre.prompt, writeMin: pre.writeMin, chatMin: pre.chatMin, reviewMin: pre.reviewMin || 3, reviseMin: pre.reviseMin || 3, mode: pre.mode === "peer" ? "peer" : "chat", intro: pre.intro || "", blockId: pre.blockId, groups: gcMakeGroups(codes), codes }
       : { prompt: "", writeMin: Number(localStorage.getItem("cl_gcWrite")) || 2, chatMin: Number(localStorage.getItem("cl_gcChat")) || 5, groups: gcMakeGroups(codes), codes };
   }
   gcShow = true; gcDrawSetup();
@@ -3200,7 +3200,7 @@ function gcDrawSetup() {
       el("div", { class: "t-row", style: "justify-content:flex-end" },
         el("button", { class: "aero-btn-primary", text: "Start peer review", disabled: !d.codes.length, onclick: () => {
           if (!d.prompt.trim()) return document.getElementById("gcP").focus();
-          link.send({ t: "gcStart", mode: "peer", blockId: d.blockId || "", prompt: d.prompt.trim(), writeSec: Math.round(d.writeMin * 60), reviewSec: Math.round(d.reviewMin * 60), reviseSec: Math.round(d.reviseMin * 60), groups: Object.fromEntries(d.codes.map((c) => [c, 1])) });
+          link.send({ t: "gcStart", mode: "peer", intro: d.intro || "", blockId: d.blockId || "", prompt: d.prompt.trim(), writeSec: Math.round(d.writeMin * 60), reviewSec: Math.round(d.reviewMin * 60), reviseSec: Math.round(d.reviseMin * 60), groups: Object.fromEntries(d.codes.map((c) => [c, 1])) });
           gcDraft = null; gcKey = "";
         } })));
     return;
@@ -3228,7 +3228,7 @@ function gcDrawSetup() {
       el("button", { class: "aero-btn-primary", text: "Start group chat", disabled: !d.codes.length, onclick: () => {
         if (!d.prompt.trim()) return document.getElementById("gcP").focus();
         if (!d.blockId) { try { localStorage.setItem("cl_gcWrite", String(d.writeMin)); localStorage.setItem("cl_gcChat", String(d.chatMin)); } catch {} }
-        link.send({ t: "gcStart", blockId: d.blockId || "", prompt: d.prompt.trim(), writeSec: Math.round(d.writeMin * 60), chatSec: Math.round(d.chatMin * 60), groups: d.groups });
+        link.send({ t: "gcStart", intro: d.intro || "", blockId: d.blockId || "", prompt: d.prompt.trim(), writeSec: Math.round(d.writeMin * 60), chatSec: Math.round(d.chatMin * 60), groups: d.groups });
         gcDraft = null; gcKey = "";
       } })));
 }
