@@ -1527,20 +1527,19 @@ function dtDraw1(id) {
     }
     w.eq = el("span", { class: "eq" });
     w.lineBox = null;
-    if (b.entry !== "trials") { // trials graphs are points only
-      w.lineBox = el("input", { type: "checkbox", checked: !!d.line, onchange: (e) => { d.line = e.target.checked; dtTouch(id); } });
-      kids.push(el("label", {}, w.lineBox, "Best-fit line"), w.eq);
-    }
+    w.lineBox = el("input", { type: "checkbox", checked: !!d.line, onchange: (e) => { d.line = e.target.checked; dtTouch(id); } });
+    kids.push(el("label", {}, w.lineBox, "Line of best fit"), w.eq);
     w.ctl.replaceChildren(...kids);
   }
   if (w.lineBox && w.lineBox !== document.activeElement) w.lineBox.checked = !!d.line;
   if (w.mini) return;
   const pts = dtPoints(d.rows, xi, yi);
   const xl = b.axes === "student" ? d.ax.x : cols[xi], yl = b.axes === "student" ? d.ax.y : cols[yi];
-  const fit = d.line && b.entry !== "trials" ? dtFit(pts) : null;
-  w.eq.textContent = b.entry === "trials" ? "" : d.line ? (fit ? dtEquation(fit) : "Needs two points with different x values") : "";
+  const fit = d.line ? dtFit(pts) : null;
+  // the line and its values: y = mx + b, the slope, the y-intercept, and how well the points fit a straight line
+  w.eq.replaceChildren(...(!d.line ? [] : fit ? [el("div", { text: dtEquation(fit) }), el("div", { text: "slope = " + dtSig(fit.m) + "    y-intercept = " + dtSig(fit.b) })] : [el("div", { text: "Needs two points with different x values" })]));
   const W = w.plot.clientWidth, H = w.plot.clientHeight;
-  if (W > 0 && H > 0) dtDraw(w.plot, { pts, xLabel: xl, yLabel: yl, line: !!d.line && b.entry !== "trials", w: W, h: H, fs: 18 });
+  if (W > 0 && H > 0) dtDraw(w.plot, { pts, xLabel: xl, yLabel: yl, line: !!d.line, w: W, h: H, fs: 18 });
 }
 
 // ---------- no pasting into any box: here or in the sims on the page
