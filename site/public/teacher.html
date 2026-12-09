@@ -3156,6 +3156,8 @@ function drawPeer(g, view) {
   const cnt = (o, f) => Object.keys(g.groups).filter((c) => o && o[c] && o[c].text.trim() && (!f || f(c))).length;
   const status = view ? " · finished" : ph === "write" ? " · " + cnt(g.resp) + " of " + n + " have written something" : ph === "review" ? " · " + cnt(g.rev) + " of " + n + " have written a review" : ph === "revise" ? " · " + cnt(g.final) + " of " + n + " have revised" : "";
   gcTimeEl = el("b", { id: "gcClock" });
+  // keep the scroll place: the board is redrawn whenever a student types
+  const oldList = ov.querySelector(".t-gcpeer"), keepOv = ov.scrollTop, keepList = oldList ? oldList.scrollTop : 0, sameAct = oldList && oldList.dataset.gid === g.id + (view ? "v" : "");
   ov.replaceChildren(
     el("div", { class: "t-gchead" },
       el("h2", { text: "Peer review", style: "margin:0" }),
@@ -3169,7 +3171,8 @@ function drawPeer(g, view) {
       el("button", { class: "t-small", text: view ? "Close" : "Back to class", onclick: () => { if (view) gcViewG = null; else gcShow = false; $("gcOv").hidden = true; gcKey = ""; } })),
     el("p", { class: "t-hint", style: "margin:0", text: "Prompt: " + g.prompt }),
     view ? null : gcMissingBar(g),
-    el("div", { class: "t-gcans", style: "max-height:none;overflow:auto;flex:1" }, ...peerRows(g, gcWho)));
+    el("div", { class: "t-gcans t-gcpeer", "data-gid": g.id + (view ? "v" : ""), style: "max-height:none;overflow:auto;flex:1" }, ...peerRows(g, gcWho)));
+  if (sameAct) { ov.scrollTop = keepOv; const nl = ov.querySelector(".t-gcpeer"); if (nl) nl.scrollTop = keepList; }
   gcClockT();
 }
 const gcLive = () => (tstate && tstate.live && tstate.live.gc) || null;
@@ -3274,6 +3277,7 @@ function renderGcT() {
   gcKey = key;
   // keep each group's scroll place (stick to the end when it was at the end)
   for (const b of ov.querySelectorAll("[data-gcs]")) gcScroll[b.dataset.gcs] = { top: b.scrollTop, end: b.scrollHeight - b.scrollTop - b.clientHeight < 30 };
+  const keepOv2 = ov.scrollTop, keepId2 = ov.dataset.gid;
   const gs = [...new Set(Object.values(g.groups))].sort((a, b) => a - b);
   const submitted = Object.keys(g.groups).filter((c) => g.resp[c] && g.resp[c].text.trim()).length;
   gcTimeEl = el("b", { id: "gcClock" });
@@ -3316,6 +3320,8 @@ function renderGcT() {
     gcMissingBar(g),
     el("div", { class: "t-gcgrid" }, ...gs.map(card)));
   for (const b of ov.querySelectorAll("[data-gcs]")) { const sv = gcScroll[b.dataset.gcs]; b.scrollTop = !sv || sv.end ? b.scrollHeight : sv.top; }
+  if (keepId2 === g.id) ov.scrollTop = keepOv2;
+  ov.dataset.gid = g.id;
   gcClockT();
 }
 function gcClockT() {
