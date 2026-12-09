@@ -74,6 +74,7 @@ html.teacher .qz-kind { color: #1E5E46; }
 html.teacher .qz-pprompt { white-space: pre-wrap; margin: 2px 0; }
 html.teacher .qz-pright { color: #1E5E46; text-decoration: underline; }
 html.teacher .qz-pic { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+html.teacher .qz-limit { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 html.teacher .qz-pic img { max-width: 240px; max-height: 120px; border: 1px solid var(--aero-line); }
 html.teacher .qz-file { display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--aero-line); border-radius: 6px; background: #FFFFFF; }
 html.teacher .qz-rhead { display: flex; align-items: center; gap: 6px; }
@@ -3630,8 +3631,11 @@ $("btRefresh").onclick = () => showBestTimes();
 // ---------------------------------------------------------------- quizzes
 // The teacher pastes a quiz as text, adds pictures, sets attempts and a time limit, and assigns it to blocks or students.
 // Answer keys are kept on the server only; students get the questions without them.
-let qzt = { quizzes: [], periods: [], edit: null, parsed: null, pics: [] };
-const QZ_LIMIT = 250; // a character-limited question's limit when none is given
+// limits: per question, its character limit (0 = none); chosen with the "Character limit" box beside each written question, like pictures
+let qzt = { quizzes: [], periods: [], edit: null, parsed: null, pics: [], limits: [] };
+const QZ_LIMIT = 250; // a character-limited question starts at this many
+const qzLimOn = (i) => qzt.limits[i] !== 0 && qzt.limits[i] != null; // ticked (the number may still be blank while being typed)
+const qzLimOk = (v) => Number.isInteger(v) && v >= 1 && v <= 5000;
 function qzParse(text) {
   const lines = String(text || "").split(/\r\n|\r|\n|\u2028|\u2029/); // Windows, old Mac and Unix line endings
   const out = { title: "", intro: "", qs: [], errors: [] };
@@ -3661,21 +3665,15 @@ function qzParse(text) {
       if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s)) out.errors.push(n + "Answer must be a number" + (q.dirs.length ? " and a direction" : " only") + " (put the unit on a Unit: line).");
       q.answer = s;
     } else q.type = "text";
-    // "Limit: 300" (or "Limit:" alone, for 250) makes a written question character-limited
-    let limit;
-    if (q.limitRaw !== null) {
-      if (q.type !== "text") out.errors.push(n + "only written questions (no Answer: line) have a character limit.");
-      else { const t = q.limitRaw.trim().replace(/\s*characters?$/i, ""); limit = t === "" ? QZ_LIMIT : Number(t); if (!/^\d+$/.test(String(limit)) || limit < 1 || limit > 5000) out.errors.push(n + "Limit: must be a whole number of characters from 1 to 5000."); }
-    }
     if (q.dirs.length && q.type !== "num") out.errors.push(n + "only typed-number questions have directions.");
     if (q.unit && q.type !== "num") out.errors.push(n + "only typed-number questions have a unit.");
-    out.qs.push({ type: q.type, prompt: q.prompt, choices: q.type === "mc" ? q.choices : undefined, answer: q.type === "text" ? undefined : q.answer, unit: q.type === "num" ? q.unit : undefined, dirs: q.type === "num" && q.dirs.length ? q.dirs : undefined, dir: q.type === "num" ? q.dir : undefined, limit, num: q.num });
+    out.qs.push({ type: q.type, prompt: q.prompt, choices: q.type === "mc" ? q.choices : undefined, answer: q.type === "text" ? undefined : q.answer, unit: q.type === "num" ? q.unit : undefined, dirs: q.type === "num" && q.dirs.length ? q.dirs : undefined, dir: q.type === "num" ? q.dir : undefined, num: q.num });
     q = null;
   };
   for (const raw of lines) {
     const line = raw.trim();
     const qm = line.match(/^(\d+)[.)](?:\s+(.*))?$/); // the question can start on the number's line or the next one
-    if (qm) { finish(); q = { num: qm[1], prompt: [qm[2] || ""], choices: [], answerRaw: null, unit: "", dirs: [], limitRaw: null }; continue; }
+    if (qm) { finish(); q = { num: qm[1], prompt: [qm[2] || ""], choices: [], answerRaw: null, unit: "", dirs: [] }; continue; }
     if (!q) { head.push(raw); continue; }
     const cm = line.match(/^([A-J])[.)]\s+(.+)$/);
     const am = line.match(/^answer:\s*(.*)$/i), um = line.match(/^unit:\s*(.*)$/i);
@@ -3683,8 +3681,6 @@ function qzParse(text) {
     if (um) { q.unit = um[1].trim(); continue; }
     const dm = line.match(/^directions:\s*(.*)$/i);
     if (dm) { q.dirs = dm[1].split(",").map((x) => x.trim()).filter(Boolean); continue; }
-    const lm = line.match(/^limit:\s*(.*)$/i);
-    if (lm) { q.limitRaw = lm[1]; continue; }
     if (cm && cm[1] === LETTERS[q.choices.length] && (q.choices.length || q.prompt.join("").trim())) { q.choices.push(cm[2].trim()); continue; }
     if (q.choices.length) { if (line) q.choices[q.choices.length - 1] += " " + line; continue; }
     q.prompt.push(raw);
@@ -3720,7 +3716,7 @@ function qzFromHtml(html) {
   const L = ["Title: " + (txt(doc.querySelector(".quiz-title")) || txt(doc.querySelector("title")))];
   const intro = txt(doc.querySelector(".quiz-intro"));
   if (intro) L.push("Instructions: " + intro);
-  const images = [], problems = [];
+  const images = [], limits = [], problems = [];
   secs.forEach((sec, i) => {
     const type = sec.dataset.type, id = sec.dataset.id || "", k = key[id] == null ? "" : String(key[id]).trim();
     L.push("", (i + 1) + ". " + txt(sec.querySelector(".prompt")));
@@ -3729,12 +3725,13 @@ function qzFromHtml(html) {
       if (k) L.push("Answer: " + k); else problems.push("Question " + (i + 1) + " has no answer in the file's answer key.");
       if (type === "number" && sec.dataset.unit) L.push("Unit: " + sec.dataset.unit.trim());
       if (type === "number" && sec.dataset.directions) L.push("Directions: " + sec.dataset.directions.trim());
-    } else if (type === "limited" || (type === "written" && sec.dataset.limit)) L.push("Limit: " + ((sec.dataset.limit || "").trim() || QZ_LIMIT));
-    else if (type !== "written") problems.push("Question " + (i + 1) + " has an unknown type.");
+    } else if (type !== "written" && type !== "limited") problems.push("Question " + (i + 1) + " has an unknown type.");
     const img = sec.querySelector("img");
     images.push(img && /^data:image\//.test(img.getAttribute("src") || "") ? img.getAttribute("src") : "");
+    const lim = parseInt(sec.dataset.limit, 10);
+    limits.push(type === "limited" || (type === "written" && lim) ? (lim >= 1 && lim <= 5000 ? lim : QZ_LIMIT) : 0);
   });
-  return { text: L.join("\n"), images, problems };
+  return { text: L.join("\n"), images, limits, problems };
 }
 function qzToText(z) {
   const L = ["Title: " + z.title];
@@ -3743,7 +3740,6 @@ function qzToText(z) {
     L.push("", (i + 1) + ". " + q.prompt);
     if (q.type === "mc") { q.choices.forEach((c, k) => L.push(LETTERS[k] + ". " + c)); L.push("Answer: " + LETTERS[q.answer]); }
     if (q.type === "num") { L.push("Answer: " + q.answer + (q.dirs ? " " + q.dir : "")); if (q.unit) L.push("Unit: " + q.unit); if (q.dirs) L.push("Directions: " + q.dirs.join(", ")); }
-    if (q.type === "text" && q.limit) L.push("Limit: " + q.limit);
   });
   return L.join("\n");
 }
@@ -3834,12 +3830,24 @@ function qzPreview(z) {
   draw();
   document.body.appendChild(back);
 }
+// a written question's "Character limit" option: a checkbox (starts at 250 when ticked) and the number, which can be changed
+function qzLimitPick(i, redraw) {
+  const on = qzLimOn(i);
+  const num = el("input", { type: "number", min: "1", max: "5000", step: "1", class: "qz-small", "aria-label": "Character limit", value: on && qzLimOk(qzt.limits[i]) ? String(qzt.limits[i]) : "",
+    oninput: (e) => { qzt.limits[i] = e.target.value === "" ? NaN : Number(e.target.value); const k = e.target.closest(".qz-pq").querySelector(".qz-kind"); if (k && qzt.limits[i] > 0) k.textContent = "Written, " + qzt.limits[i] + " characters max"; },
+    onchange: () => redraw() });
+  return el("div", { class: "qz-limit" },
+    el("label", { class: "qz-chk" }, el("input", { type: "checkbox", checked: on, onchange: (e) => { qzt.limits[i] = e.target.checked ? QZ_LIMIT : 0; redraw(); } }), " Character limit"),
+    on ? el("span", {}, " ", num, " characters") : null);
+}
 // copyOf: a copy of that quiz for another class (a new quiz with the same questions, key, pictures and settings, and nobody assigned yet)
 function qzEditor(z, copyOf) {
   $("qzNew").hidden = true;
   qzt.edit = z;
   const base = z || copyOf;
   qzt.pics = base ? base.qs.map((q) => q.imageId || "") : [];
+  qzt.limits = base ? base.qs.map((q) => (q.type === "text" && q.limit) || 0) : [];
+  const kindText = (q, i) => (q.type === "text" && qzLimOn(i) ? (qzLimOk(qzt.limits[i]) ? "Written, " + qzt.limits[i] + " characters max" : "Written, character limit not set") : { mc: "Multiple choice", num: "Typed number", text: "Written" }[q.type]);
   const B = $("qzBody");
   const paste = el("textarea", { class: "qz-paste", spellcheck: false, "aria-label": "The quiz", value: base ? qzToText(base) : "" });
   const preview = el("div", { class: "qz-preview" });
@@ -3854,11 +3862,12 @@ function qzEditor(z, copyOf) {
       p.title ? el("div", { class: "qz-ptitle", text: p.title }) : null,
       p.intro ? el("div", { class: "qz-pintro", text: p.intro }) : null,
       ...p.qs.map((q, i) => el("div", { class: "qz-pq" },
-        el("div", { class: "qz-pqhead" }, el("b", { text: (i + 1) + ". " }), el("span", { class: "qz-kind", text: q.limit ? "Written, " + q.limit + " characters max" : { mc: "Multiple choice", num: "Typed number", text: "Written" }[q.type] }),
+        el("div", { class: "qz-pqhead" }, el("b", { text: (i + 1) + ". " }), el("span", { class: "qz-kind", text: kindText(q, i) }),
           q.type !== "text" ? el("span", { class: "qz-kind", text: "Key: " + (q.type === "mc" ? (q.answer >= 0 ? LETTERS[q.answer] : "?") : q.answer + (q.unit ? " " + q.unit : "") + (q.dir ? " " + q.dir : "")) }) : null),
         el("div", { class: "qz-pprompt", text: q.prompt }),
         q.dirs ? el("div", { text: "Directions to pick from: " + q.dirs.join(", ") }) : null,
         q.type === "mc" ? el("div", {}, ...q.choices.map((c, k) => el("div", { class: k === q.answer ? "qz-pright" : "", text: LETTERS[k] + ". " + c }))) : null,
+        q.type === "text" ? qzLimitPick(i, () => drawPreview()) : null,
         el("div", { class: "qz-pic" },
           qzt.pics[i] ? el("img", { src: "/img/" + qzt.pics[i], alt: "" }) : null,
           el("label", { class: "t-small qz-file" }, qzt.pics[i] ? "Replace picture" : "Add picture",
@@ -3880,7 +3889,7 @@ function qzEditor(z, copyOf) {
     const pics = [];
     try { for (const src of r.images) pics.push(src ? await uploadImage(await (await fetch(src)).blob()) : ""); }
     catch (x) { err.textContent = "A picture in that file could not be uploaded: " + x.message; return; }
-    paste.value = r.text; qzt.pics = pics; growBox(paste);
+    paste.value = r.text; qzt.pics = pics; qzt.limits = r.limits; growBox(paste);
     drawPreview();
     if (r.problems.length) err.textContent = r.problems.join(" ");
   };
@@ -3902,8 +3911,10 @@ function qzEditor(z, copyOf) {
     err.textContent = "";
     const p = qzParse(paste.value);
     if (p.errors.length) { err.textContent = "Fix the problems listed above the questions first."; return; }
+    const badLim = p.qs.findIndex((q, i) => q.type === "text" && qzLimOn(i) && !qzLimOk(qzt.limits[i]));
+    if (badLim >= 0) { err.textContent = "Question " + (badLim + 1) + ": the character limit must be a whole number from 1 to 5000."; return; }
     const body = { title: p.title, intro: p.intro, attempts: attempts.value === "" ? null : Number(attempts.value), minutes: minutes.value === "" ? "" : Number(minutes.value),
-      qs: p.qs.map((q, i) => ({ type: q.type, prompt: q.prompt, choices: q.choices, answer: q.answer, unit: q.unit, dirs: q.dirs, dir: q.dir, limit: q.limit, imageId: qzt.pics[i] || "" })),
+      qs: p.qs.map((q, i) => ({ type: q.type, prompt: q.prompt, choices: q.choices, answer: q.answer, unit: q.unit, dirs: q.dirs, dir: q.dir, limit: q.type === "text" && qzLimOn(i) ? qzt.limits[i] : undefined, imageId: qzt.pics[i] || "" })),
       blocks: [...blocks], students: [...studs], source };
     if (z && z.handedIn && !confirm(z.handedIn + " student" + (z.handedIn === 1 ? " has" : "s have") + " already handed this quiz in. Their answers stay and are marked with the new answer key. Save?")) return;
     save.disabled = true;
@@ -3915,7 +3926,7 @@ function qzEditor(z, copyOf) {
     el("div", { class: "qz-cols" },
       el("div", { class: "qz-left" },
         el("h3", { text: z ? "Edit " + z.title : copyOf ? "Copy " + copyOf.title + " to another class" : "New quiz" }),
-        el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter. Typed number: Answer: with the number, Unit: if it has one, and Directions: (like north, south) if students pick a direction; then Answer: ends with the direction, like 12 north. No Answer: line means a written answer. Add Limit: to cap a written answer at 250 characters, or Limit: 400 for another number." }),
+        el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter. Typed number: Answer: with the number, Unit: if it has one, and Directions: (like north, south) if students pick a direction; then Answer: ends with the direction, like 12 north. No Answer: line means a written answer." }),
         el("div", { class: "qz-import" }, importer), paste,
         el("div", { class: "qz-settings" },
           el("label", {}, "Attempts ", attempts),
