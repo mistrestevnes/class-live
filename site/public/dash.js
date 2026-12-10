@@ -350,7 +350,14 @@ function quizDraw() {
   };
   const next = pos < order.length - 1 ? pos + 1 : undefined;
   let ans;
-  if (x.type === "mc") {
+  if (x.type === "mc" && x.multi) {
+    // "Choose all that apply": checkboxes; the answer is the ticked choice numbers, like "0,2"
+    const picked = new Set(String(answers[i] || "").split(",").filter((v) => v !== ""));
+    const keep = () => qzType(qzQuiz(q.id), i, [...ans.querySelectorAll("input:checked")].map((b) => b.value).join(","));
+    ans = el("div", {}, el("div", { class: "qz-all", text: "Choose all that apply" }), el("div", { class: "qz-choices", role: "group", "aria-label": "Choose all that apply" }, ...x.choices.map((c, k) => el("label", { class: "qz-choice" },
+      el("input", { type: "checkbox", value: String(k), checked: picked.has(String(k)), onchange: () => keep() }),
+      el("span", { class: "qz-letter", text: LETTERS[k] + "." }), el("span", { text: c })))));
+  } else if (x.type === "mc") {
     ans = el("div", { class: "qz-choices", role: "radiogroup" }, ...x.choices.map((c, k) => el("label", { class: "qz-choice" },
       el("input", { type: "radio", name: "qz" + i, value: String(k), checked: answers[i] === String(k), onchange: () => qzType(qzQuiz(q.id), i, String(k)) }),
       el("span", { class: "qz-letter", text: LETTERS[k] + "." }), el("span", { text: c }))));

@@ -178,13 +178,17 @@ function quizReadText(x, a) {
   if (r.number == null) return "";
   return [String(r.number), r.unit, r.dir === null ? "(directions disagree)" : r.dir].filter(Boolean).join(" ");
 }
+// "Choose all that apply" (x.multi): the key is a list of choice indexes and the student's answer is the picked indexes, like "0,2"
+const quizPicks = (a) => [...new Set(String(a == null ? "" : a).split(",").map((s) => s.trim()).filter((s) => /^\d+$/.test(s)).map(Number))].sort((p, q) => p - q);
 function quizShow(x, a, v) {
   a = String(a == null ? "" : a).trim();
+  if (x.type === "mc" && x.multi) return quizPicks(a).filter((k) => x.choices[k] != null).map((k) => QUIZ_LETTERS[k] + ". " + x.choices[k]).join("; ");
   if (x.type === "mc") { const k = Number(a); return a !== "" && Number.isInteger(k) && x.choices[k] != null ? QUIZ_LETTERS[k] + ". " + x.choices[k] : ""; }
   if (x.type === "num") { const [n, d] = quizSplitAnswer(a), t = n.trim(); return [t, t && x.unit && !/[a-z]/i.test(t) ? x.unit : "", d && !t.toLowerCase().includes(d.toLowerCase()) ? d : ""].filter(Boolean).join(" "); }
   return a;
 }
 function quizKeyText(x) {
+  if (x.type === "mc" && x.multi) return x.answer.map((k) => QUIZ_LETTERS[k] + ". " + x.choices[k]).join("; ");
   if (x.type === "mc") return QUIZ_LETTERS[x.answer] + ". " + x.choices[x.answer];
   if (x.type === "num") return [x.answer, x.unit, x.dir].filter((v) => v !== "" && v != null).join(" ");
   return "";
@@ -2512,7 +2516,7 @@ export class Classroom extends DurableObject {
 
   // ---------------------------------------------------------------- quizzes
   // The teacher pastes a quiz on the teacher page. "quizzes" = list of ids; "quiz:<id>" = { id, title, intro, qs, attempts, minutes, blocks, students, at }.
-  // A question: { type: "mc" | "num" | "text", prompt, choices (mc), answer (mc: choice index; num: the number), unit (num), limit (text, optional), imageId }.
+  // A question: { type: "mc" | "num" | "text", prompt, choices (mc), answer (mc: choice index, or with multi: true a list of them; num: the number), unit (num), limit (text, optional), imageId }.
   // A text question with a limit is the character-limited kind: the student's box stops at that many characters (default 250).
   // Answer keys stay here: students get questions without them. Attempts: "qtry:<quiz>:<code>:<n>"; the one being typed: "qdraft:<quiz>:<code>".
   async quizAll() {
@@ -2546,6 +2550,12 @@ export class Classroom extends DurableObject {
       if (r.type === "mc") {
         const choices = (Array.isArray(r.choices) ? r.choices : []).map((c) => String(c || "").trim().slice(0, 1000));
         if (choices.length < 2 || choices.length > 10 || choices.some((c) => !c)) return err(n + "multiple choice needs 2 to 10 choices.");
+        if (r.multi) { // "Choose all that apply": one or more correct choices
+          const answer = [...new Set((Array.isArray(r.answer) ? r.answer : []).map(Number))].sort((p, q) => p - q);
+          if (!answer.length || answer.some((k) => !Number.isInteger(k) || k < 0 || k >= choices.length)) return err(n + "it has no correct choice.");
+          qs.push({ type: "mc", multi: true, prompt, choices, answer, imageId });
+          continue;
+        }
         const answer = Number(r.answer);
         if (!Number.isInteger(answer) || answer < 0 || answer >= choices.length) return err(n + "it has no correct choice.");
         qs.push({ type: "mc", prompt, choices, answer, imageId });
@@ -2627,7 +2637,7 @@ export class Classroom extends DurableObject {
     const started = !!q.startedAt, closed = !!(started && q.minutes && !d && !used && Date.now() >= q.startedAt + q.minutes * 60000);
     return { id: q.id, title: quizTitle(q.title), intro: q.intro, minutes: q.minutes, attempts: q.attempts, used, review, started, closed,
       draft: d ? { endsAt: d.endsAt, order: d.order, locked: d.locked || [], answers: q.qs.map((_, i) => String(d.answers[i] || "")),
-        qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, limit: x.type === "text" && x.limit ? x.limit : undefined, imageId: x.imageId || "" })) } : null };
+        qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, multi: x.type === "mc" && x.multi ? true : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, limit: x.type === "text" && x.limit ? x.limit : undefined, imageId: x.imageId || "" })) } : null };
   }
   async quizList(stu) {
     const out = [];
@@ -2670,6 +2680,11 @@ export class Classroom extends DurableObject {
   // v2 attempts: the typed text is read as above; the unit is shown beside the box, so a unit typed must match (m, meters, m/s, ... all fine) but none is fine
   quizMark(x, a, v) {
     a = String(a == null ? "" : a).trim();
+    // "Choose all that apply": partial credit = (right picks - wrong picks) / number of right choices, never below 0; all right = true, nothing earned = false
+    if (x.type === "mc" && x.multi) {
+      const picks = quizPicks(a), good = picks.filter((k) => x.answer.includes(k)).length, f = Math.max(0, (good - (picks.length - good)) / x.answer.length);
+      return f >= 1 ? true : f <= 0 ? false : Math.round(f * 100) / 100;
+    }
     if (x.type === "mc") return a !== "" && Number(a) === x.answer;
     if (x.type === "num") {
       if (v < 2) { // an older attempt: "<number>|<direction>", the unit was shown beside the box

@@ -75,6 +75,7 @@ html.teacher .qz-pprompt { white-space: pre-wrap; margin: 2px 0; }
 html.teacher .qz-pright { color: #1E5E46; text-decoration: underline; }
 html.teacher .qz-pic { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 html.teacher .qz-limit { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+html.teacher .qz-multi { margin-top: 4px; }
 html.teacher .qz-pic img { max-width: 240px; max-height: 120px; border: 1px solid var(--aero-line); }
 html.teacher .qz-file { display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--aero-line); border-radius: 6px; background: #FFFFFF; }
 html.teacher .qz-rhead { display: flex; align-items: center; gap: 6px; }
@@ -82,6 +83,7 @@ html.teacher .qz-scroll { overflow: auto; max-height: calc(100vh - 200px); }
 html.teacher .qz-res td, html.teacher .qz-res th { font-size: 12px; font-weight: 700; vertical-align: top; white-space: nowrap; }
 html.teacher .qz-res td.qz-written { white-space: pre-wrap; min-width: 160px; max-width: 320px; overflow-wrap: anywhere; }
 html.teacher .qz-res td.qz-ok { color: #1E5E46; }
+html.teacher .qz-res td.qz-part { color: #8A5A00; }
 html.teacher .qz-res td.qz-flag { background: #FDE2E1; color: #B42318; }
 html.teacher .qz-pdf { display: inline-flex; gap: 8px; align-items: center; margin-right: 12px; }
 html.teacher .qz-res td.qz-bad { color: #B42318; }
@@ -106,6 +108,7 @@ html.teacher .qz-pv .pv-strip button { font: 700 17px system-ui, sans-serif; min
 html.teacher .qz-pv .pv-strip button.cur { color: #000000; text-decoration: none; border-bottom: 3px solid #000000; cursor: default; }
 html.teacher .qz-pv .pv-prompt { display: flex; gap: 10px; font-size: 21px; margin-bottom: 8px; }
 html.teacher .qz-pv .pv-count { font-size: 17px; color: #444444; margin: 4px 0 0 26px; }
+html.teacher .qz-pv .pv-all { font-weight: 700; margin: 4px 0 0 26px; }
 html.teacher .qz-pv .pv-count.full { color: #B3261E; font-weight: 700; }
 html.teacher .qz-pv img { max-width: 100%; max-height: 420px; margin: 6px 0 10px; }
 html.teacher .qz-pv label { display: flex; align-items: center; gap: 10px; margin: 6px 0 6px 26px; cursor: pointer; }
@@ -3633,7 +3636,13 @@ $("btRefresh").onclick = () => showBestTimes();
 // The teacher pastes a quiz as text, adds pictures, sets attempts and a time limit, and assigns it to blocks or students.
 // Answer keys are kept on the server only; students get the questions without them.
 // limits: per question, its character limit (0 = none); chosen with the "Character limit" box beside each written question, like pictures
-let qzt = { quizzes: [], periods: [], edit: null, parsed: null, pics: [], limits: [] };
+// multi: per question, true when a multiple choice question is "Choose all that apply" (the checkbox under its choices)
+let qzt = { quizzes: [], periods: [], edit: null, parsed: null, pics: [], limits: [], multi: [] };
+// is choice k one of the right ones? ("Choose all that apply" keeps a list of them)
+const qzRight = (q, k) => (Array.isArray(q.answer) ? q.answer.includes(k) : k === q.answer);
+const qzLetters = (q) => (Array.isArray(q.answer) ? q.answer : [q.answer]).map((k) => LETTERS[k]).join(", ");
+// a "Choose all that apply" answer is the picked choice indexes, like "0,2"
+const qzPicks = (a) => [...new Set(String(a || "").split(",").map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).map(Number))].sort((p, q) => p - q);
 const QZ_LIMIT = 250; // a character-limited question starts at this many
 const qzLimOn = (i) => qzt.limits[i] !== 0 && qzt.limits[i] != null; // ticked (the number may still be blank while being typed)
 const qzLimOk = (v) => Number.isInteger(v) && v >= 1 && v <= 5000;
@@ -3649,10 +3658,12 @@ function qzParse(text) {
     if (!q.prompt) out.errors.push(n + "no question text.");
     if (q.choices.length) {
       q.type = "mc";
-      const k = q.answerRaw === null ? -1 : LETTERS.indexOf(q.answerRaw.trim().toUpperCase().replace(/[.)]$/, ""));
+      // one letter, or several for "Choose all that apply" (Answer: A, C)
+      const ks = q.answerRaw === null ? [] : q.answerRaw.toUpperCase().split(/[\s,;&]+|\bAND\b/).map((x) => x.replace(/[.)]$/, "")).filter(Boolean).map((x) => (x.length === 1 ? LETTERS.indexOf(x) : -1));
       if (q.choices.length < 2) out.errors.push(n + "needs at least 2 choices.");
-      if (k < 0 || k >= q.choices.length) out.errors.push(n + (q.answerRaw === null ? "add a line like Answer: C" : "Answer must be the letter of one of its choices."));
-      q.answer = k;
+      if (!ks.length || ks.some((k) => k < 0 || k >= q.choices.length)) out.errors.push(n + (q.answerRaw === null ? "add a line like Answer: C" : "Answer must be the letter of one of its choices (or letters, like A, C)."));
+      q.answers = [...new Set(ks)].sort((a, b) => a - b);
+      q.answer = ks.length ? q.answers[0] : -1;
     } else if (q.answerRaw !== null) {
       q.type = "num";
       let s = q.answerRaw.trim().replace(/[\u2212\u2013]/g, "-").replace(/,/g, "");
@@ -3668,7 +3679,7 @@ function qzParse(text) {
     } else q.type = "text";
     if (q.dirs.length && q.type !== "num") out.errors.push(n + "only typed-number questions have directions.");
     if (q.unit && q.type !== "num") out.errors.push(n + "only typed-number questions have a unit.");
-    out.qs.push({ type: q.type, prompt: q.prompt, choices: q.type === "mc" ? q.choices : undefined, answer: q.type === "text" ? undefined : q.answer, unit: q.type === "num" ? q.unit : undefined, dirs: q.type === "num" && q.dirs.length ? q.dirs : undefined, dir: q.type === "num" ? q.dir : undefined, num: q.num });
+    out.qs.push({ type: q.type, prompt: q.prompt, choices: q.type === "mc" ? q.choices : undefined, answers: q.type === "mc" ? q.answers : undefined, answer: q.type === "text" ? undefined : q.answer, unit: q.type === "num" ? q.unit : undefined, dirs: q.type === "num" && q.dirs.length ? q.dirs : undefined, dir: q.type === "num" ? q.dir : undefined, num: q.num });
     q = null;
   };
   for (const raw of lines) {
@@ -3702,7 +3713,8 @@ function qzParse(text) {
   if (!out.qs.length) out.errors.push("No questions found. Start each question with its number, like 1. or 2.");
   return out;
 }
-// A quiz file: <section class="quiz-q" data-id data-type="mc|number|written|limited" data-unit data-directions data-limit> with a .prompt,
+// A quiz file: <section class="quiz-q" data-id data-type="mc|multi|number|written|limited" data-unit data-directions data-limit> with a .prompt,
+// (multi: multiple choice, "Choose all that apply"; its key is the right letters with commas, like "A,C"),
 // (limited: a written answer with a character limit, data-limit, 250 if left out),
 // an <ol class="choices">, an optional <img>; title in .quiz-title (or <title>), optional .quiz-intro (standard: docs/quiz-file-format.md; a file with any problem is refused);
 // the key in <script type="application/json" id="classlive-answer-key">{"<data-id>": "C" | "12" | "12 north"}<\/script>.
@@ -3721,7 +3733,7 @@ function qzFromHtml(html) {
   const L = ["Title: " + title];
   const intro = txt(doc.querySelector(".quiz-intro"));
   if (intro) L.push("Instructions: " + intro);
-  const images = [], limits = [], seen = new Set();
+  const images = [], limits = [], multis = [], seen = new Set();
   secs.forEach((sec, i) => {
     const n = "Question " + (i + 1) + ": ";
     const type = sec.dataset.type, id = (sec.dataset.id || "").trim(), k = id && key[id] != null ? String(key[id]).trim() : "";
@@ -3731,22 +3743,25 @@ function qzFromHtml(html) {
     const prompt = txt(sec.querySelector(".prompt"));
     if (!prompt) problems.push(n + "has no question text.");
     L.push("", (i + 1) + ". " + prompt);
-    if (type === "mc") {
+    if (type === "mc" || type === "multi") {
       const ch = [...sec.querySelectorAll("ol.choices > li")].map(txt);
       if (ch.length < 2) problems.push(n + "needs at least 2 choices.");
       if (ch.length > 6) problems.push(n + "has more than 6 choices.");
       if (ch.some((c) => !c)) problems.push(n + "has an empty choice.");
       ch.forEach((c, j) => L.push(LETTERS[j] + ". " + c));
-      const a = k.toUpperCase();
+      const a = k.toUpperCase().split(",").map((x) => x.trim());
       if (!k) problems.push(n + "has no correct answer in the answer key.");
-      else if (!/^[A-J]$/.test(a) || LETTERS.indexOf(a) >= ch.length) problems.push(n + "the answer key says " + k + ", which is not one of its choices.");
-      else L.push("Answer: " + a);
+      else if (type === "mc" && a.length > 1) problems.push(n + "the answer key gives more than one letter (" + k + "); a choose-all-that-apply question needs data-type=\"multi\".");
+      else if (a.some((x) => !/^[A-J]$/.test(x) || LETTERS.indexOf(x) >= ch.length)) problems.push(n + "the answer key says " + k + ", which is not " + (type === "multi" ? "a list of its choices." : "one of its choices."));
+      else if (new Set(a).size < a.length) problems.push(n + "the answer key repeats a letter (" + k + ").");
+      else L.push("Answer: " + a.join(", "));
     } else if (type === "number") {
       if (!k) problems.push(n + "has no correct answer in the answer key.");
       else L.push("Answer: " + k);
       if (sec.dataset.unit) L.push("Unit: " + sec.dataset.unit.trim());
       if (sec.dataset.directions) L.push("Directions: " + sec.dataset.directions.trim());
     } else if (type !== "written" && type !== "limited") problems.push(n + "has an unknown type.");
+    multis.push(type === "multi");
     const imgs = sec.querySelectorAll("img"), src = imgs.length ? imgs[0].getAttribute("src") || "" : "";
     if (imgs.length > 1) problems.push(n + "has more than one picture.");
     if (imgs.length && !/^data:image\//.test(src)) problems.push(n + "its picture is not built into the file, so it can't be loaded.");
@@ -3754,20 +3769,20 @@ function qzFromHtml(html) {
     const lim = parseInt(sec.dataset.limit, 10);
     limits.push(type === "limited" || (type === "written" && lim) ? (lim >= 1 && lim <= 5000 ? lim : QZ_LIMIT) : 0);
   });
-  return { text: L.join("\n"), images, limits, problems };
+  return { text: L.join("\n"), images, limits, multis, problems };
 }
 function qzToText(z) {
   const L = ["Title: " + z.title];
   if (z.intro) L.push("Instructions: " + z.intro);
   z.qs.forEach((q, i) => {
     L.push("", (i + 1) + ". " + q.prompt);
-    if (q.type === "mc") { q.choices.forEach((c, k) => L.push(LETTERS[k] + ". " + c)); L.push("Answer: " + LETTERS[q.answer]); }
+    if (q.type === "mc") { q.choices.forEach((c, k) => L.push(LETTERS[k] + ". " + c)); L.push("Answer: " + qzLetters(q)); }
     if (q.type === "num") { L.push("Answer: " + q.answer + (q.dirs ? " " + q.dir : "")); if (q.unit) L.push("Unit: " + q.unit); if (q.dirs) L.push("Directions: " + q.dirs.join(", ")); }
   });
   return L.join("\n");
 }
 const qzName = (code) => (names[code] ? lastFirst(names[code]) : code);
-const qzKey = (q) => (q.type === "mc" ? LETTERS[q.answer] : q.type === "num" ? q.answer + (q.unit ? " " + q.unit : "") + (q.dirs ? " " + q.dir : "") : q.limit ? "written, " + q.limit + " max" : "written");
+const qzKey = (q) => (q.type === "mc" ? qzLetters(q) : q.type === "num" ? q.answer + (q.unit ? " " + q.unit : "") + (q.dirs ? " " + q.dir : "") : q.limit ? "written, " + q.limit + " max" : "written");
 const qzWhen = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 function qzAssigned(z) {
   const parts = qzt.periods.filter((p) => z.blocks.includes(p.id)).map((p) => p.name);
@@ -3830,7 +3845,8 @@ function qzPreview(z) {
   const draw = () => {
     const x = z.qs[pos], n = z.qs.length;
     let ans;
-    if (x.type === "mc") ans = el("div", {}, ...x.choices.map((c, k) => el("label", {}, el("input", { type: "radio", name: "pv" + pos }), el("b", { text: LETTERS[k] + "." }), el("span", { text: c }))));
+    if (x.type === "mc") ans = el("div", {}, ...(x.multi ? [el("div", { class: "pv-all", text: "Choose all that apply" })] : []),
+      ...x.choices.map((c, k) => el("label", {}, el("input", { type: x.multi ? "checkbox" : "radio", name: "pv" + pos }), el("b", { text: LETTERS[k] + "." }), el("span", { text: c }))));
     else if (x.type === "num") ans = el("div", { class: "pv-num" }, el("input", { type: "text", "aria-label": "Your answer", autocomplete: "off" }), ...(x.unit ? [el("span", { text: x.unit })] : []),
       ...(x.dirs || []).map((d) => el("label", { style: "margin:0 0 0 12px" }, el("input", { type: "radio", name: "pvd" + pos }), el("span", { text: d }))));
     else if (x.limit) {
@@ -3870,7 +3886,10 @@ function qzEditor(z, copyOf) {
   const base = z || copyOf;
   qzt.pics = base ? base.qs.map((q) => q.imageId || "") : [];
   qzt.limits = base ? base.qs.map((q) => (q.type === "text" && q.limit) || 0) : [];
-  const kindText = (q, i) => (q.type === "text" && qzLimOn(i) ? (qzLimOk(qzt.limits[i]) ? "Written, " + qzt.limits[i] + " characters max" : "Written, character limit not set") : { mc: "Multiple choice", num: "Typed number", text: "Written" }[q.type]);
+  qzt.multi = base ? base.qs.map((q) => !!q.multi) : [];
+  const kindText = (q, i) => (q.type === "text" && qzLimOn(i) ? (qzLimOk(qzt.limits[i]) ? "Written, " + qzt.limits[i] + " characters max" : "Written, character limit not set") : q.type === "mc" && qzt.multi[i] ? "Multiple choice, choose all that apply" : { mc: "Multiple choice", num: "Typed number", text: "Written" }[q.type]);
+  // several letters on a question's Answer line only when its "Choose all that apply" box is ticked
+  const multiErrs = (p) => p.qs.map((q, i) => (q.type === "mc" && !qzt.multi[i] && q.answers.length > 1 ? "Question " + (i + 1) + ": it has more than one answer. Tick Choose all that apply under it, or give one letter." : "")).filter(Boolean);
   const B = $("qzBody");
   const paste = el("textarea", { class: "qz-paste", spellcheck: false, "aria-label": "The quiz", value: base ? qzToText(base) : "" });
   const preview = el("div", { class: "qz-preview" });
@@ -3880,16 +3899,18 @@ function qzEditor(z, copyOf) {
   const err = el("span", { class: "aero-chip aero-chip-warn cl-error qz-err" });
   const drawPreview = () => {
     const p = (qzt.parsed = qzParse(paste.value));
+    const errs = [...p.errors, ...multiErrs(p)];
     preview.replaceChildren(...[
-      p.errors.length ? el("ul", { class: "qz-errs" }, ...p.errors.map((e) => el("li", { text: e }))) : null,
+      errs.length ? el("ul", { class: "qz-errs" }, ...errs.map((e) => el("li", { text: e }))) : null,
       p.title ? el("div", { class: "qz-ptitle", text: p.title }) : null,
       p.intro ? el("div", { class: "qz-pintro", text: p.intro }) : null,
       ...p.qs.map((q, i) => el("div", { class: "qz-pq" },
         el("div", { class: "qz-pqhead" }, el("b", { text: (i + 1) + ". " }), el("span", { class: "qz-kind", text: kindText(q, i) }),
-          q.type !== "text" ? el("span", { class: "qz-kind", text: "Key: " + (q.type === "mc" ? (q.answer >= 0 ? LETTERS[q.answer] : "?") : q.answer + (q.unit ? " " + q.unit : "") + (q.dir ? " " + q.dir : "")) }) : null),
+          q.type !== "text" ? el("span", { class: "qz-kind", text: "Key: " + (q.type === "mc" ? (q.answer >= 0 ? (qzt.multi[i] ? q.answers.map((k) => LETTERS[k]).join(", ") : LETTERS[q.answer]) : "?") : q.answer + (q.unit ? " " + q.unit : "") + (q.dir ? " " + q.dir : "")) }) : null),
         el("div", { class: "qz-pprompt", text: q.prompt }),
         q.dirs ? el("div", { text: "Directions to pick from: " + q.dirs.join(", ") }) : null,
-        q.type === "mc" ? el("div", {}, ...q.choices.map((c, k) => el("div", { class: k === q.answer ? "qz-pright" : "", text: LETTERS[k] + ". " + c }))) : null,
+        q.type === "mc" ? el("div", {}, ...q.choices.map((c, k) => el("div", { class: (qzt.multi[i] ? q.answers.includes(k) : k === q.answer) ? "qz-pright" : "", text: LETTERS[k] + ". " + c }))) : null,
+        q.type === "mc" ? el("label", { class: "qz-chk qz-multi" }, el("input", { type: "checkbox", checked: !!qzt.multi[i], onchange: (e) => { qzt.multi[i] = e.target.checked; drawPreview(); } }), " Choose all that apply") : null,
         q.type === "text" ? qzLimitPick(i, () => drawPreview()) : null,
         el("div", { class: "qz-pic" },
           qzt.pics[i] ? el("img", { src: "/img/" + qzt.pics[i], alt: "" }) : null,
@@ -3913,7 +3934,7 @@ function qzEditor(z, copyOf) {
     const pics = [];
     try { for (const src of r.images) pics.push(src ? await uploadImage(await (await fetch(src)).blob()) : ""); }
     catch (x) { err.textContent = "A picture in that file could not be uploaded: " + x.message; return; }
-    paste.value = r.text; qzt.pics = pics; qzt.limits = r.limits; growBox(paste);
+    paste.value = r.text; qzt.pics = pics; qzt.limits = r.limits; qzt.multi = r.multis; growBox(paste);
     drawPreview();
   };
   const importer = el("label", { class: "t-small qz-file" }, "Import quiz file (.html)", el("input", { type: "file", accept: ".html,.htm,text/html", hidden: true, onchange: async (e) => {
@@ -3933,11 +3954,11 @@ function qzEditor(z, copyOf) {
   const save = el("button", { class: "aero-btn-primary", text: "Save quiz", onclick: async () => {
     err.textContent = "";
     const p = qzParse(paste.value);
-    if (p.errors.length) { err.textContent = "Fix the problems listed above the questions first."; return; }
+    if (p.errors.length || multiErrs(p).length) { err.textContent = "Fix the problems listed above the questions first."; return; }
     const badLim = p.qs.findIndex((q, i) => q.type === "text" && qzLimOn(i) && !qzLimOk(qzt.limits[i]));
     if (badLim >= 0) { err.textContent = "Question " + (badLim + 1) + ": the character limit must be a whole number from 1 to 5000."; return; }
     const body = { title: p.title, intro: p.intro, attempts: attempts.value === "" ? null : Number(attempts.value), minutes: minutes.value === "" ? "" : Number(minutes.value),
-      qs: p.qs.map((q, i) => ({ type: q.type, prompt: q.prompt, choices: q.choices, answer: q.answer, unit: q.unit, dirs: q.dirs, dir: q.dir, limit: q.type === "text" && qzLimOn(i) ? qzt.limits[i] : undefined, imageId: qzt.pics[i] || "" })),
+      qs: p.qs.map((q, i) => ({ type: q.type, prompt: q.prompt, choices: q.choices, multi: q.type === "mc" && qzt.multi[i] ? true : undefined, answer: q.type === "mc" && qzt.multi[i] ? q.answers : q.answer, unit: q.unit, dirs: q.dirs, dir: q.dir, limit: q.type === "text" && qzLimOn(i) ? qzt.limits[i] : undefined, imageId: qzt.pics[i] || "" })),
       blocks: [...blocks], students: [...studs], source };
     if (z && z.handedIn && !confirm(z.handedIn + " student" + (z.handedIn === 1 ? " has" : "s have") + " already handed this quiz in. Their answers stay and are marked with the new answer key. Save?")) return;
     save.disabled = true;
@@ -3949,7 +3970,7 @@ function qzEditor(z, copyOf) {
     el("div", { class: "qz-cols" },
       el("div", { class: "qz-left" },
         el("h3", { text: z ? "Edit " + z.title : copyOf ? "Copy " + copyOf.title + " to another class" : "New quiz" }),
-        el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter. Typed number: Answer: with the number, Unit: if it has one, and Directions: (like north, south) if students pick a direction; then Answer: ends with the direction, like 12 north. No Answer: line means a written answer." }),
+        el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter (choose all that apply: tick its box and give every right letter, like Answer: A, C). Typed number: Answer: with the number, Unit: if it has one, and Directions: (like north, south) if students pick a direction; then Answer: ends with the direction, like 12 north. No Answer: line means a written answer." }),
         el("div", { class: "qz-import" }, importer), paste,
         el("div", { class: "qz-settings" },
           el("label", {}, "Attempts ", attempts),
@@ -3994,7 +4015,7 @@ async function qzSlides(z, share) {
       font(false); const ql = qzWrap(ctx, q.prompt.replace(/\*\*/g, ""), 1600), qw = Math.max(...ql.map((l) => ctx.measureText(l).width));
       // the left column: the choices (plain or with the answer in bold red), or the typed answer
       let rows = [];
-      if (q.type === "mc") rows = q.choices.map((ch, k) => ({ t: ch, letter: "ABCDEFGH"[k] + ".", letterRed: reveal && k === q.answer, pct: reveal && share ? Math.round(100 * share.pick[i][k] / share.n) + "%" : "" }));
+      if (q.type === "mc") rows = q.choices.map((ch, k) => ({ t: ch, letter: "ABCDEFGH"[k] + ".", letterRed: reveal && qzRight(q, k), pct: reveal && share ? Math.round(100 * share.pick[i][k] / share.n) + "%" : "" }));
       else if (reveal) rows = [{ t: "Answer: " + [q.answer, q.unit, q.dir].filter((x) => x !== undefined && x !== "").join(" "), bold: true, red: true, pct: "" },
         ...(share ? [{ t: Math.round(100 * share.wrong[i] / share.n) + "% got this wrong", bold: false, red: false, gray: true, pct: "" }] : [])];
       // the percent column is as wide as the widest percent; each choice is wrapped to what is left of 1600 so nothing runs off the slide
@@ -4067,7 +4088,8 @@ function qzShare(z, rows, codes) {
   const mine = rows.filter((x) => codes.has(x.code) && x.tries.length).map((x) => x.tries.slice().sort((a, b) => a.n - b.n).pop());
   const share = { n: mine.length, pick: z.qs.map((q) => (q.type === "mc" ? q.choices.map(() => 0) : [])), wrong: z.qs.map(() => 0) };
   for (const t of mine) z.qs.forEach((q, i) => {
-    if (q.type === "mc") { const k = Number(t.answers[i]); if (t.answers[i] !== "" && share.pick[i][k] !== undefined) share.pick[i][k]++; }
+    if (q.type === "mc" && q.multi) { for (const k of qzPicks(t.answers[i])) if (share.pick[i][k] !== undefined) share.pick[i][k]++; } // the share who ticked each choice
+    else if (q.type === "mc") { const k = Number(t.answers[i]); if (t.answers[i] !== "" && share.pick[i][k] !== undefined) share.pick[i][k]++; }
     else if (q.type === "num" && t.marks[i] !== true) share.wrong[i]++;
   });
   return share;
@@ -4094,7 +4116,8 @@ async function qzResults(id) {
     const a = t.answers[i], ok = t.marks[i], over = t.over || {}, mine = typeof over[i] === "boolean";
     if (q.type === "text") return el("td", { class: "qz-written", text: a });
     let shown, read = "";
-    if (q.type === "mc") shown = a !== "" ? LETTERS[Number(a)] || a : "";
+    if (q.type === "mc" && q.multi) shown = qzPicks(a).map((k) => LETTERS[k] || "").join(", ");
+    else if (q.type === "mc") shown = a !== "" ? LETTERS[Number(a)] || a : "";
     else {
       const k = a.lastIndexOf("|"), raw = (k >= 0 ? a.slice(0, k) : a).trim(), pick = k >= 0 ? a.slice(k + 1).trim() : "";
       if (t.reads[i] === "" && !t.v2) shown = [raw, raw && q.unit, pick].filter(Boolean).join(" ");
@@ -4102,12 +4125,15 @@ async function qzResults(id) {
     }
     const note = read ? el("div", { class: "qz-read", text: read }) : null;
     if (mine) return el("td", { class: ok ? "qz-ok" : "qz-bad" }, (shown || "(blank)") + (ok ? " ✓ (you)" : " ✗ (you)"), note, el("div", {}, el("button", { class: "t-small", text: "Undo", onclick: () => settle(code, t, i, null) })));
-    if (ok) return el("td", { class: "qz-ok" }, shown + " ✓", note);
+    if (ok === true) return el("td", { class: "qz-ok" }, shown + " ✓", note);
+    if (typeof ok === "number") return el("td", { class: "qz-part", title: "Partial credit" }, shown + " (" + Math.round(ok * 100) + "%)");
     if (q.type === "mc") return el("td", { class: "qz-bad" }, (shown || "(blank)") + " ✗"); // a wrong choice is simply wrong: no flag
     return el("td", { class: "qz-flag", title: "Flagged: does not match the key" }, (shown || "(blank)") + " ⚑", note, el("div", { class: "qz-btns" },
       el("button", { class: "t-small", text: "Correct", onclick: () => settle(code, t, i, true) }), el("button", { class: "t-small", text: "Incorrect", onclick: () => settle(code, t, i, false) })));
   };
   const auto = z.qs.filter((q) => q.type !== "text").length;
+  // right answers count 1 each; a "Choose all that apply" question can count part of 1 (its mark is a fraction)
+  const qzScore = (marks) => { const s = marks.reduce((n, m) => n + (m === true ? 1 : typeof m === "number" ? m : 0), 0); return String(Math.round(s * 100) / 100); };
   // the circle: gray = not signed in, yellow = signed in and ready, green = taking the quiz now, blue = handed in
   const DOT = { off: "Not signed in", on: "Signed in, ready", go: "Taking the quiz now", done: "Handed in" };
   // the presentation PDF: for the students on this page (the class this quiz is for), not counting absent ones
@@ -4141,7 +4167,7 @@ async function qzResults(id) {
       const x = by[code] || { tries: [], draft: null }, gone = away.has(code);
       const st = state(code);
       const lines = [
-        ...x.tries.map((t) => [el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }), el("td", { text: t.marks.filter((m) => m === true).length + " of " + auto }), ...z.qs.map((q, i) => cell(q, i, t, code))]),
+        ...x.tries.map((t) => [el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }), el("td", { text: qzScore(t.marks) + " of " + auto }), ...z.qs.map((q, i) => cell(q, i, t, code))]),
         ...(x.draft ? [[el("td", { class: "qz-going", colspan: String(3 + z.qs.length), text: "Working on it now (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" })]] : [])];
       if (!lines.length) lines.push([el("td", { colspan: String(3 + z.qs.length) })]);
       const who = el("td", { class: "qz-who" + (gone ? " qz-absent" : ""), rowspan: String(lines.length) },
@@ -4170,7 +4196,7 @@ async function qzResults(id) {
     el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), startBox, el("span", { class: "qz-pdf" }, pdfBtn, pdfMsg),
       el("button", { class: "t-small", text: "Refresh", onclick: () => load(true) }),
       el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
-    el("p", { class: "t-hint", text: "⚑ = flagged: a typed number answer that doesn't match the key (typed numbers count within 5%, a direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read." }),
+    el("p", { class: "t-hint", text: "⚑ = flagged: a typed number answer that doesn't match the key (typed numbers count within 5%, a direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read. Choose all that apply: partial credit = (right picks minus wrong picks) ÷ number of right choices, never below 0." }),
     box));
   qzLive = setInterval(() => {
     if (location.hash !== here || !B.isConnected) { clearInterval(qzLive); qzLive = null; return; }

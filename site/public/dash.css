@@ -80,6 +80,7 @@ body.cl-dash #dQuiz .dash-go { margin-top: 12px; }
 .qz-q { margin-top: 18px; }
 body.cl-dash .qz-prompt { display: flex; gap: 8px; max-width: 760px; }
 .qz-n { flex: none; }
+body.cl-dash .qz-all { margin: 8px 0 0 28px; font-size: 19px; font-weight: 700; }
 .qz-choices { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0 28px; }
 body.cl-dash .qz-choice { display: flex; align-items: flex-start; gap: 8px; font-size: 19px; line-height: 1.3; cursor: pointer; width: fit-content; max-width: 720px; }
 .qz-choice input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: #1450B8; cursor: pointer; }
