@@ -1121,8 +1121,9 @@ function gcIntro(g) {
 }
 function gcClock() {
   const g = state.gc; if (!g) return;
+  if (g.mode === "ts" && g.turn && serverNow() >= g.tEnds) { g.turn = false; g.endsAt = g.chatEnds; gcMsgKey = ""; renderGc(); }
   const left = Math.max(0, Math.ceil((g.endsAt - serverNow()) / 1000));
-  const lab = g.mode === "ts" ? "" : (g.explainer ? { write: "Answering ", review: "Asking ", revise: "Replying " } : { write: "Writing ", chat: "Talking ", review: "Reviewing ", revise: "Revising " })[g.phase] || "";
+  const lab = g.mode === "ts" ? (g.turn ? "Teacher answers " : "Replies ") : (g.explainer ? { write: "Answering ", review: "Asking ", revise: "Replying " } : { write: "Writing ", chat: "Talking ", review: "Reviewing ", revise: "Revising " })[g.phase] || "";
   $("gcTime").textContent = g.phase === "result" ? "" : lab + clock(left);
 }
 function renderGc() {
@@ -1204,9 +1205,10 @@ function renderGcTs(g) {
       : [el("div", { class: "aero-muted", text: "Say something to your group." })]));
     if (atEnd) box.scrollTop = box.scrollHeight;
   }
-  const off = ph !== "chat" || !!g.muted;
+  const wait = !!g.turn && g.role !== "teacher", off = ph !== "chat" || !!g.muted || wait;
+  $("gcIn").maxLength = g.turn ? 1500 : 300;
   $("gcIn").disabled = off; $("gcSend").disabled = off;
-  $("gcIn").placeholder = ph !== "chat" ? "Time is up." : g.muted ? "Your teacher has paused your chat." : "Type a message";
+  $("gcIn").placeholder = ph !== "chat" ? "Time is up." : g.muted ? "Your teacher has paused your chat." : wait ? "The teacher answers first. You can reply after." : g.turn ? "Type your answer, then press Send. You have two minutes." : "Type a message";
 }
 // peer review: write your response, then read a classmate's response and write comments, then read the comments about yours and revise it. Nobody sees any names.
 function renderGcPeer(g) {
@@ -1263,7 +1265,7 @@ function gcSay() {
   clearInterval(gcWaitT); tick(); gcWaitT = setInterval(tick, 250);
   link.send({ t: "gcMsg", text: t });
   $("gcIn").value = "";
-  if (state.gc) { state.gc.msgs.push({ id: "tmp" + Date.now(), alias: state.gc.alias, role: state.gc.role, text: t, mine: true, at: Date.now() }); gcMsgKey = ""; renderGc(); }
+  if (state.gc) { state.gc.msgs.push({ id: "tmp" + Date.now(), alias: state.gc.alias, role: state.gc.role, text: t, mine: true, at: Date.now() }); if (state.gc.mode === "ts" && state.gc.turn) { state.gc.turn = false; state.gc.endsAt = state.gc.chatEnds; } gcMsgKey = ""; renderGc(); }
 }
 $("gcSend").onclick = gcSay;
 $("gcIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); gcSay(); } });

@@ -3268,7 +3268,7 @@ function gcOpen(pre) {
   if (pre && pre.blockId) gcDraft = null;   // started from a lesson question: its own prompt and times
   if (!gcDraft) {
     const codes = blockStudents().filter((x) => x.connected).map((x) => x.code);
-    gcDraft = pre && pre.blockId ? { prompt: pre.prompt, writeMin: pre.writeMin, chatMin: pre.chatMin, reviewMin: pre.reviewMin || 3, reviseMin: pre.reviseMin || 3, mode: pre.mode === "peer" ? "peer" : pre.mode === "ts" ? "ts" : "chat", explainer: !!pre.explainer, intro: pre.intro || "", blockId: pre.blockId, groups: gcMakeGroups(codes, pre.mode === "ts" ? 4 : 0), codes }
+    gcDraft = pre && pre.blockId ? { prompt: pre.prompt, writeMin: pre.writeMin, chatMin: pre.chatMin, reviewMin: pre.reviewMin || 3, reviseMin: pre.reviseMin || 3, mode: pre.mode === "peer" ? "peer" : pre.mode === "ts" ? "ts" : "chat", explainer: !!pre.explainer, intro: pre.intro || "", blockId: pre.blockId, groups: gcMakeGroups(codes, pre.mode === "ts" ? 3 : 0), codes }
       : { prompt: "", writeMin: Number(localStorage.getItem("cl_gcWrite")) || 2, chatMin: Number(localStorage.getItem("cl_gcChat")) || 5, groups: gcMakeGroups(codes), codes };
   }
   gcShow = true; gcDrawSetup();
@@ -3312,9 +3312,9 @@ function gcDrawSetup() {
     el("textarea", { id: "gcP", rows: 3, value: d.prompt, oninput: (e) => { d.prompt = e.target.value; } }),
     el("div", { class: "t-row" },
       ts ? null : el("label", { text: "Writing time (minutes) " }, el("input", { type: "number", min: "1", max: "30", step: "0.5", value: String(d.writeMin), style: "width:70px", oninput: (e) => { d.writeMin = Number(e.target.value); } })),
-      el("label", { text: (ts ? "Chat time (minutes) " : "Talking time (minutes) ") }, el("input", { type: "number", min: "1", max: "60", step: "0.5", value: String(d.chatMin), style: "width:70px", oninput: (e) => { d.chatMin = Number(e.target.value); } })),
-      el("button", { class: "t-small", text: "Make the groups again", onclick: () => { d.codes = blockStudents().filter((x) => x.connected).map((x) => x.code); d.groups = gcMakeGroups(d.codes, ts ? 4 : 0); gcDrawSetup(); } })),
-    el("p", { class: "t-hint", style: "margin:0", text: d.codes.length + " students signed in, in " + nG + " groups. " + (ts ? "One student in each group is picked at random to act as the teacher when you start. " : "") + (d.codes.length ? "" : "Nobody is signed in yet. ") + "The groups are random and only include students who are signed in now. Anyone who signs in later is not in the chat (mark them absent)." }),
+      el("label", { text: (ts ? "Reply time after the teacher answers (minutes) " : "Talking time (minutes) ") }, el("input", { type: "number", min: "1", max: "60", step: "0.5", value: String(d.chatMin), style: "width:70px", oninput: (e) => { d.chatMin = Number(e.target.value); } })),
+      el("button", { class: "t-small", text: "Make the groups again", onclick: () => { d.codes = blockStudents().filter((x) => x.connected).map((x) => x.code); d.groups = gcMakeGroups(d.codes, ts ? 3 : 0); gcDrawSetup(); } })),
+    el("p", { class: "t-hint", style: "margin:0", text: d.codes.length + " students signed in, in " + nG + " groups. " + (ts ? "Groups of three: one student in each group is picked at random to act as the teacher and speaks first (two minutes), then the other two reply. " : "") + (d.codes.length ? "" : "Nobody is signed in yet. ") + "The groups are random and only include students who are signed in now. Anyone who signs in later is not in the chat (mark them absent)." }),
     el("div", { class: "t-gcgrid" }, ...Array.from({ length: nG }, (_, i) => memberBox(i + 1))),
     el("div", { class: "t-row", style: "justify-content:flex-end" },
       el("button", { class: "aero-btn-primary", text: ts ? "Start teacher/students" : "Start group chat", disabled: !d.codes.length, onclick: () => {
