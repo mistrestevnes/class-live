@@ -3704,31 +3704,53 @@ function qzParse(text) {
 }
 // A quiz file: <section class="quiz-q" data-id data-type="mc|number|written|limited" data-unit data-directions data-limit> with a .prompt,
 // (limited: a written answer with a character limit, data-limit, 250 if left out),
-// an <ol class="choices">, an optional <img>; title in .quiz-title (or <title>), optional .quiz-intro;
+// an <ol class="choices">, an optional <img>; title in .quiz-title (or <title>), optional .quiz-intro (standard: docs/quiz-file-format.md; a file with any problem is refused);
 // the key in <script type="application/json" id="classlive-answer-key">{"<data-id>": "C" | "12" | "12 north"}<\/script>.
 function qzFromHtml(html) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const txt = (n) => (n ? n.textContent.replace(/\s+/g, " ").trim() : "");
   const secs = [...doc.querySelectorAll("section.quiz-q")];
   if (!secs.length) throw new Error("That file has no quiz questions in it (no section class=\"quiz-q\").");
+  const problems = [];
   let key = {};
   const ks = doc.getElementById("classlive-answer-key");
-  if (ks) { try { key = JSON.parse(ks.textContent) || {}; } catch { throw new Error("The answer key in that file can't be read."); } }
-  const L = ["Title: " + (txt(doc.querySelector(".quiz-title")) || txt(doc.querySelector("title")))];
+  if (!ks) problems.push("The file has no answer key.");
+  else { try { key = JSON.parse(ks.textContent) || {}; } catch { problems.push("The answer key in the file can't be read."); } }
+  const title = txt(doc.querySelector(".quiz-title")) || txt(doc.querySelector("title"));
+  if (!title) problems.push("The quiz has no title.");
+  const L = ["Title: " + title];
   const intro = txt(doc.querySelector(".quiz-intro"));
   if (intro) L.push("Instructions: " + intro);
-  const images = [], limits = [], problems = [];
+  const images = [], limits = [], seen = new Set();
   secs.forEach((sec, i) => {
-    const type = sec.dataset.type, id = sec.dataset.id || "", k = key[id] == null ? "" : String(key[id]).trim();
-    L.push("", (i + 1) + ". " + txt(sec.querySelector(".prompt")));
-    if (type === "mc") [...sec.querySelectorAll("ol.choices > li")].forEach((li, c) => L.push(LETTERS[c] + ". " + txt(li)));
-    if (type === "mc" || type === "number") {
-      if (k) L.push("Answer: " + k); else problems.push("Question " + (i + 1) + " has no answer in the file's answer key.");
-      if (type === "number" && sec.dataset.unit) L.push("Unit: " + sec.dataset.unit.trim());
-      if (type === "number" && sec.dataset.directions) L.push("Directions: " + sec.dataset.directions.trim());
-    } else if (type !== "written" && type !== "limited") problems.push("Question " + (i + 1) + " has an unknown type.");
-    const img = sec.querySelector("img");
-    images.push(img && /^data:image\//.test(img.getAttribute("src") || "") ? img.getAttribute("src") : "");
+    const n = "Question " + (i + 1) + ": ";
+    const type = sec.dataset.type, id = (sec.dataset.id || "").trim(), k = id && key[id] != null ? String(key[id]).trim() : "";
+    if (!id) problems.push(n + "has no id.");
+    else if (seen.has(id)) problems.push(n + "has the same id as another question (" + id + ").");
+    seen.add(id);
+    const prompt = txt(sec.querySelector(".prompt"));
+    if (!prompt) problems.push(n + "has no question text.");
+    L.push("", (i + 1) + ". " + prompt);
+    if (type === "mc") {
+      const ch = [...sec.querySelectorAll("ol.choices > li")].map(txt);
+      if (ch.length < 2) problems.push(n + "needs at least 2 choices.");
+      if (ch.length > 6) problems.push(n + "has more than 6 choices.");
+      if (ch.some((c) => !c)) problems.push(n + "has an empty choice.");
+      ch.forEach((c, j) => L.push(LETTERS[j] + ". " + c));
+      const a = k.toUpperCase();
+      if (!k) problems.push(n + "has no correct answer in the answer key.");
+      else if (!/^[A-J]$/.test(a) || LETTERS.indexOf(a) >= ch.length) problems.push(n + "the answer key says " + k + ", which is not one of its choices.");
+      else L.push("Answer: " + a);
+    } else if (type === "number") {
+      if (!k) problems.push(n + "has no correct answer in the answer key.");
+      else L.push("Answer: " + k);
+      if (sec.dataset.unit) L.push("Unit: " + sec.dataset.unit.trim());
+      if (sec.dataset.directions) L.push("Directions: " + sec.dataset.directions.trim());
+    } else if (type !== "written" && type !== "limited") problems.push(n + "has an unknown type.");
+    const imgs = sec.querySelectorAll("img"), src = imgs.length ? imgs[0].getAttribute("src") || "" : "";
+    if (imgs.length > 1) problems.push(n + "has more than one picture.");
+    if (imgs.length && !/^data:image\//.test(src)) problems.push(n + "its picture is not built into the file, so it can't be loaded.");
+    images.push(/^data:image\//.test(src) ? src : "");
     const lim = parseInt(sec.dataset.limit, 10);
     limits.push(type === "limited" || (type === "written" && lim) ? (lim >= 1 && lim <= 5000 ? lim : QZ_LIMIT) : 0);
   });
@@ -3887,12 +3909,12 @@ function qzEditor(z, copyOf) {
     err.textContent = "";
     let r;
     try { r = qzFromHtml(html); } catch (x) { err.textContent = x.message; return; }
+    if (r.problems.length) { err.textContent = "This file can't be imported. " + r.problems.join(" "); return; } // nothing is loaded until the file is fixed
     const pics = [];
     try { for (const src of r.images) pics.push(src ? await uploadImage(await (await fetch(src)).blob()) : ""); }
     catch (x) { err.textContent = "A picture in that file could not be uploaded: " + x.message; return; }
     paste.value = r.text; qzt.pics = pics; qzt.limits = r.limits; growBox(paste);
     drawPreview();
-    if (r.problems.length) err.textContent = r.problems.join(" ");
   };
   const importer = el("label", { class: "t-small qz-file" }, "Import quiz file (.html)", el("input", { type: "file", accept: ".html,.htm,text/html", hidden: true, onchange: async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
