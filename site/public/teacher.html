@@ -81,6 +81,15 @@ html.teacher .qz-file { display: inline-flex; align-items: center; cursor: point
 html.teacher .qz-rhead { display: flex; align-items: center; gap: 6px; }
 html.teacher .qz-scroll { overflow: auto; max-height: calc(100vh - 200px); }
 html.teacher .qz-res td, html.teacher .qz-res th { font-size: 12px; font-weight: 700; vertical-align: top; white-space: nowrap; }
+html.teacher .qz-two { display: flex; gap: 24px; align-items: flex-start; }
+html.teacher .qz-two > .qz-scroll { flex: 0 0 auto; }
+html.teacher .qz-two > .qz-qcol { flex: 1 1 420px; min-width: 0; }
+html.teacher .qz-two .qz-res td, html.teacher .qz-two .qz-res th { font-size: 18px; }
+html.teacher .qz-qlist { width: 100%; }
+html.teacher .qz-qlist td.qz-qtext { text-align: left; white-space: normal; font-weight: 400; }
+html.teacher .qz-qlist th:nth-child(2) { text-align: left; }
+html.teacher .qz-qlist th.qz-sort button { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; white-space: nowrap; }
+html.teacher .qz-qnote { margin: 0 0 6px; font-size: 18px; }
 html.teacher .qz-res td.qz-written { white-space: pre-wrap; min-width: 160px; max-width: 320px; overflow-wrap: anywhere; }
 html.teacher .qz-res td.qz-ok { color: #1E5E46; }
 html.teacher .qz-res td.qz-part { color: #8A5A00; }
@@ -4022,8 +4031,11 @@ async function qzSlides(z, share) {
   let PX = 66;
   const font = (bold) => (ctx.font = (bold ? "bold " : "") + PX + "px " + QZ_FONT);
   const pct = (n) => Math.round(100 * n / share.n) + "%";
-  for (const [i, q] of z.qs.entries()) {
-    if (q.type === "text") continue; // written questions have no key to show
+  // most incorrect first (Joseph, Dec 10); ties keep quiz order. Each slide keeps the question's own number.
+  const order = z.qs.map((q, i) => i).filter((i) => z.qs[i].type !== "text") // written questions have no key to show
+    .sort((a, b) => (share.n - share.right[b]) - (share.n - share.right[a]) || a - b);
+  for (const i of order) {
+    const q = z.qs[i];
     if (q.imageId && !pics[q.imageId]) pics[q.imageId] = await qzLoadImg("/img/" + q.imageId);
     for (const reveal of [false, true]) { // the question slide first (plain), then the same question with the answer
       ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.textBaseline = "top";
@@ -4101,14 +4113,16 @@ function qzPdf(slides) {
 // each student's last handed-in attempt, for the students of one block
 function qzShare(z, rows, codes) {
   const mine = rows.filter((x) => codes.has(x.code) && x.tries.length).map((x) => x.tries.slice().sort((a, b) => a.n - b.n).pop());
-  const share = { n: mine.length, pick: z.qs.map((q) => (q.type === "mc" ? q.choices.map(() => 0) : [])), wrong: z.qs.map(() => 0) };
+  const share = { n: mine.length, pick: z.qs.map((q) => (q.type === "mc" ? q.choices.map(() => 0) : [])), wrong: z.qs.map(() => 0), right: z.qs.map(() => 0) };
   for (const t of mine) z.qs.forEach((q, i) => {
+    if (t.marks[i] === true) share.right[i]++; // fully right (the teacher's own call when there is one); partly right counts as incorrect
     if (q.type === "mc" && q.multi) { for (const k of qzPicks(t.answers[i])) if (share.pick[i][k] !== undefined) share.pick[i][k]++; } // the share who ticked each choice
     else if (q.type === "mc") { const k = Number(t.answers[i]); if (t.answers[i] !== "" && share.pick[i][k] !== undefined) share.pick[i][k]++; }
     else if (q.type === "num" && t.marks[i] !== true) share.wrong[i]++;
   });
   return share;
 }
+let qzSort = { by: "num", dir: 1 }; // the question list's order: num, right or wrong (dir -1 = reversed)
 let qzLive = null; // the results page's timer: it reloads every few seconds while the page is open
 async function qzResults(id) {
   $("qzNew").hidden = true;
@@ -4124,27 +4138,6 @@ async function qzResults(id) {
   const post = async (path, body) => {
     try { await tapi(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quiz: id, ...body }) }); } catch (e) { return alert(e.message); }
     load(true);
-  };
-  // ok = the final mark (the teacher's own call when there is one); the buttons settle a flagged answer
-  const settle = (code, t, i, ok) => post("/api/quizmark", { code, n: t.n, i, ok });
-  const cell = (q, i, t, code) => {
-    const a = t.answers[i], ok = t.marks[i], over = t.over || {}, mine = typeof over[i] === "boolean";
-    if (q.type === "text") return el("td", { class: "qz-written", text: a });
-    let shown, read = "";
-    if (q.type === "mc" && q.multi) shown = qzPicks(a).map((k) => LETTERS[k] || "").join(", ");
-    else if (q.type === "mc") shown = a !== "" ? LETTERS[Number(a)] || a : "";
-    else {
-      const k = a.lastIndexOf("|"), raw = (k >= 0 ? a.slice(0, k) : a).trim(), pick = k >= 0 ? a.slice(k + 1).trim() : "";
-      if (t.reads[i] === "" && !t.v2) shown = [raw, raw && q.unit, pick].filter(Boolean).join(" ");
-      else { shown = [raw, pick && !raw.toLowerCase().includes(pick.toLowerCase()) ? pick : ""].filter(Boolean).join(" "); if (t.reads[i] && t.reads[i] !== shown) read = "read as: " + t.reads[i]; }
-    }
-    const note = read ? el("div", { class: "qz-read", text: read }) : null;
-    if (mine) return el("td", { class: ok ? "qz-ok" : "qz-bad" }, (shown || "(blank)") + (ok ? " ✓ (you)" : " ✗ (you)"), note, el("div", {}, el("button", { class: "t-small", text: "Undo", onclick: () => settle(code, t, i, null) })));
-    if (ok === true) return el("td", { class: "qz-ok" }, shown + " ✓", note);
-    if (typeof ok === "number") return el("td", { class: "qz-part", title: "Partial credit" }, shown + " (" + Math.round(ok * 100) + "%)");
-    if (q.type === "mc") return el("td", { class: "qz-bad" }, (shown || "(blank)") + " ✗"); // a wrong choice is simply wrong: no flag
-    return el("td", { class: "qz-flag", title: "Flagged: does not match the key" }, (shown || "(blank)") + " ⚑", note, el("div", { class: "qz-btns" },
-      el("button", { class: "t-small", text: "Correct", onclick: () => settle(code, t, i, true) }), el("button", { class: "t-small", text: "Incorrect", onclick: () => settle(code, t, i, false) })));
   };
   const auto = z.qs.filter((q) => q.type !== "text").length;
   // right answers count 1 each; a "Choose all that apply" question can count part of 1 (its mark is a fraction)
@@ -4182,21 +4175,36 @@ async function qzResults(id) {
       const x = by[code] || { tries: [], draft: null }, gone = away.has(code);
       const st = state(code);
       const lines = [
-        ...x.tries.map((t) => [el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }), el("td", { text: qzScore(t.marks) + " of " + auto }), ...z.qs.map((q, i) => cell(q, i, t, code))]),
-        ...(x.draft ? [[el("td", { class: "qz-going", colspan: String(3 + z.qs.length), text: "Working on it now (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" })]] : [])];
-      if (!lines.length) lines.push([el("td", { colspan: String(3 + z.qs.length) })]);
+        ...x.tries.map((t) => [el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }), el("td", { text: qzScore(t.marks) + " of " + auto })]),
+        ...(x.draft ? [[el("td", { class: "qz-going", colspan: "3", text: "Working on it now (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" })]] : [])];
+      if (!lines.length) lines.push([el("td", { colspan: "3" })]);
       const who = el("td", { class: "qz-who" + (gone ? " qz-absent" : ""), rowspan: String(lines.length) },
         el("button", { type: "button", title: gone ? "Absent. Click to undo." : "Click to mark absent.", onclick: () => post("/api/quizabsent", { code, absent: !gone }) },
           el("span", { class: "qz-dot qz-dot-" + st, title: DOT[st], "aria-label": DOT[st] }), qzName(code) + (gone ? " (absent)" : "")));
       return lines.map((tds, k) => el("tr", {}, ...(k ? [] : [who]), ...tds));
     });
-    const old = box.querySelector(".qz-scroll"), sx = old ? old.scrollLeft : 0, sy = old ? old.scrollTop : 0;
-    box.replaceChildren(trs.length ? el("div", { class: "qz-scroll" }, el("table", { class: "t-act t-simprog qz-res" },
-      el("tr", {}, ...["Student", "Attempt", "Handed in", "Marked right"].map((t) => el("th", { text: t })),
-        ...z.qs.map((q, i) => el("th", { title: q.prompt, text: (i + 1) + " (" + qzKey(q) + ")" }))),
-      ...trs)) : el("p", { class: "t-hint", text: "Nobody is assigned this quiz yet." }));
-    const now = box.querySelector(".qz-scroll");
-    if (now) { now.scrollLeft = sx; now.scrollTop = sy; }
+    const olds = [...box.querySelectorAll(".qz-scroll")].map((d) => d.scrollTop);
+    // the question list: how many got each question right and wrong (each student's last handed-in attempt, absent students left out)
+    const share = qzShare(z, r.rows, new Set(r.rows.map((x) => x.code).filter((c) => !away.has(c))));
+    const qi = z.qs.map((q, i) => i).filter((i) => z.qs[i].type !== "text");
+    const bad = (i) => share.n - share.right[i];
+    if (qzSort.by === "right") qi.sort((a, b) => (share.right[b] - share.right[a]) * qzSort.dir || a - b);
+    else if (qzSort.by === "wrong") qi.sort((a, b) => (bad(b) - bad(a)) * qzSort.dir || a - b);
+    else if (qzSort.dir < 0) qi.reverse();
+    const head = (by, t) => el("th", { class: "qz-sort" }, el("button", { type: "button", title: "Click to sort", onclick: () => {
+      qzSort = qzSort.by === by ? { by, dir: -qzSort.dir } : { by, dir: 1 }; draw(); } },
+      t + (qzSort.by === by ? (qzSort.dir > 0 === (by === "num") ? " ▲" : " ▼") : "")));
+    const qlist = qi.length ? el("table", { class: "t-act t-simprog qz-res qz-qlist" },
+      el("tr", {}, head("num", "#"), el("th", { text: "Question" }), head("right", "Correct"), head("wrong", "Incorrect")),
+      ...qi.map((i) => el("tr", {}, el("td", { text: String(i + 1) }), el("td", { class: "qz-qtext", text: z.qs[i].prompt.replace(/\*\*/g, "") }),
+        el("td", { class: "qz-ok", text: String(share.right[i]) }), el("td", { class: "qz-bad", text: String(bad(i)) }))))
+      : el("p", { class: "t-hint", text: "This quiz has no questions with a key." });
+    box.replaceChildren(el("div", { class: "qz-two" },
+      el("div", { class: "qz-scroll" }, trs.length ? el("table", { class: "t-act t-simprog qz-res" },
+        el("tr", {}, ...["Student", "Attempt", "Handed in", "Marked right"].map((t) => el("th", { text: t }))),
+        ...trs) : el("p", { class: "t-hint", text: "Nobody is assigned this quiz yet." })),
+      el("div", { class: "qz-scroll qz-qcol" }, el("p", { class: "t-hint qz-qnote", text: share.n + " handed in (absent students not counted)" }), qlist)));
+    [...box.querySelectorAll(".qz-scroll")].forEach((d, k) => { d.scrollTop = olds[k] || 0; });
   }
   async function load(force) {
     let nr;
@@ -4211,7 +4219,7 @@ async function qzResults(id) {
     el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), startBox, el("span", { class: "qz-pdf" }, pdfBtn, pdfMsg),
       el("button", { class: "t-small", text: "Refresh", onclick: () => load(true) }),
       el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
-    el("p", { class: "t-hint", text: "⚑ = flagged: a typed number answer that doesn't match the key (typed numbers count within 5%, a direction must be given). Press Correct or Incorrect to settle it yourself. Written answers are shown for you to read. Choose all that apply: partial credit = (right picks minus wrong picks) ÷ number of right choices, never below 0." }),
+    el("p", { class: "t-hint", text: "Click Correct or Incorrect to sort the questions. A typed number counts as correct within 5% (a direction must be given). Choose all that apply counts as correct only when fully right. Written questions are not listed." }),
     box));
   qzLive = setInterval(() => {
     if (location.hash !== here || !B.isConnected) { clearInterval(qzLive); qzLive = null; return; }
