@@ -1577,13 +1577,26 @@ document.addEventListener("load", (e) => {
 
 // ---------- leaving the window: tell the teacher when the student goes to another tab or window, and when they come back
 let actAway = false, actSentAt = 0;
+// a quiz or exit ticket the student is taking on the dashboard (the teacher is alerted when they leave the tab during it)
+function dashActivity() {
+  try {
+    if (!dash.on) return null;
+    const q = qz.sel && qzQuiz(qz.sel); if (q && q.draft) return { quiz: q.id };
+    const t = dash.sel && dash.editing && dashTicket(dash.sel); if (t && t.draft) return { exit: t.id };
+  } catch {}
+  return null;
+}
 function actCheck() {
-  if (!(state.live || state.inClass) || PREVIEW) return;
+  const da = !PREVIEW && stoken ? dashActivity() : null;
   // focus inside a sim on this page still counts as here
   const away = document.visibilityState === "hidden" || !document.hasFocus();
+  if (!(state.live || state.inClass || da) || PREVIEW) {
+    if (actAway && !away && !PREVIEW) { actAway = false; actSentAt = Date.now(); link.send({ t: "act", kind: "back" }); } // the activity ended while they were away
+    return;
+  }
   // send on every change, and repeat it every 10 seconds: a lost message, a reload or a dropped connection
   // would otherwise leave the teacher's page showing "away" for a student who is back
-  if (away !== actAway || Date.now() - actSentAt > 10000) { actAway = away; actSentAt = Date.now(); link.send({ t: "act", kind: away ? "away" : "back" }); }
+  if (away !== actAway || Date.now() - actSentAt > 10000) { actAway = away; actSentAt = Date.now(); link.send({ t: "act", kind: away ? "away" : "back", ...(da || {}) }); }
 }
 document.addEventListener("visibilitychange", actCheck);
 window.addEventListener("blur", () => setTimeout(actCheck, 300));

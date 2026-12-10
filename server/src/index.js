@@ -727,6 +727,9 @@ export class Classroom extends DurableObject {
       if (p === "/api/account" && m === "GET") return json({ username: ((await this.ctx.storage.get("auth")) || {}).username || "" });
       if (p === "/api/account" && m === "POST") return this.changeAccount(await request.json());
       if (p === "/api/t" && m === "GET") return json(await this.teacherState());
+      // tab-away log (newest 500): every time a student left the Class Live tab during an activity; DELETE clears it
+      if (p === "/api/tablog" && m === "GET") return json((this.tablog ||= (await this.ctx.storage.get("tablog")) || []));
+      if (p === "/api/tablog" && m === "DELETE") { this.tablog = []; await this.ctx.storage.put("tablog", []); this.broadcast({ teachersOnly: true }); return json({ ok: true }); }
       if (p === "/api/answers" && m === "GET") return json(await this.loadQA(url.searchParams.get("q")));
       if (p === "/api/tables" && m === "GET") return json({ tables: this.tablesList(false) });
       if (p === "/api/selfpreview" && m === "GET") { // the teacher walks through a self-paced lesson as a student; nothing is saved
@@ -2885,7 +2888,9 @@ export class Classroom extends DurableObject {
 
   // When a student leaves the Class Live window (another tab or window, or the screen goes off) and comes back.
   async saveAct(msg, stu) {
-    if (!stu || !this.live || !this.inBlock(stu)) return;
+    if (!stu) return;
+    await this.tabLog(msg, stu);
+    if (!this.live || !this.inBlock(stu)) return;
     const now = Date.now();
     const a = (this.act ||= {})[stu.name] ||= { n: 0, away: 0, since: 0, log: [] };
     if (msg.kind === "away" && !a.since) { a.since = now; a.n++; a.log.push([now, 0]); }
@@ -2896,6 +2901,46 @@ export class Classroom extends DurableObject {
     } else return;
     if (a.log.length > 60) a.log.splice(0, a.log.length - 60);
     await this.ctx.storage.put("act:" + this.live.sessionId, this.act);
+    this.broadcast({ teachersOnly: true });
+  }
+
+  // Tab-away alerts: every time a student leaves the Class Live tab or window during an activity (a running class in their
+  // block, or a quiz or exit ticket they are taking), with the time they left, the time they came back and what the class was doing.
+  // Kept across classes (newest 500) for the teacher's log; the teacher page shows the recent ones as a red banner.
+  async tabActivity(msg, stu) {
+    // a quiz or exit ticket the student has open on the dashboard (the dashboard only shows when no lesson page is showing)
+    const qid = String(msg.quiz || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+    if (qid) { const q = await this.ctx.storage.get("quiz:" + qid); if (q) return "Quiz: " + quizTitle(q.title); }
+    const xid = String(msg.exit || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+    if (xid) {
+      const t = await this.ctx.storage.get("exit:" + xid);
+      if (t) return "Exit ticket from " + new Date(t.at).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
+    }
+    // the running class in the student's block: the lesson, the page, and the group work or question going on
+    const L = this.live;
+    if (!L || !this.inBlock(stu)) return "";
+    const title = (this.liveLesson && this.liveLesson.title) || "";
+    let what = title ? title + (L.mode === "individual" ? " (Individual)" : ", page " + (L.unlocked + 1)) : "Class (no lesson)";
+    const g = L.gc;
+    if (g && g.phase !== "ended") what += " · " + (g.mode === "peer" ? (g.explainer ? "Group work (explainer)" : "Group work (peer review)") : "Group chat");
+    else if (L.ask && !(L.ask.endsAt && Date.now() > L.ask.endsAt + 5000)) what += " · Question: " + String(L.ask.prompt || "").replace(/\s+/g, " ").slice(0, 80);
+    return what;
+  }
+  async tabLog(msg, stu) {
+    const log = (this.tablog ||= (await this.ctx.storage.get("tablog")) || []);
+    let open = null;
+    for (let i = log.length - 1; i >= 0; i--) if (log[i].code === stu.name) { if (!log[i].back) open = log[i]; break; }
+    const now = Date.now();
+    if (msg.kind === "away") {
+      if (open) return;
+      const what = await this.tabActivity(msg, stu);
+      if (!what) return; // not in an activity: nothing to report
+      const pd = this.roster.periods.find((x) => x.id === stu.periodId);
+      log.push({ id: rid(8), code: stu.name, block: pd ? pd.name : "", at: now, back: 0, what });
+      if (log.length > 500) log.splice(0, log.length - 500);
+    } else if (msg.kind === "back" && open) open.back = now;
+    else return;
+    await this.ctx.storage.put("tablog", log);
     this.broadcast({ teachersOnly: true });
   }
 
@@ -3615,6 +3660,7 @@ export class Classroom extends DurableObject {
       spCounts: this.spCounts(),
       sq: this.live ? this.sq : [],
       act: this.live ? this.act || {} : {},
+      tabRecent: ((this.tablog ||= (await this.ctx.storage.get("tablog")) || [])).filter((x) => Date.now() - x.at < 12 * 3600 * 1000 || !x.back).slice(-40),
       sev: this.live ? this.sev || {} : {},
       simTrigs: await this.simTrigList(),
       sky: await this.skyTeacherState(),

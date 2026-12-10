@@ -142,9 +142,29 @@ html.teacher .qz-dot-off { background: #A9B2AE; }
 html.teacher .qz-dot-on { background: #F5C518; }
 html.teacher .qz-dot-go { background: #22A04B; }
 html.teacher .qz-dot-done { background: #2F6FD6; }
+/* tab-away alert: a student left the Class Live tab during an activity (no sound) */
+html.teacher .t-tabalert { position: fixed; top: 0; left: 0; right: 0; z-index: 10000; background: #C62828; color: #FFFFFF; padding: 10px 16px; box-shadow: 0 4px 14px rgba(0,0,0,.45); border-bottom: 4px solid #7F0000; font: 700 18px/1.35 system-ui, sans-serif; display: flex; gap: 16px; align-items: flex-start; }
+html.teacher .t-tabalert[hidden] { display: none; }
+html.teacher .t-tabalert .ta-list { flex: 1; min-width: 0; }
+html.teacher .t-tabalert .ta-row { padding: 2px 0; }
+html.teacher .t-tabalert .ta-now { background: #FFFFFF; color: #C62828; border-radius: 4px; padding: 0 6px; margin-left: 4px; }
+html.teacher .t-tabalert .ta-what { font-weight: 600; }
+html.teacher .t-tabalert button { font: 700 16px system-ui, sans-serif; padding: 4px 14px; min-height: 32px; border: 2px solid #FFFFFF; border-radius: 6px; background: #FFFFFF; color: #C62828; cursor: pointer; flex: none; }
+html.teacher .t-tabalert button.ta-log { background: transparent; color: #FFFFFF; }
+html.teacher .t-tablog { background: #FFFFFF; color: #000000; border-radius: 12px; padding: 16px 22px 20px; width: min(1000px, 100%); box-sizing: border-box; font: 600 15px/1.4 system-ui, sans-serif; }
+html.teacher .t-tablog h3 { margin: 0; font-size: 20px; color: #000000; text-shadow: none; }
+html.teacher .t-tablog .tl-top { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+html.teacher .t-tablog table { width: 100%; border-collapse: collapse; }
+html.teacher .t-tablog-back { z-index: 10001; }
+html.teacher .t-tablog th, html.teacher .t-tablog td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #DDDDDD; vertical-align: top; color: #000000; background: #FFFFFF; font-size: 15px; }
+html.teacher .t-tablog th { background: #EEEEEE; font-weight: 700; }
+html.teacher .t-tablog td:not(:last-child), html.teacher .t-tablog th { white-space: nowrap; }
+html.teacher .t-tablog td.tl-away { color: #C62828; font-weight: 700; }
+html.teacher .t-tablog button { font: 700 15px system-ui, sans-serif; padding: 4px 14px; border: 2px solid #000000; border-radius: 8px; background: #FFFFFF; color: #000000; cursor: pointer; }
 </style>
 </head>
 <body>
+<div id="tabAlert" class="t-tabalert" role="alert" hidden></div>
 
 <!-- sign in -->
 <!-- the bar along the top of every teacher page -->
@@ -574,6 +594,7 @@ function onTState(s) {
   tstate = s;
   if (pendingState && s.live && s.live.lessonId === pendingState.lessonId) { link.send({ t: "state", pageId: pendingState.pageId, to: pendingState.to }); pendingState = null; }
   tstateAt = Date.now();
+  renderTabAlert();
   refreshViewQ();
   checkTimeUps();
   if (!$("homeView").hidden) renderLiveCard();
@@ -1925,6 +1946,62 @@ function renderSq() {
     }));
 }
 
+// ---------- tab-away alerts: a red banner (no sound) whenever a student leaves the Class Live tab during an activity
+// (a class, group work, a quiz or an exit ticket), with the time they left, when they came back, and what the class was doing.
+// Dismiss hides the ones showing (remembered in this browser); Log lists every one kept on the server (newest 500).
+let tabSeen = new Set();
+try { tabSeen = new Set(JSON.parse(localStorage.getItem("cl_tabseen") || "[]")); } catch {}
+const tabTime = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const tabWho = (code) => shortName(names[code]) || code;
+function tabRow(x) {
+  const now = tstate ? Date.now() - tstateAt + tstate.now : Date.now();
+  return el("div", { class: "ta-row" },
+    tabWho(x.code) + (x.block ? " (" + x.block + ")" : "") + " left Class Live at " + tabTime(x.at),
+    " · ", x.back ? "back at " + tabTime(x.back) + " (" + fmtDur(x.back - x.at) + " away)" : el("span", { class: "ta-now", text: "STILL AWAY " + fmtDur(Math.max(0, now - x.at)) }),
+    el("span", { class: "ta-what", text: " · during: " + x.what }));
+}
+function renderTabAlert() {
+  const box = $("tabAlert");
+  if (!box) return;
+  const list = ((tstate && tstate.tabRecent) || []).filter((x) => !tabSeen.has(x.id)).slice().reverse();
+  box.hidden = !list.length;
+  if (!list.length) { box.replaceChildren(); return; }
+  const show = list.slice(0, 6);
+  box.replaceChildren(
+    el("div", { class: "ta-list" }, ...show.map(tabRow), list.length > show.length ? el("div", { class: "ta-row", text: "and " + (list.length - show.length) + " more (see Log)" }) : null),
+    el("button", { class: "ta-log", text: "Log", onclick: showTabLog }),
+    el("button", { text: "Dismiss", onclick: () => {
+      for (const x of list) tabSeen.add(x.id);
+      const keep = new Set(((tstate && tstate.tabRecent) || []).map((x) => x.id)); // forget ids the server no longer sends
+      tabSeen = new Set([...tabSeen].filter((id) => keep.has(id)));
+      localStorage.setItem("cl_tabseen", JSON.stringify([...tabSeen]));
+      renderTabAlert();
+    } }));
+}
+setInterval(() => { if (!$("tabAlert").hidden) renderTabAlert(); }, 1000); // keeps "still away" counting
+async function showTabLog() {
+  const body = el("div", { class: "t-tablog" }, el("p", { text: "Loading…" }));
+  const back = el("div", { class: "qz-pv-back t-tablog-back", onclick: (e) => { if (e.target === back) back.remove(); } }, body);
+  document.body.append(back);
+  let log = [];
+  try { log = await tapi("/api/tablog"); } catch (e) { body.replaceChildren(el("p", { text: e.message })); return; }
+  const now = tstate ? Date.now() - tstateAt + tstate.now : Date.now();
+  const day = (t) => new Date(t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  body.replaceChildren(
+    el("div", { class: "tl-top" }, el("h3", { text: "Left the Class Live tab" }), el("span", { class: "cl-grow" }),
+      log.length ? el("button", { text: "Clear log", onclick: async () => {
+        if (!confirm("Clear the whole log of students leaving the tab?")) return;
+        try { await tapi("/api/tablog", { method: "DELETE" }); back.remove(); } catch (e) { alert(e.message); }
+      } }) : null,
+      el("button", { text: "Close", onclick: () => back.remove() })),
+    !log.length ? el("p", { text: "Nobody has left the tab during an activity." }) :
+    el("table", {},
+      el("tr", {}, el("th", { text: "Day" }), el("th", { text: "Student" }), el("th", { text: "Block" }), el("th", { text: "Left at" }), el("th", { text: "Back at" }), el("th", { text: "Away" }), el("th", { text: "Activity" })),
+      ...log.slice().reverse().map((x) => el("tr", {},
+        el("td", { text: day(x.at) }), el("td", { text: tabWho(x.code) }), el("td", { text: x.block || "" }), el("td", { text: tabTime(x.at) }),
+        el("td", { class: x.back ? "" : "tl-away", text: x.back ? tabTime(x.back) : "Still away" }),
+        el("td", { text: fmtDur((x.back || now) - x.at) }), el("td", { text: x.what })))));
+}
 // ---------- activity: who left the Class Live window, how often, and for how long
 const fmtDur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; };
 function actTable(act, live) {
