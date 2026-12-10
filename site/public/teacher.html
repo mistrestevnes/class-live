@@ -4025,51 +4025,54 @@ async function qzSlides(z, share) {
   for (const [i, q] of z.qs.entries()) {
     if (q.type === "text") continue; // written questions have no key to show
     if (q.imageId && !pics[q.imageId]) pics[q.imageId] = await qzLoadImg("/img/" + q.imageId);
-    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.textBaseline = "top";
-    // the rows under the question: each choice (letter, words, percent), or the typed answer and the share who got it wrong
-    let rows;
-    if (q.type === "mc") rows = q.choices.map((ch, k) => ({ letter: "abcdefgh"[k] + ".", t: ch + " (" + pct(share.pick[i][k]) + ")", right: qzRight(q, k) }));
-    else rows = [{ t: "Answer: " + [q.answer, q.unit, q.dir].filter((x) => x !== undefined && x !== "").join(" "), right: true },
-      { t: pct(share.wrong[i]) + " got this wrong", right: false }];
-    const pic = q.imageId ? pics[q.imageId] : null;
-    // lay the slide out at 66px; a long question steps the text down until the whole slide fits the height
-    let num, ind, ql, qw, hang, left, pw, side, stack, qh, rh, ph, bw, bh, STEP, GAP;
-    for (PX = 66; ; PX -= 4) {
-      STEP = Math.round(PX * 1.27); GAP = Math.round(PX * 0.4);
-      font(false);
-      num = (i + 1) + "."; ind = ctx.measureText(num + " ").width; // the question's words, and the choices, start after the number
-      ql = qzWrap(ctx, q.prompt.replace(/\*\*/g, ""), MAXW - ind); qw = ind + Math.max(...ql.map((l) => ctx.measureText(l).width));
-      hang = ctx.measureText("a. ").width; // a choice's later lines line up under its first word, after the letter
-      let lw = 0;
-      for (const r of rows) {
-        font(r.right); const h = r.letter ? hang : 0;
-        r.lines = qzWrap(ctx, r.t, MAXW - ind - h); r.h = r.lines.length * STEP;
-        for (const l of r.lines) lw = Math.max(lw, h + ctx.measureText(l).width);
+    for (const reveal of [false, true]) { // the question slide first (plain), then the same question with the answer
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); ctx.textBaseline = "top";
+      // the rows under the question: each choice (letter, words, percent), or the typed answer and the share who got it wrong
+      let rows;
+      if (q.type === "mc") rows = q.choices.map((ch, k) => ({ letter: "abcdefgh"[k] + ".", t: reveal ? ch + " (" + pct(share.pick[i][k]) + ")" : ch, right: reveal && qzRight(q, k) }));
+      else if (!reveal) rows = [];
+      else rows = [{ t: "Answer: " + [q.answer, q.unit, q.dir].filter((x) => x !== undefined && x !== "").join(" "), right: true },
+        { t: pct(share.wrong[i]) + " got this wrong", right: false }];
+      const pic = q.imageId ? pics[q.imageId] : null;
+      // lay the slide out at 66px; a long question steps the text down until the whole slide fits the height
+      let num, ind, ql, qw, hang, left, pw, side, stack, qh, rh, ph, bw, bh, STEP, GAP;
+      for (PX = 66; ; PX -= 4) {
+        STEP = Math.round(PX * 1.27); GAP = Math.round(PX * 0.4);
+        font(false);
+        num = (i + 1) + "."; ind = ctx.measureText(num + " ").width; // the question's words, and the choices, start after the number
+        ql = qzWrap(ctx, q.prompt.replace(/\*\*/g, ""), MAXW - ind); qw = ind + Math.max(...ql.map((l) => ctx.measureText(l).width));
+        hang = ctx.measureText("a. ").width; // a choice's later lines line up under its first word, after the letter
+        let lw = 0;
+        for (const r of rows) {
+          font(r.right); const h = r.letter ? hang : 0;
+          r.lines = qzWrap(ctx, r.t, MAXW - ind - h); r.h = r.lines.length * STEP;
+          for (const l of r.lines) lw = Math.max(lw, h + ctx.measureText(l).width);
+        }
+        left = ind + lw; // the width of the question's left column
+        pw = 900;
+        side = pic && left + 70 + pw <= W - 80; stack = pic && !side;
+        qh = ql.length * STEP; rh = rows.reduce((n, r) => n + r.h, 0);
+        // stacked (question, picture, choices): shrink the picture so the whole slide fits the height
+        if (stack) { const room = H - 40 - qh - GAP * 2 - rh; if (pw * pic.height / pic.width > room) pw = Math.max(300, room * pic.width / pic.height); }
+        ph = pic ? pw * pic.height / pic.width : 0;
+        bw = Math.max(qw, side ? left + 70 + pw : left, stack ? ind + pw : 0);
+        bh = qh + GAP + (side ? Math.max(ph, rh) : (pic ? ph + GAP : 0) + rh);
+        if (bh <= H - 60 || PX <= 34) break;
       }
-      left = ind + lw; // the width of the question's left column
-      pw = 900;
-      side = pic && left + 70 + pw <= W - 80; stack = pic && !side;
-      qh = ql.length * STEP; rh = rows.reduce((n, r) => n + r.h, 0);
-      // stacked (question, picture, choices): shrink the picture so the whole slide fits the height
-      if (stack) { const room = H - 40 - qh - GAP * 2 - rh; if (pw * pic.height / pic.width > room) pw = Math.max(300, room * pic.width / pic.height); }
-      ph = pic ? pw * pic.height / pic.width : 0;
-      bw = Math.max(qw, side ? left + 70 + pw : left, stack ? ind + pw : 0);
-      bh = qh + GAP + (side ? Math.max(ph, rh) : (pic ? ph + GAP : 0) + rh);
-      if (bh <= H - 60 || PX <= 34) break;
+      const x0 = (W - bw) / 2, y0 = Math.max(20, (H - bh) / 2);
+      font(false); ctx.fillStyle = "#000"; ctx.fillText(num, x0, y0); ql.forEach((l, k) => ctx.fillText(l, x0 + ind, y0 + k * STEP));
+      const y = y0 + qh + GAP;
+      const drawRows = (ry) => { let yy = ry; for (const r of rows) {
+        const tx = x0 + ind;
+        font(r.right); ctx.fillStyle = !reveal ? "#000" : r.right ? QZ_GREEN : QZ_GRAY;
+        r.lines.forEach((l, k) => { if (k === 0 && r.letter) ctx.fillText(r.letter, tx, yy); ctx.fillText(l, tx + (r.letter ? hang : 0), yy + k * STEP); });
+        yy += r.h; } };
+      if (side) { drawRows(y + (Math.max(ph, rh) - rh) / 2); ctx.drawImage(pic, x0 + left + 70, y + (Math.max(ph, rh) - ph) / 2, pw, ph); }
+      else if (stack) { ctx.drawImage(pic, x0 + ind, y, pw, ph); drawRows(y + ph + GAP); }
+      else drawRows(y);
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
+      slides.push({ jpg: new Uint8Array(await blob.arrayBuffer()), w: W, h: H });
     }
-    const x0 = (W - bw) / 2, y0 = Math.max(20, (H - bh) / 2);
-    font(false); ctx.fillStyle = "#000"; ctx.fillText(num, x0, y0); ql.forEach((l, k) => ctx.fillText(l, x0 + ind, y0 + k * STEP));
-    const y = y0 + qh + GAP;
-    const drawRows = (ry) => { let yy = ry; for (const r of rows) {
-      const tx = x0 + ind;
-      font(r.right); ctx.fillStyle = r.right ? QZ_GREEN : QZ_GRAY;
-      r.lines.forEach((l, k) => { if (k === 0 && r.letter) ctx.fillText(r.letter, tx, yy); ctx.fillText(l, tx + (r.letter ? hang : 0), yy + k * STEP); });
-      yy += r.h; } };
-    if (side) { drawRows(y + (Math.max(ph, rh) - rh) / 2); ctx.drawImage(pic, x0 + left + 70, y + (Math.max(ph, rh) - ph) / 2, pw, ph); }
-    else if (stack) { ctx.drawImage(pic, x0 + ind, y, pw, ph); drawRows(y + ph + GAP); }
-    else drawRows(y);
-    const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.92));
-    slides.push({ jpg: new Uint8Array(await blob.arrayBuffer()), w: W, h: H });
   }
   return slides;
 }
