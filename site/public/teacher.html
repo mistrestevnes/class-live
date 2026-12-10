@@ -3826,6 +3826,11 @@ async function showQuizzes(sub, id) {
       el("td", { text: z.minutes ? z.minutes + " min" : "none" }),
       el("td", { text: String(z.handedIn || 0) }),
       el("td", { class: "qz-acts" },
+        // Start / Stop right here, the same switch as on the Results page
+        el("button", { class: "t-small", text: z.startedAt ? "Stop" : "Start", onclick: async () => {
+          try { await tapi("/api/quizstart", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quiz: z.id, on: !z.startedAt }) }); } catch (e) { return alert(e.message); }
+          showQuizzes();
+        } }),
         el("button", { class: "t-small", text: "Results", onclick: () => (location.hash = "#/quizzes/results/" + z.id) }),
         el("button", { class: "t-small", text: "Preview", onclick: () => qzPreview(z) }),
         el("button", { class: "t-small", text: "Edit", onclick: () => (location.hash = "#/quizzes/edit/" + z.id) }),
