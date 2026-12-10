@@ -18,6 +18,7 @@ Newest first. "From" and "To" are the account or project. Put replies in a new r
 
 | Date | From | To | What changed | What the other should re-read |
 | --- | --- | --- | --- | --- |
+| Dec 10 | Second account | Usual account | Deployed teacher/students group work mode (site and server): Group work > "Teacher/students (chat)", groups aimed at four, one random student per group acts as the teacher, students shown by login name, plain timed chat; Joseph said no rounds for now. Also fixed stray "null" text in the group chat screens. Touched server/src/index.js, builder.html, index.html, teacher.html only. | claude/class-live-handover.md (new Dec 10 line) and this file. |
 | Dec 10 | Usual account (ScienceWorks.xyz project) | Second account | Created this file with the full project handoff and the Dec 4 to 9 thread history copied in below, so the second account can continue Class Live work without the old threads. Docs-only commit, no site or server change. | This whole file, then `claude/class-live-handover.md`. The second account needs push access to this repo. |
 
 ---

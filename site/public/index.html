@@ -1122,7 +1122,7 @@ function gcIntro(g) {
 function gcClock() {
   const g = state.gc; if (!g) return;
   const left = Math.max(0, Math.ceil((g.endsAt - serverNow()) / 1000));
-  const lab = (g.explainer ? { write: "Answering ", review: "Asking ", revise: "Replying " } : { write: "Writing ", chat: "Talking ", review: "Reviewing ", revise: "Revising " })[g.phase] || "";
+  const lab = g.mode === "ts" ? "" : (g.explainer ? { write: "Answering ", review: "Asking ", revise: "Replying " } : { write: "Writing ", chat: "Talking ", review: "Reviewing ", revise: "Revising " })[g.phase] || "";
   $("gcTime").textContent = g.phase === "result" ? "" : lab + clock(left);
 }
 function renderGc() {
@@ -1134,6 +1134,7 @@ function renderGc() {
   gcClock();
   $("gc").classList.toggle("peer", g.mode === "peer");
   if (g.mode === "peer") return renderGcPeer(g);
+  if (g.mode === "ts") return renderGcTs(g);
   $("gcTitle").hidden = false; $("gcText").hidden = false; $("gcSubmit").hidden = false;
   $("gcMe").textContent = "Your name here: " + g.alias + " · " + g.size + " in your group";
   const fin = g.phase === "final", writing = g.phase === "write" || fin;
@@ -1163,13 +1164,13 @@ function renderGc() {
     gcRespKey = rk;
     const voting = g.phase === "vote" || g.phase === "fvote", tl = g.tally || {}, finals = g.phase === "fvote" || g.phase === "result";
     const head = { vote: "Vote for the answer that is the best start for the final answer, or for using ideas from several.", fvote: "Vote for the best final version (not your own).", result: "The vote on the final versions." }[g.phase];
-    $("gcResp").replaceChildren(...(head ? [el("div", { class: "cl-gc-h", text: head })] : []),
+    $("gcResp").replaceChildren(...[...(head ? [el("div", { class: "cl-gc-h", text: head })] : []),
       ...(g.resp.length ? g.resp.map((r) => el("div", { class: "cl-gc-card" + (r.mine ? " mine" : "") + (g.myVote === r.n ? " voted" : "") },
         el("div", { class: "cl-gc-num", text: (finals ? "Final version " : "Answer ") + r.n + (r.mine ? " (yours)" : "") + (g.phase === "result" ? " · " + (tl[r.n] || 0) + " vote" + ((tl[r.n] || 0) === 1 ? "" : "s") : "") }), el("div", { text: r.text }),
         voting && !r.mine ? el("button", { class: g.myVote === r.n ? "aero-btn-primary" : "", text: g.myVote === r.n ? "Your vote ✓" : "Vote for this one", onclick: () => { link.send({ t: "gcVote", n: r.n }); if (state.gc) state.gc.myVote = r.n; gcRespKey = ""; renderGc(); } }) : null))
         : [el("div", { class: "aero-muted", text: finals ? "Nobody in your group wrote a final version." : "Nobody in your group shared an answer." })]),
       g.phase === "vote" ? el("button", { class: g.myVote === 0 ? "aero-btn-primary" : "", text: g.myVote === 0 ? "Your vote: use ideas from several ✓" : "Use ideas from several answers", onclick: () => { link.send({ t: "gcVote", n: 0 }); if (state.gc) state.gc.myVote = 0; gcRespKey = ""; renderGc(); } }) : null,
-      g.phase === "result" ? el("div", { class: "aero-muted", text: (g.tally || {})[0] ? "" : "Your teacher will end the group chat." }) : null);
+      g.phase === "result" ? el("div", { class: "aero-muted", text: (g.tally || {})[0] ? "" : "Your teacher will end the group chat." }) : null].filter(Boolean));
   }
   const mk = JSON.stringify(g.msgs) + g.muted;
   if (mk !== gcMsgKey) {
@@ -1182,6 +1183,30 @@ function renderGc() {
   }
   $("gcIn").disabled = !!g.muted; $("gcSend").disabled = !!g.muted;
   $("gcIn").placeholder = g.muted ? "Your teacher has paused your chat." : "Type a message";
+}
+// teacher/students: a plain timed chat; everyone is shown by login name, and one student in each group is the teacher
+function renderGcTs(g) {
+  const ph = g.phase, tn = (m) => m.alias + (m.role === "teacher" ? " (Teacher)" : "");
+  $("gcTitle").hidden = false; $("gcConfBtn").hidden = true; $("gcConfBox").hidden = true;
+  $("gcMe").textContent = "Your login name: " + g.alias + " · " + (g.role === "teacher" ? "You are the teacher" : "You are a student") + " · " + g.size + " in your group";
+  $("gcTitle").textContent = "Teacher/students chat";
+  $("gcWrite").hidden = true; $("gcChat").hidden = false;
+  gcPlace("chat");
+  if (gcPhase !== "chat") { gcPhase = "chat"; setTimeout(() => $("gcIn").focus(), 50); }
+  $("gcPrompt2").textContent = g.prompt;
+  const rk = JSON.stringify([ph, g.intro]);
+  if (rk !== gcRespKey) { gcRespKey = rk; $("gcResp").replaceChildren(...((g.intro || "").trim() ? [gcIntro(g)] : [])); }
+  const mk = JSON.stringify(g.msgs) + g.muted + ph;
+  if (mk !== gcMsgKey) {
+    gcMsgKey = mk;
+    const box = $("gcMsgs"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.replaceChildren(...(g.msgs.length ? g.msgs.map((m) => el("div", { class: "cl-gc-msg" + (m.mine ? " mine" : "") }, el("b", { text: tn(m) + ": " }), m.text))
+      : [el("div", { class: "aero-muted", text: "Say something to your group." })]));
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  }
+  const off = ph !== "chat" || !!g.muted;
+  $("gcIn").disabled = off; $("gcSend").disabled = off;
+  $("gcIn").placeholder = ph !== "chat" ? "Time is up." : g.muted ? "Your teacher has paused your chat." : "Type a message";
 }
 // peer review: write your response, then read a classmate's response and write comments, then read the comments about yours and revise it. Nobody sees any names.
 function renderGcPeer(g) {
@@ -1238,7 +1263,7 @@ function gcSay() {
   clearInterval(gcWaitT); tick(); gcWaitT = setInterval(tick, 250);
   link.send({ t: "gcMsg", text: t });
   $("gcIn").value = "";
-  if (state.gc) { state.gc.msgs.push({ id: "tmp" + Date.now(), alias: state.gc.alias, text: t, mine: true, at: Date.now() }); gcMsgKey = ""; renderGc(); }
+  if (state.gc) { state.gc.msgs.push({ id: "tmp" + Date.now(), alias: state.gc.alias, role: state.gc.role, text: t, mine: true, at: Date.now() }); gcMsgKey = ""; renderGc(); }
 }
 $("gcSend").onclick = gcSay;
 $("gcIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); gcSay(); } });

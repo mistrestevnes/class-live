@@ -1728,7 +1728,7 @@ function pageSummary(pg) {
   const cut = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
   const lines = [];
   bl.filter((b) => b.type === "question").forEach((b, i) =>
-    lines.push(["Question " + (i + 1), cut(plain(b.prompt) || "(no question typed)", 140) + " · " + (b.kind === "gc" ? (b.mode === "peer" ? (b.writeMin || 2) + " + " + (b.reviewMin || 3) + " + " + (b.reviseMin || 3) + " min · " + (b.explainer ? "explainer" : "peer review") : (b.writeMin || 2) + " + " + (b.chatMin || 5) + " min · group chat") : (Number(b.min) || 3) + " min" + (b.kind === "mc" ? " · multiple choice" : "")) + (b.auto ? " · appears by itself" : "")]));
+    lines.push(["Question " + (i + 1), cut(plain(b.prompt) || "(no question typed)", 140) + " · " + (b.kind === "gc" ? (b.mode === "ts" ? (b.chatMin || 5) + " min · teacher/students" : b.mode === "peer" ? (b.writeMin || 2) + " + " + (b.reviewMin || 3) + " + " + (b.reviseMin || 3) + " min · " + (b.explainer ? "explainer" : "peer review") : (b.writeMin || 2) + " + " + (b.chatMin || 5) + " min · group chat") : (Number(b.min) || 3) + " min" + (b.kind === "mc" ? " · multiple choice" : "")) + (b.auto ? " · appears by itself" : "")]));
   const sims = [...new Set(bl.filter((b) => b.type === "sim" && b.url).map((b) => {
     const m = /^\/sim\/([a-z0-9]+)$/.exec(b.url), s = m && (simsCache || []).find((x) => x.id === m[1]);
     return s ? s.name || s.title || "Uploaded sim" : m ? "Uploaded sim" : b.url.replace(/^https:\/\//, "");
@@ -2053,7 +2053,7 @@ function qBlockControls(page) {
       : "Not shown to students yet";
     return el("div", { class: "t-qrow" + (running ? " run" : "") },
       el("div", { class: "t-qtext" }, el("strong", { text: nOf(b) + ". " }), el("span", { text: (b.prompt || "").trim() || "(No question typed yet)" }),
-        el("div", { class: "t-qrun", text: status + " · " + (b.kind === "gc" ? (b.mode === "peer" ? (b.writeMin || 2) + " + " + (b.reviewMin || 3) + " + " + (b.reviseMin || 3) + " min · " + (b.explainer ? "explainer" : "peer review") : (b.writeMin || 2) + " + " + (b.chatMin || 5) + " min · group chat") : (Number(b.min) || 3) + " min · " + (b.kind === "mc" ? "multiple choice" : "written")) + (b.auto ? " · appears by itself" : "") })),
+        el("div", { class: "t-qrun", text: status + " · " + (b.kind === "gc" ? (b.mode === "ts" ? (b.chatMin || 5) + " min · teacher/students" : b.mode === "peer" ? (b.writeMin || 2) + " + " + (b.reviewMin || 3) + " + " + (b.reviseMin || 3) + " min · " + (b.explainer ? "explainer" : "peer review") : (b.writeMin || 2) + " + " + (b.chatMin || 5) + " min · group chat") : (Number(b.min) || 3) + " min · " + (b.kind === "mc" ? "multiple choice" : "written")) + (b.auto ? " · appears by itself" : "") })),
       running ? el("button", { text: "See responses", onclick: () => { viewQ = null; setTab("resp"); renderAnswers(); } }) : null,
       !running && ids.length ? el("button", { text: "See responses", onclick: see }) : null);
   }));
@@ -2080,18 +2080,18 @@ function sideQuestions(page) {
     const busy = !!a, why = a ? "Another question is open" : "";
     if (b.kind === "gc") {
       const g = gcLive(), mine = !!(g && g.blockId === b.id), done = ((tstate.live.gcDone) || []).some((x) => x.blockId === b.id);
-      const peer = b.mode === "peer", pname = b.explainer ? "explainer" : "peer review", gcWhy = a ? "Another question is open" : g && !mine ? "Another group chat is running" : "";
+      const peer = b.mode === "peer", ts = b.mode === "ts", pname = b.explainer ? "explainer" : "peer review", gcWhy = a ? "Another question is open" : g && !mine ? "Another group chat is running" : "";
       const arg = { prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, reviewMin: b.reviewMin || 3, reviseMin: b.reviseMin || 3, mode: b.mode, explainer: !!b.explainer, intro: b.intro || "", blockId: b.id };
       const doneG = peer && !mine ? ((tstate.live.gcDone) || []).filter((x) => x.blockId === b.id).pop() : null;
       return el("div", { class: "t-qprev-btns", "data-bid": b.id, "data-gc": "1", "data-bx": String(b.x || 0), "data-by": String(b.y || 0), "data-bw": String(b.w || 300) },
         el("div", { class: "t-gcprev" },
-          el("div", { class: "t-gcprev-k", text: peer ? (b.explainer ? "Explainer · " + (b.writeMin || 2) + " min answering, " + (b.reviewMin || 3) + " asking, " + (b.reviseMin || 3) + " replying" : "Peer review · " + (b.writeMin || 2) + " min writing, " + (b.reviewMin || 3) + " reviewing, " + (b.reviseMin || 3) + " revising") + (mine ? " · running" : "") : "Group chat · " + (b.writeMin || 2) + " min writing, " + (b.chatMin || 5) + " min talking" + (mine ? " · running" : "") }),
+          el("div", { class: "t-gcprev-k", text: peer ? (b.explainer ? "Explainer · " + (b.writeMin || 2) + " min answering, " + (b.reviewMin || 3) + " asking, " + (b.reviseMin || 3) + " replying" : "Peer review · " + (b.writeMin || 2) + " min writing, " + (b.reviewMin || 3) + " reviewing, " + (b.reviseMin || 3) + " revising") + (mine ? " · running" : "") : (ts ? "Teacher/students · " + (b.chatMin || 5) + " min" : "Group chat · " + (b.writeMin || 2) + " min writing, " + (b.chatMin || 5) + " min talking") + (mine ? " · running" : "") }),
           el("div", { class: "t-gcprev-q", style: "white-space:pre-wrap" }, (b.prompt || "").trim() ? formatText(b.prompt) : "(No question typed yet)")),
-        mine ? el("button", { class: "t-greenbtn", text: (peer ? (pname.charAt(0).toUpperCase() + pname.slice(1)) + " running" : "Group chat running") + many + " · open it", onclick: () => { gcShow = true; gcKey = ""; renderGcT(); } })
+        mine ? el("button", { class: "t-greenbtn", text: (peer ? (pname.charAt(0).toUpperCase() + pname.slice(1)) + " running" : ts ? "Teacher/students running" : "Group chat running") + many + " · open it", onclick: () => { gcShow = true; gcKey = ""; renderGcT(); } })
           : peer ? (doneG ? el("button", { class: "t-small", text: "See results" + many, onclick: () => { gcViewG = doneG; gcKey = ""; renderGcT(); } }) : null)
           : el("button", { class: "t-small", text: "Show groups" + many, disabled: !!gcWhy, title: gcWhy || "See who is in which group and change it before you start",
             onclick: () => gcOpen(arg) }),
-        mine ? null : el("button", { class: "t-redbtn", text: (done ? (peer ? "Run " + pname + " again" : "Run group chat again") : (peer ? "Start " + pname : "Start group chat")) + many, disabled: !!gcWhy || !(b.prompt || "").trim(), title: gcWhy,
+        mine ? null : el("button", { class: "t-redbtn", text: (done ? (peer ? "Run " + pname + " again" : ts ? "Run teacher/students again" : "Run group chat again") : (peer ? "Start " + pname : ts ? "Start teacher/students" : "Start group chat")) + many, disabled: !!gcWhy || !(b.prompt || "").trim(), title: gcWhy,
             onclick: () => gcOpen(arg) }));
     }
     // a question students haven't seen yet (or one waiting for its timer) pulses until it is opened
@@ -3044,6 +3044,19 @@ async function showPast(id) {
         continue;
       }
       const gs = [...new Set(Object.values(g.groups || {}))].sort((x, y) => x - y);
+      if (g.mode === "ts") {
+        parts.push(el("div", { class: "aero-panel", style: "margin-bottom:12px" },
+          el("h3", { style: "margin:0 0 6px", text: "Teacher/students · " + new Date(g.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " · " + gs.length + " groups" }),
+          el("div", { class: "t-ask-prompt" }, formatText(g.prompt)),
+          ...gs.map((n) => {
+            const mem = Object.keys(g.groups).filter((c) => g.groups[c] === n), role = (c) => ((g.role || {})[c] === "teacher" ? " (Teacher)" : "");
+            const msgs = (g.msgs || []).filter((m) => m.g === n && !m.sys);
+            return el("div", { class: "t-sqitem" },
+              el("div", { style: "font-weight:700", text: "Group " + n + ": " + mem.map((c) => c + role(c) + " = " + who(c)).join(", ") }),
+              ...(msgs.length ? msgs.map((m) => el("div", { style: "padding:2px 0" + (m.hidden ? ";opacity:.5" : ""), text: m.code + role(m.code) + " (" + who(m.code) + "): " + m.text + (m.hidden ? " [hidden]" : "") })) : [el("div", { class: "t-hint", text: "No messages." })]));
+          })));
+        continue;
+      }
       parts.push(el("div", { class: "aero-panel", style: "margin-bottom:12px" },
         el("h3", { style: "margin:0 0 6px", text: "Group chat · " + new Date(g.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + " · " + gs.length + " groups" }),
         el("div", { class: "t-ask-prompt" }, formatText(g.prompt)),
@@ -3280,10 +3293,10 @@ function drawPeer(g, view) {
 }
 const gcLive = () => (tstate && tstate.live && tstate.live.gc) || null;
 const gcWho = (c) => shortName(names[c]) || c;
-function gcMakeGroups(codes) {
+function gcMakeGroups(codes, per) {
   const shuf = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const list = shuf(codes.slice());
-  const k = Math.max(1, Math.round(list.length / 3.5));
+  const k = Math.max(1, Math.round(list.length / (per || 3.5)));
   const order = shuf(Array.from({ length: k }, (_, i) => i + 1));   // which group gets the first of each deal is mixed up
   const groups = {};
   list.forEach((c, i) => { groups[c] = order[i % k]; });
@@ -3295,7 +3308,7 @@ function gcOpen(pre) {
   if (pre && pre.blockId) gcDraft = null;   // started from a lesson question: its own prompt and times
   if (!gcDraft) {
     const codes = blockStudents().filter((x) => x.connected).map((x) => x.code);
-    gcDraft = pre && pre.blockId ? { prompt: pre.prompt, writeMin: pre.writeMin, chatMin: pre.chatMin, reviewMin: pre.reviewMin || 3, reviseMin: pre.reviseMin || 3, mode: pre.mode === "peer" ? "peer" : "chat", explainer: !!pre.explainer, intro: pre.intro || "", blockId: pre.blockId, groups: gcMakeGroups(codes), codes }
+    gcDraft = pre && pre.blockId ? { prompt: pre.prompt, writeMin: pre.writeMin, chatMin: pre.chatMin, reviewMin: pre.reviewMin || 3, reviseMin: pre.reviseMin || 3, mode: pre.mode === "peer" ? "peer" : pre.mode === "ts" ? "ts" : "chat", explainer: !!pre.explainer, intro: pre.intro || "", blockId: pre.blockId, groups: gcMakeGroups(codes, pre.mode === "ts" ? 4 : 0), codes }
       : { prompt: "", writeMin: Number(localStorage.getItem("cl_gcWrite")) || 2, chatMin: Number(localStorage.getItem("cl_gcChat")) || 5, groups: gcMakeGroups(codes), codes };
   }
   gcShow = true; gcDrawSetup();
@@ -3323,6 +3336,7 @@ function gcDrawSetup() {
         } })));
     return;
   }
+  const ts = d.mode === "ts";
   const nG = Math.max(0, ...Object.values(d.groups));
   const memberBox = (n) => {
     const mem = d.codes.filter((c) => d.groups[c] === n);
@@ -3332,20 +3346,20 @@ function gcDrawSetup() {
           ...Array.from({ length: nG }, (_, i) => el("option", { value: String(i + 1), text: "Group " + (i + 1), selected: i + 1 === n }))))));
   };
   ov.replaceChildren(
-    el("div", { class: "t-gchead" }, el("h2", { text: "Group chat", style: "margin:0" }), el("span", { class: "cl-grow" }),
+    el("div", { class: "t-gchead" }, el("h2", { text: ts ? "Teacher/students" : "Group chat", style: "margin:0" }), el("span", { class: "cl-grow" }),
       el("button", { class: "t-small", text: "Cancel", onclick: () => { gcShow = false; gcDraft = null; ov.hidden = true; } })),
-    el("label", { class: "t-gclab", text: "What should the groups write about and then discuss?" }),
+    el("label", { class: "t-gclab", text: ts ? "What should the groups talk about?" : "What should the groups write about and then discuss?" }),
     el("textarea", { id: "gcP", rows: 3, value: d.prompt, oninput: (e) => { d.prompt = e.target.value; } }),
     el("div", { class: "t-row" },
-      el("label", { text: "Writing time (minutes) " }, el("input", { type: "number", min: "1", max: "30", step: "0.5", value: String(d.writeMin), style: "width:70px", oninput: (e) => { d.writeMin = Number(e.target.value); } })),
-      el("label", { text: "Talking time (minutes) " }, el("input", { type: "number", min: "1", max: "60", step: "0.5", value: String(d.chatMin), style: "width:70px", oninput: (e) => { d.chatMin = Number(e.target.value); } })),
-      el("button", { class: "t-small", text: "Make the groups again", onclick: () => { d.codes = blockStudents().filter((x) => x.connected).map((x) => x.code); d.groups = gcMakeGroups(d.codes); gcDrawSetup(); } })),
-    el("p", { class: "t-hint", style: "margin:0", text: d.codes.length + " students signed in, in " + nG + " groups. " + (d.codes.length ? "" : "Nobody is signed in yet. ") + "The groups are random and only include students who are signed in now. Anyone who signs in later is not in the chat (mark them absent)." }),
+      ts ? null : el("label", { text: "Writing time (minutes) " }, el("input", { type: "number", min: "1", max: "30", step: "0.5", value: String(d.writeMin), style: "width:70px", oninput: (e) => { d.writeMin = Number(e.target.value); } })),
+      el("label", { text: (ts ? "Chat time (minutes) " : "Talking time (minutes) ") }, el("input", { type: "number", min: "1", max: "60", step: "0.5", value: String(d.chatMin), style: "width:70px", oninput: (e) => { d.chatMin = Number(e.target.value); } })),
+      el("button", { class: "t-small", text: "Make the groups again", onclick: () => { d.codes = blockStudents().filter((x) => x.connected).map((x) => x.code); d.groups = gcMakeGroups(d.codes, ts ? 4 : 0); gcDrawSetup(); } })),
+    el("p", { class: "t-hint", style: "margin:0", text: d.codes.length + " students signed in, in " + nG + " groups. " + (ts ? "One student in each group is picked at random to act as the teacher when you start. " : "") + (d.codes.length ? "" : "Nobody is signed in yet. ") + "The groups are random and only include students who are signed in now. Anyone who signs in later is not in the chat (mark them absent)." }),
     el("div", { class: "t-gcgrid" }, ...Array.from({ length: nG }, (_, i) => memberBox(i + 1))),
     el("div", { class: "t-row", style: "justify-content:flex-end" },
-      el("button", { class: "aero-btn-primary", text: "Start group chat", disabled: !d.codes.length, onclick: () => {
+      el("button", { class: "aero-btn-primary", text: ts ? "Start teacher/students" : "Start group chat", disabled: !d.codes.length, onclick: () => {
         if (!d.prompt.trim()) return document.getElementById("gcP").focus();
-        if (!d.blockId) { try { localStorage.setItem("cl_gcWrite", String(d.writeMin)); localStorage.setItem("cl_gcChat", String(d.chatMin)); } catch {} }
+        if (!d.blockId && !ts) { try { localStorage.setItem("cl_gcWrite", String(d.writeMin)); localStorage.setItem("cl_gcChat", String(d.chatMin)); } catch {} }
         // anyone who signed in since this screen was opened goes into the smallest group
         for (const c of blockStudents().filter((x) => x.connected).map((x) => x.code)) {
           if (d.groups[c]) continue;
@@ -3354,7 +3368,7 @@ function gcDrawSetup() {
           let best = 1; for (let k = 1; k <= nG2; k++) if ((size[k] || 0) < (size[best] || 0)) best = k;
           d.groups[c] = best;
         }
-        link.send({ t: "gcStart", intro: d.intro || "", blockId: d.blockId || "", prompt: d.prompt.trim(), writeSec: Math.round(d.writeMin * 60), chatSec: Math.round(d.chatMin * 60), groups: d.groups });
+        link.send({ t: "gcStart", mode: ts ? "ts" : undefined, intro: d.intro || "", blockId: d.blockId || "", prompt: d.prompt.trim(), writeSec: Math.round(d.writeMin * 60), chatSec: Math.round(d.chatMin * 60), groups: d.groups });
         gcDraft = null; gcKey = "";
       } })));
 }
@@ -3372,7 +3386,8 @@ function renderGcT() {
     ov.hidden = false; return drawPeer(g, false);
   }
   const conf = (g.conf || []).length;
-  btn.textContent = "Group chat" + (conf ? " · " + conf + " ⚑" : " (running)");
+  const ts = g.mode === "ts";
+  btn.textContent = (ts ? "Teacher/students" : "Group chat") + (conf ? " · " + conf + " ⚑" : " (running)");
   if (!gcShow) { ov.hidden = true; return; }
   ov.hidden = false;
   const key = JSON.stringify([g.phase, g.groups, g.resp, g.msgs, g.muted, g.conf, g.order, g.writeEndsAt, g.chatEndsAt, g.phaseEndsAt, g.vote, g.vote2, g.final, g.forder, Object.keys(names).length, gcMissing(g)]);
@@ -3397,30 +3412,30 @@ function renderGcT() {
     return el("div", { class: "t-gccard" },
       el("h3", { text: "Group " + n + " · " + mem.length + " students" }),
       el("div", { class: "t-gcmems" }, ...mem.map((c) => el("span", { class: "t-gcmem" + (g.muted[c] ? " muted" : "") + (flagged.has(c) ? " flag" : "") },
-        el("span", { text: g.alias[c] + " = " + gcWho(c) + (flagged.has(c) ? " ⚑" : "") }),
+        el("span", { text: ts ? gcWho(c) + " = " + c + (g.role && g.role[c] === "teacher" ? " (Teacher)" : "") : g.alias[c] + " = " + gcWho(c) + (flagged.has(c) ? " ⚑" : "") }),
         el("button", { class: "t-small", text: g.muted[c] ? "Unmute" : "Mute", onclick: () => link.send({ t: "gcMute", code: c, on: !g.muted[c] }) })))),
       ...((g.conf || []).filter((x) => x.g === n).map((x) => el("div", { class: "t-gcconf", text: "⚑ " + gcWho(x.code) + " does not understand" + (x.text ? ": " + x.text : "") }))),
-      el("div", { class: "t-gcans", "data-gcs": "a" + n },
+      ts ? null : el("div", { class: "t-gcans", "data-gcs": "a" + n },
         ...answers.map((a, i) => el("div", { class: "t-gcrow" }, el("b", { text: (ph === "write" || ph === "final" ? gcWho(a.c) : (a.fin ? "Final version " : "Answer ") + (i + 1) + " · " + gcWho(a.c)) + (a.votes != null ? " · " + a.votes + " vote" + (a.votes === 1 ? "" : "s") : "") + ": " }), a.t || "(nothing yet)")),
         ph === "vote" || ph === "final" ? el("div", { class: "t-hint", text: (t1[0] || 0) + " voted to use ideas from several answers." }) : null),
-      ph === "write" || ph === "final" ? null : el("div", { class: "t-gcmsgs", "data-gcs": "m" + n },
+      !ts && (ph === "write" || ph === "final") ? null : el("div", { class: "t-gcmsgs", "data-gcs": "m" + n },
         ...(msgs.length ? msgs.map((m) => m.sys ? el("div", { class: "t-gcsys", text: "(the group was told someone does not understand something)" })
           : el("div", { class: "t-gcrow" + (m.hidden ? " hid" : "") },
-            el("b", { text: g.alias[m.code] + " (" + gcWho(m.code) + "): " }), m.text,
+            el("b", { text: ts ? m.code + (g.role && g.role[m.code] === "teacher" ? " (Teacher)" : "") + " (" + gcWho(m.code) + "): " : g.alias[m.code] + " (" + gcWho(m.code) + "): " }), m.text,
             el("button", { class: "t-small", text: m.hidden ? "Show" : "Hide", onclick: () => link.send({ t: "gcHide", id: m.id, on: !m.hidden }) }))) : [el("div", { class: "t-hint", text: "No messages yet." })])));
   };
   ov.replaceChildren(
     el("div", { class: "t-gchead" },
-      el("h2", { text: "Group chat", style: "margin:0" }),
-      el("span", {}, el("b", { text: ({ write: "Writing · ", chat: "Talking · ", vote: "Voting on answers · ", final: "Final versions · ", fvote: "Voting on final versions · ", result: "Result" })[g.phase] }), g.phase === "result" ? null : gcTimeEl, g.phase === "write" ? " · " + submitted + " of " + Object.keys(g.groups).length + " have written something" : g.phase === "final" ? " · " + Object.values(g.final || {}).filter((x) => x.text.trim()).length + " of " + Object.keys(g.groups).length + " have written something" : ""),
+      el("h2", { text: ts ? "Teacher/students" : "Group chat", style: "margin:0" }),
+      el("span", {}, el("b", { text: ({ write: "Writing · ", chat: ts ? "Chatting · " : "Talking · ", vote: "Voting on answers · ", final: "Final versions · ", fvote: "Voting on final versions · ", result: "Result" })[g.phase] }), g.phase === "result" ? null : gcTimeEl, g.phase === "write" ? " · " + submitted + " of " + Object.keys(g.groups).length + " have written something" : g.phase === "final" ? " · " + Object.values(g.final || {}).filter((x) => x.text.trim()).length + " of " + Object.keys(g.groups).length + " have written something" : ""),
       el("span", { class: "cl-grow" }),
       el("button", { class: "t-small", text: "−30 seconds", onclick: () => link.send({ t: "gcMore", seconds: -30 }) }),
       el("button", { class: "t-small", text: "+1 minute", onclick: () => link.send({ t: "gcMore", seconds: 60 }) }),
-      g.phase === "result" ? null : el("button", { class: "t-small", text: ({ write: "Start talking now", chat: "Start voting now", vote: "Start final versions now", final: "Start final vote now", fvote: "Show the result now" })[g.phase], onclick: () => link.send({ t: "gcNext" }) }),
-      el("button", { class: "t-small", text: "End group chat", onclick: () => { if (confirm("End the group chat for everyone? It is saved in Past lessons.")) link.send({ t: "gcEnd" }); } }),
+      g.phase === "result" ? null : el("button", { class: "t-small", text: ({ write: "Start talking now", chat: ts ? "Finish chat now" : "Start voting now", vote: "Start final versions now", final: "Start final vote now", fvote: "Show the result now" })[g.phase], onclick: () => link.send({ t: "gcNext" }) }),
+      el("button", { class: "t-small", text: ts ? "End teacher/students" : "End group chat", onclick: () => { if (confirm("End the " + (ts ? "teacher/students chat" : "group chat") + " for everyone? It is saved in Past lessons.")) link.send({ t: "gcEnd" }); } }),
       el("button", { class: "t-small", text: "Back to class", onclick: () => { gcShow = false; $("gcOv").hidden = true; } })),
     el("p", { class: "t-hint", style: "margin:0", text: "Prompt: " + g.prompt }),
-    gcMissingBar(g),
+    gcMissingBar(g) || "",
     el("div", { class: "t-gcgrid" }, ...gs.map(card)));
   for (const b of ov.querySelectorAll("[data-gcs]")) { const sv = gcScroll[b.dataset.gcs]; b.scrollTop = !sv || sv.end ? b.scrollHeight : sv.top; }
   if (keepId2 === g.id) ov.scrollTop = keepOv2;
