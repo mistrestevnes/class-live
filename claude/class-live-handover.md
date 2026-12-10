@@ -2,6 +2,8 @@
 
 A new chat in the Class Live project should read this first, before building anything. (Attaching it is optional: it lives in the project.) A chat that builds lessons should also read `claude/class-live-lesson-building-handoff.md`, especially its "Rules learned the hard way".
 
+**Also read `claude/sync-notes.md` (same folder) before any work.** It is the Messages table and full project handoff that keeps the two Claude projects (usual account and the temporary second account) in step. Add a row there after any change the other needs to know about.
+
 ## The double-check rule (whole project, said 2026-12-01)
 Do not deploy anything, and do not tell me something is finished, until it has been double-checked for the kinds of mistakes listed below. I use this with my class, often right away, and I have been repeatedly delayed by these errors. Double-checking means, at minimum:
 - Do every step I will do, the way I will do it, in a real browser on a local copy: in the builder (add the block, type into it, change its settings, check it saves), in Preview, and as a student in a running class. Look at screenshots, don't only read data.
