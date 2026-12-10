@@ -2628,14 +2628,18 @@ export class Classroom extends DurableObject {
     const d = await this.quizDraft(q.id, stu.name), used = (await this.quizTries(q.id, stu.name)).length;
     if (d && !quizOrderOk(d.order, q.qs.length)) { d.order = quizShuffle(q.qs.length); d.locked = []; await this.ctx.storage.put("qdraft:" + q.id + ":" + stu.name, d); } // (the quiz was edited mid-attempt)
     // After handing in (and never while an attempt is open), the student sees their last handed-in attempt beside the correct answers.
-    let review = null;
+    let review = null, score = null;
     if (!d && used) {
       const last = (await this.quizTries(q.id, stu.name)).sort((a, b) => a.n - b.n).pop();
-      review = q.qs.map((x, i) => ({ prompt: x.prompt, imageId: x.imageId || "", yours: quizShow(x, last.answers[i], last.v || 1), correct: quizKeyText(x) }));
+      review = q.qs.map((x, i) => ({ prompt: x.prompt, imageId: x.imageId || "", yours: quizShow(x, last.answers[i], last.v || 1), correct: quizKeyText(x), ...(x.type === "text" ? { waiting: true } : {}) }));
+      // the score, as on the teacher's results page: the teacher's overrides count; "Choose all that apply" can earn part of 1; written questions are left out (the teacher reads them)
+      const over = last.over || {}, marks = q.qs.map((x, i) => (typeof over[i] === "boolean" ? over[i] : this.quizMark(x, last.answers[i], last.v || 1)));
+      const of = q.qs.filter((x) => x.type !== "text").length, pts = marks.reduce((t, m, i) => t + (q.qs[i].type === "text" ? 0 : m === true ? 1 : typeof m === "number" ? m : 0), 0);
+      score = { pts: Math.round(pts * 100) / 100, of };
     }
     // started: the teacher has pressed Start; closed: the time limit (counted from that Start) ran out before this student's first try
     const started = !!q.startedAt, closed = !!(started && q.minutes && !d && !used && Date.now() >= q.startedAt + q.minutes * 60000);
-    return { id: q.id, title: quizTitle(q.title), intro: q.intro, minutes: q.minutes, attempts: q.attempts, used, review, started, closed,
+    return { id: q.id, title: quizTitle(q.title), intro: q.intro, minutes: q.minutes, attempts: q.attempts, used, review, score, started, closed,
       draft: d ? { endsAt: d.endsAt, order: d.order, locked: d.locked || [], answers: q.qs.map((_, i) => String(d.answers[i] || "")),
         qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, multi: x.type === "mc" && x.multi ? true : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, limit: x.type === "text" && x.limit ? x.limit : undefined, imageId: x.imageId || "" })) } : null };
   }
