@@ -88,7 +88,17 @@ html.teacher .qz-two .qz-res td, html.teacher .qz-two .qz-res th { font-size: 18
 html.teacher .qz-qlist { width: 100%; }
 html.teacher .qz-qlist td.qz-qtext { text-align: left; white-space: normal; font-weight: 400; }
 html.teacher .qz-qlist th:nth-child(2) { text-align: left; }
-html.teacher .qz-qlist th.qz-sort button { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; white-space: nowrap; }
+html.teacher .qz-res th.qz-sort button { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; white-space: nowrap; }
+html.teacher .qz-qnum { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+html.teacher .qz-res td.qz-score { font-size: 20px; }
+html.teacher .qz-pv.qz-qpop { font-family: "QZ Courier Prime", "Courier Prime", "Courier New", Courier, monospace; font-size: 26px; width: min(1100px, 100%); margin-top: 40px; }
+html.teacher .qz-qpop .pv-note { font-family: system-ui, sans-serif; font-size: 18px; }
+html.teacher .qz-qpop .qp-q { display: flex; gap: 14px; margin-top: 12px; }
+html.teacher .qz-qpop .qp-prompt { white-space: pre-wrap; margin-bottom: 14px; }
+html.teacher .qz-qpop .qp-img { max-width: 100%; max-height: 40vh; margin-bottom: 14px; display: block; }
+html.teacher .qz-qpop .qp-rows > div { display: flex; gap: 14px; }
+html.teacher .qz-qpop .qp-right { color: #00A933; font-weight: 700; }
+html.teacher .qz-qpop .qp-other { color: #808080; }
 html.teacher .qz-qnote { margin: 0 0 6px; font-size: 18px; }
 html.teacher .qz-res td.qz-written { white-space: pre-wrap; min-width: 160px; max-width: 320px; overflow-wrap: anywhere; }
 html.teacher .qz-res td.qz-ok { color: #1E5E46; }
@@ -4122,6 +4132,36 @@ function qzShare(z, rows, codes) {
   });
   return share;
 }
+let stSort = { dir: 0 }; // the student list: 0 = by name, 1 = highest score first, -1 = lowest first
+// right answers count 1 each; a "Choose all that apply" question can count part of 1 (its mark is a fraction)
+const qzPts = (marks) => marks.reduce((n, m) => n + (m === true ? 1 : typeof m === "number" ? m : 0), 0);
+// how long an attempt took, from Start to handing in
+function qzTook(t) {
+  const s = Math.max(0, Math.round(((t.at || 0) - (t.startedAt || 0)) / 1000));
+  if (!t.startedAt || !t.at) return "";
+  const m = Math.floor(s / 60);
+  return m ? m + " min " + (s % 60) + " s" : s + " s";
+}
+// a question's results in a popup: the same as its answer slide in the presentation PDF
+function qzQPop(z, i, share) {
+  const q = z.qs[i], pct = (n) => (share.n ? Math.round(100 * n / share.n) : 0) + "%";
+  const back = el("div", { class: "qz-pv-back", role: "dialog", "aria-label": "Question " + (i + 1) }), panel = el("div", { class: "qz-pv qz-qpop" });
+  back.appendChild(panel);
+  back.onclick = (e) => { if (e.target === back) back.remove(); };
+  const rows = q.type === "mc"
+    ? q.choices.map((ch, k) => el("div", { class: qzRight(q, k) ? "qp-right" : "qp-other" }, el("span", { class: "qp-l", text: "abcdefgh"[k] + "." }), el("span", { text: ch + " (" + pct(share.pick[i][k]) + ")" })))
+    : [el("div", { class: "qp-right", text: "Answer: " + [q.answer, q.unit, q.dir].filter((x) => x !== undefined && x !== "").join(" ") }),
+       el("div", { class: "qp-other", text: pct(share.wrong[i]) + " got this wrong" })];
+  panel.replaceChildren(
+    el("div", { class: "pv-top" }, el("span", { class: "pv-note", text: share.n + " handed in (absent students not counted)" }), el("span", { style: "flex:1" }),
+      el("button", { class: "pv-close", text: "Close", onclick: () => back.remove() })),
+    el("div", { class: "qp-q" }, el("span", { class: "qp-n", text: (i + 1) + "." }), el("div", {},
+      el("div", { class: "qp-prompt", text: q.prompt.replace(/\*\*/g, "") }),
+      ...(q.imageId ? [el("img", { class: "qp-img", src: "/img/" + q.imageId, alt: "" })] : []),
+      el("div", { class: "qp-rows" }, ...rows))));
+  qzFonts();
+  document.body.appendChild(back);
+}
 let qzSort = { by: "num", dir: 1 }; // the question list's order: num, right or wrong (dir -1 = reversed)
 let qzLive = null; // the results page's timer: it reloads every few seconds while the page is open
 async function qzResults(id) {
@@ -4141,7 +4181,7 @@ async function qzResults(id) {
   };
   const auto = z.qs.filter((q) => q.type !== "text").length;
   // right answers count 1 each; a "Choose all that apply" question can count part of 1 (its mark is a fraction)
-  const qzScore = (marks) => { const s = marks.reduce((n, m) => n + (m === true ? 1 : typeof m === "number" ? m : 0), 0); return String(Math.round(s * 100) / 100); };
+  const qzScore = (marks) => String(Math.round(qzPts(marks) * 100) / 100);
   // the circle: gray = not signed in, yellow = signed in and ready, green = taking the quiz now, blue = handed in
   const DOT = { off: "Not signed in", on: "Signed in, ready", go: "Taking the quiz now", done: "Handed in" };
   // the presentation PDF: for the students on this page (the class this quiz is for), not counting absent ones
@@ -4171,13 +4211,16 @@ async function qzResults(id) {
     // students who are not signed in come first, and drop back into place once they sign in
     const codes = [...new Set([...inClass, ...r.rows.filter((x) => x.tries.length || x.draft).map((x) => x.code)])]
       .sort((a, b) => ((state(a) === "off" ? 0 : 1) - (state(b) === "off" ? 0 : 1)) || order(a).localeCompare(order(b)));
+    // sorted by score: each student's last handed-in attempt; students with no score stay at the bottom
+    const pts = (code) => { const x = by[code]; if (!x || !x.tries.length) return null; return qzPts(x.tries.slice().sort((a, b) => a.n - b.n).pop().marks); };
+    if (stSort.dir) codes.sort((a, b) => { const pa = pts(a), pb = pts(b); return (pa === null) - (pb === null) || (pa === null ? 0 : (pb - pa) * stSort.dir); });
     const trs = codes.flatMap((code) => {
       const x = by[code] || { tries: [], draft: null }, gone = away.has(code);
       const st = state(code);
       const lines = [
-        ...x.tries.map((t) => [el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }), el("td", { text: qzScore(t.marks) + " of " + auto })]),
-        ...(x.draft ? [[el("td", { class: "qz-going", colspan: "3", text: "Working on it now (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" })]] : [])];
-      if (!lines.length) lines.push([el("td", { colspan: "3" })]);
+        ...x.tries.map((t) => [el("td", { class: "qz-score", text: qzScore(t.marks) + "/" + auto }), el("td", { text: String(t.n) }), el("td", { text: qzWhen(t.at) }), el("td", { text: qzTook(t) })]),
+        ...(x.draft ? [[el("td", { class: "qz-going", colspan: "4", text: "Working: " + (x.draft.answered || 0) + " of " + z.qs.length + " answered (started " + qzWhen(x.draft.startedAt) + (x.draft.endsAt ? ", time runs out " + qzWhen(x.draft.endsAt) : "") + ")" })]] : [])];
+      if (!lines.length) lines.push([el("td", { colspan: "4" })]);
       const who = el("td", { class: "qz-who" + (gone ? " qz-absent" : ""), rowspan: String(lines.length) },
         el("button", { type: "button", title: gone ? "Absent. Click to undo." : "Click to mark absent.", onclick: () => post("/api/quizabsent", { code, absent: !gone }) },
           el("span", { class: "qz-dot qz-dot-" + st, title: DOT[st], "aria-label": DOT[st] }), qzName(code) + (gone ? " (absent)" : "")));
@@ -4196,12 +4239,15 @@ async function qzResults(id) {
       t + (qzSort.by === by ? (qzSort.dir > 0 === (by === "num") ? " ▲" : " ▼") : "")));
     const qlist = qi.length ? el("table", { class: "t-act t-simprog qz-res qz-qlist" },
       el("tr", {}, head("num", "#"), el("th", { text: "Question" }), head("right", "Correct"), head("wrong", "Incorrect")),
-      ...qi.map((i) => el("tr", {}, el("td", { text: String(i + 1) }), el("td", { class: "qz-qtext", text: z.qs[i].prompt.replace(/\*\*/g, "") }),
+      ...qi.map((i) => el("tr", {}, el("td", {}, el("button", { type: "button", class: "qz-qnum", title: "Click to see this question's results", text: String(i + 1), onclick: () => qzQPop(z, i, share) })), el("td", { class: "qz-qtext", text: z.qs[i].prompt.replace(/\*\*/g, "") }),
         el("td", { class: "qz-ok", text: String(share.right[i]) }), el("td", { class: "qz-bad", text: String(bad(i)) }))))
       : el("p", { class: "t-hint", text: "This quiz has no questions with a key." });
     box.replaceChildren(el("div", { class: "qz-two" },
       el("div", { class: "qz-scroll" }, trs.length ? el("table", { class: "t-act t-simprog qz-res" },
-        el("tr", {}, ...["Student", "Attempt", "Handed in", "Marked right"].map((t) => el("th", { text: t }))),
+        el("tr", {}, el("th", { class: "qz-sort" }, el("button", { type: "button", title: "Click to sort by name", onclick: () => { stSort = { dir: 0 }; draw(); } }, "Student")),
+          el("th", { class: "qz-sort" }, el("button", { type: "button", title: "Click to sort by score", onclick: () => { stSort = { dir: stSort.dir === 1 ? -1 : 1 }; draw(); } },
+            "Score" + (stSort.dir === 1 ? " ▼" : stSort.dir === -1 ? " ▲" : ""))),
+          ...["Attempt", "Handed in", "Time"].map((t) => el("th", { text: t }))),
         ...trs) : el("p", { class: "t-hint", text: "Nobody is assigned this quiz yet." })),
       el("div", { class: "qz-scroll qz-qcol" }, el("p", { class: "t-hint qz-qnote", text: share.n + " handed in (absent students not counted)" }), qlist)));
     [...box.querySelectorAll(".qz-scroll")].forEach((d, k) => { d.scrollTop = olds[k] || 0; });
@@ -4219,7 +4265,7 @@ async function qzResults(id) {
     el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), startBox, el("span", { class: "qz-pdf" }, pdfBtn, pdfMsg),
       el("button", { class: "t-small", text: "Refresh", onclick: () => load(true) }),
       el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
-    el("p", { class: "t-hint", text: "Click Correct or Incorrect to sort the questions. A typed number counts as correct within 5% (a direction must be given). Choose all that apply counts as correct only when fully right. Written questions are not listed." }),
+    el("p", { class: "t-hint", text: "Click Score, Correct or Incorrect to sort. Click a question number to see its results. A typed number counts as correct within 5% (a direction must be given). Choose all that apply counts as correct only when fully right. Written questions are not listed." }),
     box));
   qzLive = setInterval(() => {
     if (location.hash !== here || !B.isConnected) { clearInterval(qzLive); qzLive = null; return; }

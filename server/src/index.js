@@ -2779,7 +2779,7 @@ export class Classroom extends DurableObject {
     }
     for (const [k, v] of await this.ctx.storage.list({ prefix: "qdraft:" + qid + ":" })) {
       const code = k.split(":")[2];
-      (by[code] ||= { code, tries: [], draft: null }).draft = { startedAt: v.startedAt, endsAt: v.endsAt };
+      (by[code] ||= { code, tries: [], draft: null }).draft = { startedAt: v.startedAt, endsAt: v.endsAt, answered: q.qs.filter((_, i) => String((v.answers || {})[i] || "").trim()).length }; // how far along (saved as they type)
     }
     const online = this.onlineCodes();
     return json({ quiz: { ...q, title: quizTitle(q.title) }, rows: Object.values(by), online: [...online], absent: (await this.ctx.storage.get("qabs:" + qid)) || [] });
