@@ -322,8 +322,10 @@ function quizDraw() {
     const review = q.review ? el("div", { class: "qz-review" }, score, ...q.review.map((r, i) => el("div", { class: "dash-q qz-q" },
       el("div", { class: "dash-prompt qz-prompt" }, el("span", { class: "qz-n", text: (i + 1) + "." }), el("div", {}, formatText(r.prompt))),
       r.imageId ? el("div", { class: "dash-media" }, el("img", { src: "/img/" + r.imageId, alt: "" })) : null,
-      el("div", { class: "qz-ans" }, el("span", { class: "dash-label", text: "Your answer" }), el("span", { text: r.yours || "(no answer)" })),
-      r.correct ? el("div", { class: "qz-ans" }, el("span", { class: "dash-label", text: "Correct answer" }), el("span", { text: r.correct })) : null,
+      r.fbdKey ? el("div", { class: "qz-ans qz-fbd" }, el("span", { class: "dash-label", text: "Your answer" }), r.fbdYours && r.fbdYours.arrows.length ? FBD.make({ mode: "view", diagram: r.fbdYours }) : el("span", { text: "(no answer)" })) : null,
+      r.fbdKey ? el("div", { class: "qz-ans qz-fbd" }, el("span", { class: "dash-label", text: "Correct answer" }), FBD.make({ mode: "view", diagram: r.fbdKey })) : null,
+      r.fbdKey ? null : el("div", { class: "qz-ans" }, el("span", { class: "dash-label", text: "Your answer" }), el("span", { text: r.yours || "(no answer)" })),
+      r.correct && !r.fbdKey ? el("div", { class: "qz-ans" }, el("span", { class: "dash-label", text: "Correct answer" }), el("span", { text: r.correct })) : null,
       r.waiting ? el("div", { class: "qz-wait", text: "Waiting for your teacher to grade" }) : null))) : null;
     card.replaceChildren(...[head, q.used ? el("div", { class: "qz-done", text: "Submitted" }) : null, intro, facts,
       // the teacher starts a quiz for the whole class; until then students wait (this page checks every few seconds)
@@ -360,6 +362,9 @@ function quizDraw() {
     ans = el("div", {}, el("div", { class: "qz-all", text: "Choose all that apply" }), el("div", { class: "qz-choices", role: "group", "aria-label": "Choose all that apply" }, ...x.choices.map((c, k) => el("label", { class: "qz-choice" },
       el("input", { type: "checkbox", value: String(k), checked: picked.has(String(k)), onchange: () => keep() }),
       el("span", { class: "qz-letter", text: LETTERS[k] + "." }), el("span", { text: c })))));
+  } else if (x.type === "fbd") {
+    // a free body diagram (fbd.js): squares and force arrows; the answer is the drawing as JSON text
+    ans = FBD.make({ mode: "student", starter: x.fbd, answer: answers[i], onChange: (t) => qzType(qzQuiz(q.id), i, t) });
   } else if (x.type === "mc") {
     ans = el("div", { class: "qz-choices", role: "radiogroup" }, ...x.choices.map((c, k) => el("label", { class: "qz-choice" },
       el("input", { type: "radio", name: "qz" + i, value: String(k), checked: answers[i] === String(k), onchange: () => qzType(qzQuiz(q.id), i, String(k)) }),

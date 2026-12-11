@@ -182,16 +182,109 @@ function quizReadText(x, a) {
 const quizPicks = (a) => [...new Set(String(a == null ? "" : a).split(",").map((s) => s.trim()).filter((s) => /^\d+$/.test(s)).map(Number))].sort((p, q) => p - q);
 function quizShow(x, a, v) {
   a = String(a == null ? "" : a).trim();
+  if (x.type === "fbd") return fbdDescribe(fbdRead(a));
   if (x.type === "mc" && x.multi) return quizPicks(a).filter((k) => x.choices[k] != null).map((k) => QUIZ_LETTERS[k] + ". " + x.choices[k]).join("; ");
   if (x.type === "mc") { const k = Number(a); return a !== "" && Number.isInteger(k) && x.choices[k] != null ? QUIZ_LETTERS[k] + ". " + x.choices[k] : ""; }
   if (x.type === "num") { const [n, d] = quizSplitAnswer(a), t = n.trim(); return [t, t && x.unit && !/[a-z]/i.test(t) ? x.unit : "", d && !t.toLowerCase().includes(d.toLowerCase()) ? d : ""].filter(Boolean).join(" "); }
   return a;
 }
 function quizKeyText(x) {
+  if (x.type === "fbd") return fbdDescribe(x.fbd);
   if (x.type === "mc" && x.multi) return x.answer.map((k) => QUIZ_LETTERS[k] + ". " + x.choices[k]).join("; ");
   if (x.type === "mc") return QUIZ_LETTERS[x.answer] + ". " + x.choices[x.answer];
   if (x.type === "num") return [x.answer, x.unit, x.dir].filter((v) => v !== "" && v != null).join(" ");
   return "";
+}
+// ---- free body diagram questions (type "fbd"; the drawing itself is in site/public/fbd.js)
+// x.fbd = { forces: [...], boxes: [{ id, x, y, given }], arrows: [{ box, side, force, value, given, valueGiven }] } (the whole answer; given = students see it)
+// A student's answer is JSON text: { boxes: [{ id, x, y }], arrows: [{ box, side, force, value }] }.
+const FBD_FORCES = { W: "Weight", N: "Normal", f: "Friction", Fa: "Applied", T: "Tension", Fair: "Air resistance", Fs: "Spring", Fb: "Buoyant", Fm: "Magnetic" };
+const FBD_SIDES = ["top", "right", "bottom", "left"], FBD_WAY = { top: "up", right: "right", bottom: "down", left: "left" };
+const fbdIsNum = (v) => /^[+-]?(\d+\.?\d*|\.\d+)$/.test(String(v).trim());
+// the teacher's diagram, cleaned; { error } if it can't be used
+function fbdClean(d) {
+  if (!d || typeof d !== "object") return { error: "it has no free body diagram." };
+  const forces = [...new Set((Array.isArray(d.forces) ? d.forces : []).map(String))].filter((k) => FBD_FORCES[k]);
+  const boxes = [], ids = new Set();
+  for (const b of Array.isArray(d.boxes) ? d.boxes.slice(0, 6) : []) {
+    const id = String((b && b.id) || "");
+    if (!/^[A-Za-z0-9]{1,8}$/.test(id) || ids.has(id)) continue;
+    ids.add(id);
+    boxes.push({ id, x: Math.max(0, Math.min(720, Math.round(Number(b.x) || 0))), y: Math.max(0, Math.min(340, Math.round(Number(b.y) || 0))), given: !!b.given });
+  }
+  const arrows = [], seen = new Set();
+  for (const a of Array.isArray(d.arrows) ? d.arrows.slice(0, 24) : []) {
+    if (!a || !ids.has(String(a.box)) || !FBD_SIDES.includes(a.side) || !FBD_FORCES[a.force]) continue;
+    const k = a.box + ":" + a.side + ":" + a.force;
+    if (seen.has(k) || arrows.filter((x) => x.box === String(a.box) && x.side === a.side).length >= 2) continue;
+    seen.add(k);
+    const value = String(a.value == null ? "" : a.value).trim().slice(0, 12);
+    if (value !== "" && !fbdIsNum(value)) return { error: "the size of " + FBD_FORCES[a.force] + " must be a number (or blank)." };
+    if (!forces.includes(a.force)) forces.push(a.force);
+    arrows.push({ box: String(a.box), side: a.side, force: a.force, value, given: !!a.given, valueGiven: !!(a.given && a.valueGiven && value !== "") });
+  }
+  if (!boxes.length) return { error: "its free body diagram has no square." };
+  if (!arrows.length) return { error: "its free body diagram has no force arrows." };
+  if (!arrows.some((a) => !a.given || (a.value !== "" && !a.valueGiven))) return { error: "everything in its free body diagram is shown to students, so there is nothing for them to add." };
+  return { forces, boxes, arrows };
+}
+// what students see before they start (no key)
+const fbdStarter = (d) => ({ forces: d.forces, boxes: d.boxes.filter((b) => b.given).map((b) => ({ id: b.id, x: b.x, y: b.y })),
+  arrows: d.arrows.filter((a) => a.given).map((a) => ({ box: a.box, side: a.side, force: a.force, ...(a.valueGiven ? { value: a.value } : {}) })) });
+function fbdRead(a) {
+  let v; try { v = JSON.parse(String(a || "")); } catch { v = null; }
+  if (!v || typeof v !== "object") return { boxes: [], arrows: [] };
+  const boxes = (Array.isArray(v.boxes) ? v.boxes : []).slice(0, 20).filter((b) => b && /^[A-Za-z0-9]{1,8}$/.test(String(b.id))).map((b) => ({ id: String(b.id), x: Number(b.x) || 0, y: Number(b.y) || 0 }));
+  const arrows = (Array.isArray(v.arrows) ? v.arrows : []).slice(0, 40).filter((x) => x && FBD_SIDES.includes(x.side) && FBD_FORCES[x.force] && boxes.some((b) => b.id === String(x.box)))
+    .map((x) => ({ box: String(x.box), side: x.side, force: x.force, value: String(x.value == null ? "" : x.value).slice(0, 12) }));
+  return { boxes, arrows };
+}
+// a size counts within 5%, like typed numbers ("20", "20 N", "20N" all read as 20)
+function fbdValOk(key, typed) {
+  const m = String(typed || "").replace(/,/g, "").match(/[+-]?(\d+\.?\d*|\.\d+)/);
+  if (!m) return false;
+  const k = Number(key);
+  return Math.abs(Math.abs(Number(m[0])) - Math.abs(k)) <= Math.abs(k) * 0.05 + 1e-9;
+}
+// marking: each arrow students must add is worth 1 (half for the arrow on the right side of the right square, half for its size when the key has one);
+// a size students must fill in on an arrow they were shown is worth 1; each extra arrow takes off half. Squares students draw are matched to the key's
+// squares in whatever way scores best. -> true (all right), false (nothing earned), or the part of 1 earned
+function fbdMark(x, a) {
+  const K = x.fbd, S = fbdRead(a);
+  const need = (k) => k.value !== "" && !k.valueGiven;
+  const worth = (k) => (k.given ? (need(k) ? 1 : 0) : 1);
+  const total = K.arrows.reduce((t, k) => t + worth(k), 0);
+  if (!total) return null;
+  const givenIds = new Set(K.boxes.filter((b) => b.given).map((b) => b.id));
+  const keyFree = K.boxes.filter((b) => !b.given).map((b) => b.id), stuFree = S.boxes.filter((b) => !givenIds.has(b.id)).map((b) => b.id).slice(0, 8);
+  const score = (map) => { // map: student square id -> key square id
+    const used = new Set();
+    let earned = 0, extras = 0;
+    for (const s of S.arrows) {
+      const kb = givenIds.has(s.box) ? s.box : map[s.box];
+      const i = kb ? K.arrows.findIndex((k, j) => !used.has(j) && k.box === kb && k.side === s.side && k.force === s.force) : -1;
+      if (i < 0) { extras++; continue; }
+      used.add(i);
+      const k = K.arrows[i], vOk = need(k) && fbdValOk(k.value, s.value);
+      if (k.given) earned += vOk ? 1 : 0;
+      else earned += need(k) ? 0.5 + (vOk ? 0.5 : 0) : 1;
+    }
+    return earned - 0.5 * extras;
+  };
+  let best = -Infinity;
+  const tryMaps = (ki, map, taken) => { // each key square goes to one of the student's squares, or to none
+    if (ki === keyFree.length) { best = Math.max(best, score(map)); return; }
+    tryMaps(ki + 1, map, taken);
+    for (const s of stuFree) if (!taken.has(s)) { taken.add(s); map[s] = keyFree[ki]; tryMaps(ki + 1, map, taken); delete map[s]; taken.delete(s); }
+  };
+  tryMaps(0, {}, new Set());
+  const f = Math.max(0, best) / total;
+  return f >= 1 - 1e-9 ? true : f <= 0 ? false : Math.round(f * 100) / 100;
+}
+function fbdDescribe(d) {
+  const order = d.boxes.map((b) => b.id), multi = order.length > 1;
+  return d.arrows.filter((a) => order.includes(a.box)).sort((p, q) => order.indexOf(p.box) - order.indexOf(q.box))
+    .map((a) => (multi ? "square " + (order.indexOf(a.box) + 1) + ": " : "") + FBD_FORCES[a.force] + " " + FBD_WAY[a.side] + (String(a.value).trim() ? " " + String(a.value).trim().replace(/\s*(n|newtons?)\.?$/i, "") + " N" : "")).join("; ");
 }
 // a random order of n questions, and a check that a saved order still fits the quiz
 function quizShuffle(n) {
@@ -2604,6 +2697,10 @@ export class Classroom extends DurableObject {
         const dir = dirs.length ? String(r.dir || "").trim() : "";
         if (dirs.length && !dirs.includes(dir)) return err(n + "its answer needs one of its directions.");
         qs.push({ type: "num", prompt, answer, unit: String(r.unit || "").trim().slice(0, 40), ...(dirs.length ? { dirs, dir } : {}), imageId });
+      } else if (r.type === "fbd") { // free body diagram: the teacher's drawing is the key; the parts marked given are shown to students
+        const d = fbdClean(r.fbd);
+        if (d.error) return err(n + d.error);
+        qs.push({ type: "fbd", prompt, fbd: d, imageId });
       } else if (r.type === "text") {
         if (r.limit === undefined || r.limit === null || r.limit === "") qs.push({ type: "text", prompt, imageId });
         else {
@@ -2667,7 +2764,8 @@ export class Classroom extends DurableObject {
     let review = null, score = null;
     if (!d && used) {
       const last = (await this.quizTries(q.id, stu.name)).sort((a, b) => a.n - b.n).pop();
-      review = q.qs.map((x, i) => ({ prompt: x.prompt, imageId: x.imageId || "", yours: quizShow(x, last.answers[i], last.v || 1), correct: quizKeyText(x), ...(x.type === "text" ? { waiting: true } : {}) }));
+      review = q.qs.map((x, i) => ({ prompt: x.prompt, imageId: x.imageId || "", yours: quizShow(x, last.answers[i], last.v || 1), correct: quizKeyText(x), ...(x.type === "text" ? { waiting: true } : {}),
+        ...(x.type === "fbd" ? { fbdYours: fbdRead(last.answers[i]), fbdKey: x.fbd } : {}) })); // (a diagram: both are drawn for the student)
       // the score, as on the teacher's results page: the teacher's overrides count; "Choose all that apply" can earn part of 1; written questions are left out (the teacher reads them)
       const over = last.over || {}, marks = q.qs.map((x, i) => (typeof over[i] === "boolean" ? over[i] : this.quizMark(x, last.answers[i], last.v || 1)));
       const of = q.qs.filter((x) => x.type !== "text").length, pts = marks.reduce((t, m, i) => t + (q.qs[i].type === "text" ? 0 : m === true ? 1 : typeof m === "number" ? m : 0), 0);
@@ -2677,7 +2775,7 @@ export class Classroom extends DurableObject {
     const started = !!q.startedAt, closed = !!(started && q.minutes && !d && !used && Date.now() >= q.startedAt + q.minutes * 60000);
     return { id: q.id, title: quizTitle(q.title), intro: q.intro, minutes: q.minutes, attempts: q.attempts, used, review, score, started, closed,
       draft: d ? { endsAt: d.endsAt, order: d.order, locked: d.locked || [], answers: q.qs.map((_, i) => String(d.answers[i] || "")),
-        qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, multi: x.type === "mc" && x.multi ? true : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, limit: x.type === "text" && x.limit ? x.limit : undefined, imageId: x.imageId || "" })) } : null };
+        qs: q.qs.map((x) => ({ type: x.type, prompt: x.prompt, choices: x.type === "mc" ? x.choices : undefined, multi: x.type === "mc" && x.multi ? true : undefined, unit: x.type === "num" ? x.unit : undefined, dirs: x.type === "num" && x.dirs ? x.dirs : undefined, limit: x.type === "text" && x.limit ? x.limit : undefined, fbd: x.type === "fbd" ? fbdStarter(x.fbd) : undefined, imageId: x.imageId || "" })) } : null };
   }
   async quizList(stu) {
     const out = [];
@@ -2706,7 +2804,7 @@ export class Classroom extends DurableObject {
     } else if (b.op === "save" || b.op === "submit") {
       if (d) { // (no draft: it was already handed in, or its time ran out)
         const a = Array.isArray(b.answers) ? b.answers : [], was = new Set(d.locked || []);
-        d.answers = Object.fromEntries(q.qs.map((x, i) => [i, was.has(i) ? String(d.answers[i] || "") : String(a[i] == null ? "" : a[i]).slice(0, x.type === "text" ? x.limit || 5000 : 90)]));
+        d.answers = Object.fromEntries(q.qs.map((x, i) => [i, was.has(i) ? String(d.answers[i] || "") : String(a[i] == null ? "" : a[i]).slice(0, x.type === "text" ? x.limit || 5000 : x.type === "fbd" ? 4000 : 90)]));
         // locks only grow, and only on answered questions
         for (const i of Array.isArray(b.locked) ? b.locked : []) if (Number.isInteger(i) && i >= 0 && i < q.qs.length && String(d.answers[i] || "").trim()) was.add(i);
         d.locked = [...was];
@@ -2725,6 +2823,7 @@ export class Classroom extends DurableObject {
       const picks = quizPicks(a), good = picks.filter((k) => x.answer.includes(k)).length, f = Math.max(0, (good - (picks.length - good)) / x.answer.length);
       return f >= 1 ? true : f <= 0 ? false : Math.round(f * 100) / 100;
     }
+    if (x.type === "fbd") return fbdMark(x, a);
     if (x.type === "mc") return a !== "" && Number(a) === x.answer;
     if (x.type === "num") {
       if (v < 2) { // an older attempt: "<number>|<direction>", the unit was shown beside the box

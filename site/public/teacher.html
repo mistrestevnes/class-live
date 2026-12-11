@@ -441,6 +441,7 @@ html.teacher .t-tablog button { font: 700 15px system-ui, sans-serif; padding: 4
 <div class="aero-panel t-gcov" id="gcOv" hidden></div>
 <script src="common.js?v=66"></script>
 <script src="trivia-starter.js?v=1"></script>
+<script src="fbd.js?v=1"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -3721,7 +3722,8 @@ $("btRefresh").onclick = () => showBestTimes();
 // Answer keys are kept on the server only; students get the questions without them.
 // limits: per question, its character limit (0 = none); chosen with the "Character limit" box beside each written question, like pictures
 // multi: per question, true when a multiple choice question is "Choose all that apply" (the checkbox under its choices)
-let qzt = { quizzes: [], periods: [], edit: null, parsed: null, pics: [], limits: [], multi: [] };
+// fbd: per question, the teacher's free body diagram (null = not one); a written question becomes one with its "Free body diagram" box (fbd.js)
+let qzt = { quizzes: [], periods: [], edit: null, parsed: null, pics: [], limits: [], multi: [], fbd: [] };
 // is choice k one of the right ones? ("Choose all that apply" keeps a list of them)
 const qzRight = (q, k) => (Array.isArray(q.answer) ? q.answer.includes(k) : k === q.answer);
 const qzLetters = (q) => (Array.isArray(q.answer) ? q.answer : [q.answer]).map((k) => LETTERS[k]).join(", ");
@@ -3817,10 +3819,10 @@ function qzFromHtml(html) {
   const L = ["Title: " + title];
   const intro = txt(doc.querySelector(".quiz-intro"));
   if (intro) L.push("Instructions: " + intro);
-  const images = [], limits = [], multis = [], seen = new Set();
+  const images = [], limits = [], multis = [], fbds = [], seen = new Set();
   secs.forEach((sec, i) => {
     const n = "Question " + (i + 1) + ": ";
-    const type = sec.dataset.type, id = (sec.dataset.id || "").trim(), k = id && key[id] != null ? String(key[id]).trim() : "";
+    const type = sec.dataset.type, id = (sec.dataset.id || "").trim(), k = id && key[id] != null && typeof key[id] !== "object" ? String(key[id]).trim() : "";
     if (!id) problems.push(n + "has no id.");
     else if (seen.has(id)) problems.push(n + "has the same id as another question (" + id + ").");
     seen.add(id);
@@ -3844,7 +3846,12 @@ function qzFromHtml(html) {
       else L.push("Answer: " + k);
       if (sec.dataset.unit) L.push("Unit: " + sec.dataset.unit.trim());
       if (sec.dataset.directions) L.push("Directions: " + sec.dataset.directions.trim());
+    } else if (type === "fbd") { // free body diagram: its key is the whole diagram (docs/quiz-file-format.md)
+      const d = id ? key[id] : null;
+      if (d == null) problems.push(n + "has no diagram in the answer key.");
+      else FBD.check(d).forEach((x) => problems.push(n + x));
     } else if (type !== "written" && type !== "limited") problems.push(n + "has an unknown type.");
+    fbds.push(type === "fbd" && id && key[id] && typeof key[id] === "object" ? key[id] : null);
     multis.push(type === "multi");
     const imgs = sec.querySelectorAll("img"), src = imgs.length ? imgs[0].getAttribute("src") || "" : "";
     if (imgs.length > 1) problems.push(n + "has more than one picture.");
@@ -3853,7 +3860,7 @@ function qzFromHtml(html) {
     const lim = parseInt(sec.dataset.limit, 10);
     limits.push(type === "limited" || (type === "written" && lim) ? (lim >= 1 && lim <= 5000 ? lim : QZ_LIMIT) : 0);
   });
-  return { text: L.join("\n"), images, limits, multis, problems };
+  return { text: L.join("\n"), images, limits, multis, fbds, problems };
 }
 function qzToText(z) {
   const L = ["Title: " + z.title];
@@ -3866,7 +3873,7 @@ function qzToText(z) {
   return L.join("\n");
 }
 const qzName = (code) => (names[code] ? lastFirst(names[code]) : code);
-const qzKey = (q) => (q.type === "mc" ? qzLetters(q) : q.type === "num" ? q.answer + (q.unit ? " " + q.unit : "") + (q.dirs ? " " + q.dir : "") : q.limit ? "written, " + q.limit + " max" : "written");
+const qzKey = (q) => (q.type === "fbd" ? "free body diagram" : q.type === "mc" ? qzLetters(q) : q.type === "num" ? q.answer + (q.unit ? " " + q.unit : "") + (q.dirs ? " " + q.dir : "") : q.limit ? "written, " + q.limit + " max" : "written");
 const qzWhen = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 function qzAssigned(z) {
   const parts = qzt.periods.filter((p) => z.blocks.includes(p.id)).map((p) => p.name);
@@ -3938,6 +3945,7 @@ function qzPreview(z) {
       ...x.choices.map((c, k) => el("label", {}, el("input", { type: x.multi ? "checkbox" : "radio", name: "pv" + pos }), el("b", { text: LETTERS[k] + "." }), el("span", { text: c }))));
     else if (x.type === "num") ans = el("div", { class: "pv-num" }, el("input", { type: "text", "aria-label": "Your answer", autocomplete: "off" }), ...(x.unit ? [el("span", { text: x.unit })] : []),
       ...(x.dirs || []).map((d) => el("label", { style: "margin:0 0 0 12px" }, el("input", { type: "radio", name: "pvd" + pos }), el("span", { text: d }))));
+    else if (x.type === "fbd") ans = FBD.make({ mode: "student", starter: FBD.starter(x.fbd), answer: "" });
     else if (x.limit) {
       const count = el("div", { class: "pv-count" }), box = el("textarea", { "aria-label": "Your answer", maxLength: x.limit });
       const tally = () => { count.textContent = box.value.length + " / " + x.limit + " characters"; count.classList.toggle("full", box.value.length >= x.limit); };
@@ -3968,6 +3976,11 @@ function qzLimitPick(i, redraw) {
     el("label", { class: "qz-chk" }, el("input", { type: "checkbox", checked: on, onchange: (e) => { qzt.limits[i] = e.target.checked ? QZ_LIMIT : 0; redraw(); } }), " Character limit"),
     on ? el("span", {}, " ", num, " characters") : null);
 }
+// a written question's "Free body diagram" option: ticked, the question becomes a diagram the teacher draws below it
+function qzFbdPick(i, redraw) {
+  return el("label", { class: "qz-chk qz-multi" }, el("input", { type: "checkbox", checked: !!qzt.fbd[i], onchange: (e) => {
+    qzt.fbd[i] = e.target.checked ? { forces: [], boxes: [], arrows: [] } : null; if (e.target.checked) qzt.limits[i] = 0; redraw(); } }), " Free body diagram");
+}
 // copyOf: a copy of that quiz for another class (a new quiz with the same questions, key, pictures and settings, and nobody assigned yet)
 function qzEditor(z, copyOf) {
   $("qzNew").hidden = true;
@@ -3976,7 +3989,8 @@ function qzEditor(z, copyOf) {
   qzt.pics = base ? base.qs.map((q) => q.imageId || "") : [];
   qzt.limits = base ? base.qs.map((q) => (q.type === "text" && q.limit) || 0) : [];
   qzt.multi = base ? base.qs.map((q) => !!q.multi) : [];
-  const kindText = (q, i) => (q.type === "text" && qzLimOn(i) ? (qzLimOk(qzt.limits[i]) ? "Written, " + qzt.limits[i] + " characters max" : "Written, character limit not set") : q.type === "mc" && qzt.multi[i] ? "Multiple choice, choose all that apply" : { mc: "Multiple choice", num: "Typed number", text: "Written" }[q.type]);
+  qzt.fbd = base ? base.qs.map((q) => (q.type === "fbd" ? JSON.parse(JSON.stringify(q.fbd)) : null)) : [];
+  const kindText = (q, i) => (q.type === "text" && qzt.fbd[i] ? "Free body diagram" : q.type === "text" && qzLimOn(i) ? (qzLimOk(qzt.limits[i]) ? "Written, " + qzt.limits[i] + " characters max" : "Written, character limit not set") : q.type === "mc" && qzt.multi[i] ? "Multiple choice, choose all that apply" : { mc: "Multiple choice", num: "Typed number", text: "Written" }[q.type]);
   // several letters on a question's Answer line only when its "Choose all that apply" box is ticked
   const multiErrs = (p) => p.qs.map((q, i) => (q.type === "mc" && !qzt.multi[i] && q.answers.length > 1 ? "Question " + (i + 1) + ": it has more than one answer. Tick Choose all that apply under it, or give one letter." : "")).filter(Boolean);
   const B = $("qzBody");
@@ -4000,7 +4014,9 @@ function qzEditor(z, copyOf) {
         q.dirs ? el("div", { text: "Directions to pick from: " + q.dirs.join(", ") }) : null,
         q.type === "mc" ? el("div", {}, ...q.choices.map((c, k) => el("div", { class: (qzt.multi[i] ? q.answers.includes(k) : k === q.answer) ? "qz-pright" : "", text: LETTERS[k] + ". " + c }))) : null,
         q.type === "mc" ? el("label", { class: "qz-chk qz-multi" }, el("input", { type: "checkbox", checked: !!qzt.multi[i], onchange: (e) => { qzt.multi[i] = e.target.checked; drawPreview(); } }), " Choose all that apply") : null,
-        q.type === "text" ? qzLimitPick(i, () => drawPreview()) : null,
+        q.type === "text" ? qzFbdPick(i, () => drawPreview()) : null,
+        q.type === "text" && !qzt.fbd[i] ? qzLimitPick(i, () => drawPreview()) : null,
+        q.type === "text" && qzt.fbd[i] ? FBD.make({ mode: "teacher", diagram: qzt.fbd[i], onChange: (d) => { qzt.fbd[i] = d; } }) : null,
         el("div", { class: "qz-pic" },
           qzt.pics[i] ? el("img", { src: "/img/" + qzt.pics[i], alt: "" }) : null,
           el("label", { class: "t-small qz-file" }, qzt.pics[i] ? "Replace picture" : "Add picture",
@@ -4023,7 +4039,7 @@ function qzEditor(z, copyOf) {
     const pics = [];
     try { for (const src of r.images) pics.push(src ? await uploadImage(await (await fetch(src)).blob()) : ""); }
     catch (x) { err.textContent = "A picture in that file could not be uploaded: " + x.message; return; }
-    paste.value = r.text; qzt.pics = pics; qzt.limits = r.limits; qzt.multi = r.multis; growBox(paste);
+    paste.value = r.text; qzt.pics = pics; qzt.limits = r.limits; qzt.multi = r.multis; qzt.fbd = r.fbds; growBox(paste);
     drawPreview();
   };
   const importer = el("label", { class: "t-small qz-file" }, "Import quiz file (.html)", el("input", { type: "file", accept: ".html,.htm,text/html", hidden: true, onchange: async (e) => {
@@ -4046,8 +4062,9 @@ function qzEditor(z, copyOf) {
     if (p.errors.length || multiErrs(p).length) { err.textContent = "Fix the problems listed above the questions first."; return; }
     const badLim = p.qs.findIndex((q, i) => q.type === "text" && qzLimOn(i) && !qzLimOk(qzt.limits[i]));
     if (badLim >= 0) { err.textContent = "Question " + (badLim + 1) + ": the character limit must be a whole number from 1 to 5000."; return; }
+    for (const [i, q] of p.qs.entries()) if (q.type === "text" && qzt.fbd[i]) { const bad = FBD.check(qzt.fbd[i]); if (bad.length) { err.textContent = "Question " + (i + 1) + ": " + bad[0]; return; } }
     const body = { title: p.title, intro: p.intro, attempts: attempts.value === "" ? null : Number(attempts.value), minutes: minutes.value === "" ? "" : Number(minutes.value),
-      qs: p.qs.map((q, i) => ({ type: q.type, prompt: q.prompt, choices: q.choices, multi: q.type === "mc" && qzt.multi[i] ? true : undefined, answer: q.type === "mc" && qzt.multi[i] ? q.answers : q.answer, unit: q.unit, dirs: q.dirs, dir: q.dir, limit: q.type === "text" && qzLimOn(i) ? qzt.limits[i] : undefined, imageId: qzt.pics[i] || "" })),
+      qs: p.qs.map((q, i) => ({ type: q.type === "text" && qzt.fbd[i] ? "fbd" : q.type, fbd: q.type === "text" && qzt.fbd[i] ? qzt.fbd[i] : undefined, prompt: q.prompt, choices: q.choices, multi: q.type === "mc" && qzt.multi[i] ? true : undefined, answer: q.type === "mc" && qzt.multi[i] ? q.answers : q.answer, unit: q.unit, dirs: q.dirs, dir: q.dir, limit: q.type === "text" && qzLimOn(i) && !qzt.fbd[i] ? qzt.limits[i] : undefined, imageId: qzt.pics[i] || "" })),
       blocks: [...blocks], students: [...studs], source };
     if (z && z.handedIn && !confirm(z.handedIn + " student" + (z.handedIn === 1 ? " has" : "s have") + " already handed this quiz in. Their answers stay and are marked with the new answer key. Save?")) return;
     save.disabled = true;
@@ -4059,7 +4076,7 @@ function qzEditor(z, copyOf) {
     el("div", { class: "qz-cols" },
       el("div", { class: "qz-left" },
         el("h3", { text: z ? "Edit " + z.title : copyOf ? "Copy " + copyOf.title + " to another class" : "New quiz" }),
-        el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter (choose all that apply: tick its box and give every right letter, like Answer: A, C). Typed number: Answer: with the number, Unit: if it has one, and Directions: (like north, south) if students pick a direction; then Answer: ends with the direction, like 12 north. No Answer: line means a written answer." }),
+        el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter (choose all that apply: tick its box and give every right letter, like Answer: A, C). Typed number: Answer: with the number, Unit: if it has one, and Directions: (like north, south) if students pick a direction; then Answer: ends with the direction, like 12 north. No Answer: line means a written answer. Free body diagram: no Answer: line, then tick Free body diagram under the question and draw the answer there." }),
         el("div", { class: "qz-import" }, importer), paste,
         el("div", { class: "qz-settings" },
           el("label", {}, "Attempts ", attempts),
@@ -4107,7 +4124,7 @@ async function qzSlides(z, share) {
   const font = (bold) => (ctx.font = (bold ? "bold " : "") + PX + "px " + QZ_FONT);
   const pct = (n) => Math.round(100 * n / share.n) + "%";
   // most incorrect first (Joseph, Dec 10); ties keep quiz order. Each slide keeps the question's own number.
-  const order = z.qs.map((q, i) => i).filter((i) => z.qs[i].type !== "text") // written questions have no key to show
+  const order = z.qs.map((q, i) => i).filter((i) => z.qs[i].type !== "text" && z.qs[i].type !== "fbd") // written questions have no key to show; diagrams are not drawn on slides
     .sort((a, b) => (share.n - share.right[b]) - (share.n - share.right[a]) || a - b);
   for (const i of order) {
     const q = z.qs[i];
@@ -4193,7 +4210,7 @@ function qzShare(z, rows, codes) {
     if (t.marks[i] === true) share.right[i]++; // fully right (the teacher's own call when there is one); partly right counts as incorrect
     if (q.type === "mc" && q.multi) { for (const k of qzPicks(t.answers[i])) if (share.pick[i][k] !== undefined) share.pick[i][k]++; } // the share who ticked each choice
     else if (q.type === "mc") { const k = Number(t.answers[i]); if (t.answers[i] !== "" && share.pick[i][k] !== undefined) share.pick[i][k]++; }
-    else if (q.type === "num" && t.marks[i] !== true) share.wrong[i]++;
+    else if ((q.type === "num" || q.type === "fbd") && t.marks[i] !== true) share.wrong[i]++;
   });
   return share;
 }
@@ -4213,7 +4230,8 @@ function qzQPop(z, i, share) {
   const back = el("div", { class: "qz-pv-back", role: "dialog", "aria-label": "Question " + (i + 1) }), panel = el("div", { class: "qz-pv qz-qpop" });
   back.appendChild(panel);
   back.onclick = (e) => { if (e.target === back) back.remove(); };
-  const rows = q.type === "mc"
+  const rows = q.type === "fbd" ? [FBD.make({ mode: "view", diagram: q.fbd }), el("div", { class: "qp-other", text: pct(share.wrong[i]) + " got this wrong" })]
+    : q.type === "mc"
     ? q.choices.map((ch, k) => el("div", { class: qzRight(q, k) ? "qp-right" : "qp-other" }, el("span", { class: "qp-l", text: "abcdefgh"[k] + "." }), el("span", { text: ch + " (" + pct(share.pick[i][k]) + ")" })))
     : [el("div", { class: "qp-right", text: "Answer: " + [q.answer, q.unit, q.dir].filter((x) => x !== undefined && x !== "").join(" ") }),
        el("div", { class: "qp-other", text: pct(share.wrong[i]) + " got this wrong" })];
@@ -4330,7 +4348,7 @@ async function qzResults(id) {
     el("div", { class: "qz-rhead" }, el("h3", { text: z.title }), el("span", { class: "cl-grow" }), startBox, el("span", { class: "qz-pdf" }, pdfBtn, pdfMsg),
       el("button", { class: "t-small", text: "Refresh", onclick: () => load(true) }),
       el("button", { class: "t-small", text: "Back to quizzes", onclick: () => (location.hash = "#/quizzes") })),
-    el("p", { class: "t-hint", text: "Click Score, Correct or Incorrect to sort. Click a question number to see its results. A typed number counts as correct within 5% (a direction must be given). Choose all that apply counts as correct only when fully right. Written questions are not listed." }),
+    el("p", { class: "t-hint", text: "Click Score, Correct or Incorrect to sort. Click a question number to see its results. A typed number counts as correct within 5% (a direction must be given). Choose all that apply and free body diagrams count as correct only when fully right. Written questions are not listed." }),
     box));
   qzLive = setInterval(() => {
     if (location.hash !== here || !B.isConnected) { clearInterval(qzLive); qzLive = null; return; }
