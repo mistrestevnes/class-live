@@ -60,7 +60,8 @@
     <button class="aero-btn-primary" id="tvBackBtn">Back to the question</button>
   </div>
 
-<script src="common.js?v=66"></script>
+<script src="common.js?v=67"></script>
+<script src="fbd.js?v=2"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let state = { live: false };
@@ -118,7 +119,7 @@ function apply(s) {
   $("pausedBox").hidden = !paused || !!aCover || !!sh;
   if (sh) {
     $("showPrompt").replaceChildren(formatText(sh.prompt));
-    $("showCards").replaceChildren(...sh.answers.map((t) => el("div", { class: "cl-card", text: t })));
+    $("showCards").replaceChildren(...sh.answers.map((t) => FBD.isAnswer(t) ? el("div", { class: "cl-card" }, FBD.node(t)) : el("div", { class: "cl-card", text: t })));
   }
   if (a) {
     $("askLabel").textContent = a.parts > 1 ? "Question · part " + a.part + " of " + a.parts : "Question";

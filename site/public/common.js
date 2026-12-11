@@ -478,7 +478,7 @@ function canvasify(page) {
       } else if (b.type === "sim") { if ((b.height || "tall") === "tall") r.fill = true; else r.h = Math.round(440 * f); }
       else if (b.type === "video") { r.w = Math.round(840 * f); r.h = Math.round((r.w * 9) / 16) + (b.caption ? 50 : 0); r.x = Math.round((OLD_W - r.w) / 2); }
       else if (b.type === "poll") { r.w = 1200; r.x = 200; r.h = textHeight(b.question, 36, 1200, false) + (b.options || []).length * 92 + 60; }
-      else if (b.type === "question") r.h = 440 + (b.kind === "mc" ? (b.options || []).length * 84 : 0);
+      else if (b.type === "question") r.h = 440 + (b.kind === "mc" ? (b.options || []).length * 84 : b.kind === "fbd" ? 360 : 0);
       else r.h = 200;
       return r;
     });
@@ -520,6 +520,7 @@ function questionCard(b, qn) {
   const box = el("section", { class: "aero-panel cl-cover-box cl-inline cl-qcard" },
         el("div", { class: "cl-ask-prompt" }, formatText(b.prompt || "(No question typed yet)")),
     mc.length ? markPics(el("div", { class: "cl-options" }, ...mc.map((o, i) => el("div", { class: "cl-option" }, el("span", { class: "cl-letter", text: LETTERS[i] }), optBody(o)))), mc)
+      : b.kind === "fbd" && typeof FBD !== "undefined" ? FBD.make({ mode: "view", diagram: b.fbd || { forces: [], boxes: [], arrows: [] } })
       : el("textarea", { rows: 6, "aria-label": "Your answer", disabled: true }),
     el("div", { class: "cl-ask-foot" }, el("span", { class: "aero-muted" }), mc.length ? null : el("button", { class: "aero-btn-primary", text: "Submit", disabled: true })));
   applyQFormat(box, b);

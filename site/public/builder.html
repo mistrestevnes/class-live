@@ -212,7 +212,8 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=66"></script>
+<script src="common.js?v=67"></script>
+<script src="fbd.js?v=2"></script>
 <script src="rte.js?v=1"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -831,11 +832,12 @@ function blockBody(b, sel) {
   if (b.type === "question" && sel) {
     b.options ||= ["", ""];
     const qn = ed.pages[edPage].blocks.filter((x) => x.type === "question").indexOf(b) + 1;
-    const mc = b.kind === "mc", gcq = b.kind === "gc";
+    const mc = b.kind === "mc", gcq = b.kind === "gc", fb = b.kind === "fbd";
+    if (fb) b.fbd ||= { forces: [], boxes: [], arrows: [] };
     const card = el("section", { class: "aero-panel cl-cover-box cl-inline cl-qcard t-qedit" },
       richPrompt(b),
       gcq ? el("p", { class: "aero-muted", text: (b.mode === "ts" ? "Teacher/students: a timed chat in groups of three: one student acts as the teacher and answers first (two minutes), then the other two reply. Everyone is shown by login name." : b.mode === "peer" && b.explainer ? "Explainer: students answer the question, then each asks one question about a classmate's answer (no names), then answers the question asked about their own." : b.mode === "peer" ? "Peer review: students write a response, review a classmate's response without names, then revise their own using the comments." : "Group chat: students write an answer, then talk in small groups under made-up names.") + " This box is not shown to students." }) : null,
-      gcq ? null : mc ? choiceList(b) : el("textarea", { rows: 6, disabled: true, "aria-label": "Your answer" }),
+      gcq ? null : mc ? choiceList(b) : fb ? FBD.make({ mode: "teacher", start: true, diagram: b.fbd, onChange: (d) => { b.fbd = d; changed(); if (pvOn) pvRender(); } }) : el("textarea", { rows: 6, disabled: true, "aria-label": "Your answer" }),
       el("div", { class: "cl-ask-foot" }, el("span", { class: "aero-muted" }), mc || gcq ? null : el("button", { class: "aero-btn-primary", text: "Submit", disabled: true })));
     applyQFormat(card, b);
     return [card];
@@ -1236,6 +1238,7 @@ function renderTools() {
         el("select", { onchange: (e) => { b.kind = e.target.value; if (b.kind === "mc" && !(b.options || []).length) b.options = ["", ""]; changed(); renderStage(); renderTools(); } },
           el("option", { value: "text", text: "Written answer", selected: b.kind !== "mc" }),
           el("option", { value: "mc", text: "Multiple choice", selected: b.kind === "mc" }),
+          el("option", { value: "fbd", text: "Free body diagram (students draw it)", selected: b.kind === "fbd" }),
           el("option", { value: "gc", text: "Group work (chat, peer review or explainer)", selected: b.kind === "gc" }))),
       b.kind === "gc" ? null : el("label", { class: "cl-field" }, el("span", { text: "Where it shows" }),
         el("select", { "aria-label": "Where it shows", onchange: (e) => {
@@ -1287,7 +1290,7 @@ function renderTools() {
       b.kind === "gc" ? null : el("label", { class: "cl-field" }, el("span", { text: "Time (minutes)" }),
         el("input", { type: "number", min: "0.5", max: "60", step: "0.5", value: b.min || 3, style: "width:90px",
           oninput: (e) => { b.min = Math.max(0.5, Math.min(60, Number(e.target.value) || 3)); changed(); } })),
-      b.kind === "gc" || b.kind === "mc" ? null : el("div", { class: "cl-field b-checks" }, el("span", { text: "Character limit" }),
+      b.kind === "gc" || b.kind === "mc" || b.kind === "fbd" ? null : el("div", { class: "cl-field b-checks" }, el("span", { text: "Character limit" }),
         el("label", {}, el("input", { type: "checkbox", checked: !!b.charLimit, onchange: (e) => { if (e.target.checked) b.charLimit = 250; else delete b.charLimit; changed(); if (pvOn) pvRender(); renderTools(); } }),
           el("span", { style: "display:inline;margin:0", text: "Limit how many characters students can type" })),
         b.charLimit ? el("input", { type: "number", min: "1", max: "5000", step: "1", value: b.charLimit, style: "width:90px", "aria-label": "Character limit",
@@ -1519,7 +1522,7 @@ function pvAsk() {
   const q = pvQuestions()[pvQ];
   if (!q) return null;
   return { id: "pvq" + pvSeq, prompt: q.prompt || "", endsAt: pvEnds, noTimer: true, part: 1, parts: 1, allowSim: false, imageId: "", sim: "", blockId: q.id, pageId: ed.pages[edPage].id,
-    limit: q.kind === "text" || !q.kind ? q.charLimit || 0 : 0, options: q.kind === "mc" ? (q.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: "", done: false };
+    limit: q.kind === "text" || !q.kind ? q.charLimit || 0 : 0, ...(q.kind === "fbd" ? { fbd: FBD.starter(q.fbd || { forces: [], boxes: [], arrows: [] }) } : {}), options: q.kind === "mc" ? (q.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: "", done: false };
 }
 function pvSetQ(i) {
   pvQ = i; pvSeq++; const q = pvQuestions()[i];

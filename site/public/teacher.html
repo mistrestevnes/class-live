@@ -439,9 +439,9 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
 </section>
 
 <div class="aero-panel t-gcov" id="gcOv" hidden></div>
-<script src="common.js?v=66"></script>
+<script src="common.js?v=67"></script>
 <script src="trivia-starter.js?v=1"></script>
-<script src="fbd.js?v=1"></script>
+<script src="fbd.js?v=2"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -1650,12 +1650,14 @@ function previewSteps(lesson) {
   (lesson.pages || []).forEach((pg, i) => pageStates(pg).forEach((st, k, all) => out.push({ i, pg, st, k, n: all.length })));
   return out;
 }
+// a student's answer for the teacher: the words, or the drawing of a free body diagram question (its answer is saved as JSON text)
+const ansBits = (t, none) => (typeof FBD !== "undefined" && FBD.isAnswer(t) ? [FBD.node(t)] : [String(t || "") || none || ""]);
 const previewQs = (step) => (step.pg.blocks || []).filter((b) => b.type === "question" && b.kind !== "gc" && blockShowsIn(b, step.st.id));
 function previewStateFor(lesson, step, qi, ends) {
   const pages = lesson.pages.slice(0, step.i + 1).map((pg) => ({ ...pg, questions: [] }));
   const pq = qi >= 0 ? previewQs(step)[qi] : null;
   const q = pq ? null : previewQs(step)[0];
-  const ask = pq ? { id: "pvw" + qi + ":" + ends, prompt: pq.prompt || "", endsAt: ends, part: 1, parts: 1, allowSim: false, imageId: "", sim: "", blockId: pq.id, pageId: step.pg.id, limit: pq.kind === "mc" || pq.kind === "gc" ? 0 : pq.charLimit || 0,
+  const ask = pq ? { id: "pvw" + qi + ":" + ends, prompt: pq.prompt || "", endsAt: ends, part: 1, parts: 1, allowSim: false, imageId: "", sim: "", blockId: pq.id, pageId: step.pg.id, limit: pq.kind === "mc" || pq.kind === "gc" || pq.kind === "fbd" ? 0 : pq.charLimit || 0, ...(pq.kind === "fbd" ? { fbd: FBD.starter(pq.fbd || { forces: [], boxes: [], arrows: [] }) } : {}),
     options: pq.kind === "mc" ? (pq.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: "", done: false } : null;
   return { live: true, sessionId: "pvw" + lesson.id + ":" + step.i + ":" + step.st.id, title: lesson.title, unlocked: step.i, from: 0, total: lesson.pages.length, pages,
     myVotes: {}, closed: {}, goto: null, stateOf: { [step.pg.id]: step.st.id }, staged: q ? { blockId: q.id, pageId: step.pg.id } : null, now: Date.now(),
@@ -2005,7 +2007,7 @@ function qBlockControls(page) {
     const staged = !running && stg === b.id;
     const hiddenNow = ids.length > 0 && b.id !== shownId;
     const opts = b.kind === "mc" ? (b.options || []).map((o) => String(o).trim()).filter(Boolean) : [];
-    const open = () => link.send({ t: "ask", blockId: b.id, pageId: page.id, options: opts, limit: b.kind === "mc" ? 0 : b.charLimit || 0, parts: [{ prompt: b.prompt || "", seconds: Math.round((Number(b.min) || 3) * 60) }] });
+    const open = () => link.send({ t: "ask", blockId: b.id, pageId: page.id, options: opts, limit: b.kind === "mc" || b.kind === "fbd" ? 0 : b.charLimit || 0, ...(b.kind === "fbd" ? { fbd: b.fbd || { forces: [], boxes: [], arrows: [] } } : {}), parts: [{ prompt: b.prompt || "", seconds: Math.round((Number(b.min) || 3) * 60) }] });
     const see = () => { setTab("resp"); openSaved(ids[ids.length - 1]); };
     const status = staged ? "Showing to students · waiting for you to start the timer"
       : running ? (ids.length > 1 ? "Open now · answering again" : "Open now")
@@ -2037,7 +2039,7 @@ function sideQuestions(page) {
   box.replaceChildren(...qs.map((b) => {
     const n = allQs.indexOf(b) + 1, ids = bqOf(b.id), many = qs.length > 1 ? " " + n : "";
     const opts = b.kind === "mc" ? (b.options || []).map((o) => String(o).trim()).filter(Boolean) : [];
-    const open = () => link.send({ t: "ask", blockId: b.id, pageId: page.id, options: opts, limit: b.kind === "mc" ? 0 : b.charLimit || 0, parts: [{ prompt: b.prompt || "", seconds: Math.round((Number(b.min) || 3) * 60) }] });
+    const open = () => link.send({ t: "ask", blockId: b.id, pageId: page.id, options: opts, limit: b.kind === "mc" || b.kind === "fbd" ? 0 : b.charLimit || 0, ...(b.kind === "fbd" ? { fbd: b.fbd || { forces: [], boxes: [], arrows: [] } } : {}), parts: [{ prompt: b.prompt || "", seconds: Math.round((Number(b.min) || 3) * 60) }] });
     const busy = !!a, why = a ? "Another question is open" : "";
     if (b.kind === "gc") {
       const g = gcLive(), mine = !!(g && g.blockId === b.id), done = ((tstate.live.gcDone) || []).some((x) => x.blockId === b.id);
@@ -2079,7 +2081,7 @@ function lvViewState() {
   return { live: true, sessionId: "lv" + L.sessionId + ":" + n, title: lesson.title, unlocked: n, from: Math.min(L.from || 0, n), total: lesson.pages.length, pages,
     myVotes: {}, closed, goto: null, stateOf: L.states || {}, stepOf: tstate.stepOf || {}, staged: L.staged || null, now: Date.now(), paused: !!L.paused, qpaused: qp,
     ask: a && !qp ? { id: a.id, prompt: a.prompt, endsAt: a.endsAt, part: a.part || 1, parts: a.parts || 1, allowSim: !!a.allowSim, imageId: a.imageId || "", sim: a.sim || "",
-      ...(a.blockId ? { blockId: a.blockId, pageId: a.pageId, options: a.options || [], round: a.round || 1 } : {}), mine: "", done: false, prev: [] } : null,
+      ...(a.blockId ? { blockId: a.blockId, pageId: a.pageId, options: a.options || [], round: a.round || 1 } : {}), ...(a.fbd ? { fbd: a.fbd } : {}), mine: "", done: false, prev: [] } : null,
     show: null, signedIn: true, me: "preview", spMine: {}, blockAns: {}, spExtra: {}, myFb: [], myQs: [],
     fade: (() => { // questions of this page state that have not been opened yet: shown faded in the preview
       const pg = lesson.pages[n], sid = stateOfPage(pg, (L.states || {})[pg.id]), bq = L.bq || {};
@@ -2662,7 +2664,7 @@ function renderAnswers() {
             el("span", { class: "t-who-name" }, named ? x.name : "", x.done ? el("span", { class: "t-done", text: (named ? " · " : "") + "✓ Submitted" }) : (isLive || (live && q.sp && q.sessionId === live.sessionId) ? el("span", { class: "t-writing", text: (named ? " · " : "") + "still writing" }) : null)),
             ...(rounds.length ? [el("div", { class: "t-roundrow" }, ...rounds.map((r) => el("div", { class: "t-round" + (r.answers ? "" : " cur") },
               el("div", { class: "t-round-label", text: roundLabel(r.round, r.n) }),
-              el("div", { text: (r.answers ? ((r.answers[x.code] || {}).text || "") : x.text) || "—" }))))] : [el("div", { class: "t-ans-body", "data-code": x.code, text: x.text })])),
+              el("div", {}, ...ansBits(r.answers ? ((r.answers[x.code] || {}).text || "") : x.text, "—")))))] : [el("div", { class: "t-ans-body", "data-code": x.code }, ...ansBits(x.text))])),
           el("div", { class: "t-fb" + (x.done ? "" : " t-fb-wait"), style: "flex-basis:100%" },
             x.fb && x.fb.text ? el("div", { class: "t-fbsent", text: "You: " + x.fb.text }) : null,
             el("button", { class: thumbOn ? "aero-btn-primary" : "", "aria-pressed": String(thumbOn), "aria-label": "Thumbs up", text: "👍", onclick: () => sendFb(!thumbOn) }),
@@ -2985,7 +2987,7 @@ async function showPast(id) {
           .map(([code, v]) => ({ name: who(code), text: v ? v.text : "", done: !!(v && v.done), fb: v && v.fb, later: later[code] || [] }))
           .sort((x, y) => x.name.localeCompare(y.name))
           .map((x) => el("li", { class: x.done ? "done" : "" },
-            el("div", { class: "t-ans-text" }, el("span", { class: "t-who-name" }, x.name, x.done ? el("span", { class: "t-done", text: " · ✓ Submitted" }) : null), x.text,
+            el("div", { class: "t-ans-text" }, el("span", { class: "t-who-name" }, x.name, x.done ? el("span", { class: "t-done", text: " · ✓ Submitted" }) : null), ...ansBits(x.text),
               x.fb ? el("div", { class: "t-sqreply", text: "Feedback: " + (x.fb.thumb ? "👍 " : "") + (x.fb.text || "") }) : null,
               ...x.later.map((t) => el("div", { class: "t-later", style: "margin-top:6px;white-space:pre-wrap" },
                 el("strong", { text: t.label + " · " + when(t.at) + ": " }), t.text.trim() || "(nothing written)"))))))));
@@ -3059,7 +3061,7 @@ async function showPast(id) {
 function downloadAnswers(q, answers) {
   const c = (v) => '"' + String(v).replace(/"/g, '""') + '"';
   const rows = [["Name", "Code", "Answer", "Submitted", "Feedback"].map(c).join(",")];
-  for (const [code, v] of Object.entries(answers)) rows.push([names[code] || "", code, v.text, v.done ? "yes" : "no",
+  for (const [code, v] of Object.entries(answers)) rows.push([names[code] || "", code, FBD.text(v.text), v.done ? "yes" : "no",
     v.fb ? (v.fb.thumb ? "👍 " : "") + (v.fb.text || "") : ""].map(c).join(","));
   const blob = new Blob(["Question: " + q.prompt.replace(/\s+/g, " ") + "\n" + rows.join("\n")], { type: "text/csv" });
   const u = URL.createObjectURL(blob);

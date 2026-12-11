@@ -228,6 +228,29 @@ function fbdClean(d) {
   if (!arrows.some((a) => !a.given || (a.value !== "" && !a.valueGiven))) return { error: "everything in its free body diagram is shown to students, so there is nothing for them to add." };
   return { forces, boxes, arrows };
 }
+// a lesson question's starting diagram (no key: everything in it is shown to students; sizes typed by the teacher are shown, blank ones are for students to fill in)
+function fbdCleanStart(d) {
+  if (!d || typeof d !== "object") return null;
+  const forces = [...new Set((Array.isArray(d.forces) ? d.forces : []).map(String))].filter((k) => FBD_FORCES[k]);
+  const boxes = [], ids = new Set();
+  for (const b of Array.isArray(d.boxes) ? d.boxes.slice(0, 6) : []) {
+    const id = String((b && b.id) || "");
+    if (!/^[A-Za-z0-9]{1,8}$/.test(id) || ids.has(id)) continue;
+    ids.add(id);
+    boxes.push({ id, x: Math.max(0, Math.min(720, Math.round(Number(b.x) || 0))), y: Math.max(0, Math.min(340, Math.round(Number(b.y) || 0))), given: true });
+  }
+  const arrows = [], seen = new Set();
+  for (const a of Array.isArray(d.arrows) ? d.arrows.slice(0, 24) : []) {
+    if (!a || !ids.has(String(a.box)) || !FBD_SIDES.includes(a.side) || !FBD_FORCES[a.force]) continue;
+    const k = a.box + ":" + a.side + ":" + a.force;
+    if (seen.has(k) || arrows.filter((x) => x.box === String(a.box) && x.side === a.side).length >= 2) continue;
+    seen.add(k);
+    const value = fbdIsNum(a.value == null ? "" : a.value) ? String(a.value).trim().slice(0, 12) : "";
+    if (!forces.includes(a.force)) forces.push(a.force);
+    arrows.push({ box: String(a.box), side: a.side, force: a.force, value, given: true, valueGiven: value !== "" });
+  }
+  return { forces, boxes, arrows };
+}
 // what students see before they start (no key)
 const fbdStarter = (d) => ({ forces: d.forces, boxes: d.boxes.filter((b) => b.given).map((b) => ({ id: b.id, x: b.x, y: b.y })),
   arrows: d.arrows.filter((a) => a.given).map((a) => ({ box: a.box, side: a.side, force: a.force, ...(a.valueGiven ? { value: a.value } : {}) })) });
@@ -1569,6 +1592,8 @@ export class Classroom extends DurableObject {
           if (parts[0].options.length < 2) parts[0].options = [];
           const lim = Math.round(Number(msg.limit)); // a written answer's character limit (the teacher ticked it on the question)
           if (!parts[0].options.length && lim >= 1 && lim <= 5000) parts[0].limit = lim;
+          const fb = msg.fbd ? fbdCleanStart(msg.fbd) : null; // a free body diagram question: students get the starting diagram and answer by drawing
+          if (fb) { parts[0].fbd = fbdStarter(fb); parts[0].options = []; delete parts[0].limit; }
         }
         this.live.staged = null; // a question shown and waiting for its timer has now started (or another took its place)
         if (msg.preparedId) (this.live.sent ||= {})[String(msg.preparedId).replace(/[^a-z0-9]/gi, "").slice(0, 20)] = Date.now(); // for the "asked" mark
@@ -1863,7 +1888,7 @@ export class Classroom extends DurableObject {
     set.i = i;
     this.live.ask = { id, prompt: p.prompt, seconds: p.seconds, startedAt: now, endsAt: now + p.seconds * 1000,
       part: i + 1, parts: set.parts.length, allowSim: !!set.allowSim, paused: false, pausedAt: 0,
-      imageId: p.imageId || "", sim: p.sim || "", ...(p.limit ? { limit: p.limit } : {}) };
+      imageId: p.imageId || "", sim: p.sim || "", ...(p.limit ? { limit: p.limit } : {}), ...(p.fbd ? { fbd: p.fbd } : {}) };
     let round = 0;
     if (p.blockId) {
       const bq = ((this.live.bq ||= {})[p.blockId] ||= []);
@@ -3132,7 +3157,7 @@ export class Classroom extends DurableObject {
     return {
       paused: !!L.paused,
       qpaused: qp, // the question is paused: students get a pause screen, the TV shows the page
-      ask: a && !qp ? { id: a.id, prompt: a.prompt, endsAt: a.endsAt, part: a.part || 1, parts: a.parts || 1, allowSim: !!a.allowSim, limit: a.limit || 0, imageId: a.imageId || "", sim: a.sim || "",
+      ask: a && !qp ? { id: a.id, prompt: a.prompt, endsAt: a.endsAt, part: a.part || 1, parts: a.parts || 1, allowSim: !!a.allowSim, limit: a.limit || 0, imageId: a.imageId || "", sim: a.sim || "", ...(a.fbd ? { fbd: a.fbd } : {}),
         ...(a.blockId ? { blockId: a.blockId, pageId: a.pageId, options: a.options || [], round: a.round || 1 } : {}) } : null,
       show: q ? { qid: sh.qid, prompt: q.prompt, answers: sh.codes.filter((c) => qa[c]).map((c) => qa[c].text) } : null,
     };

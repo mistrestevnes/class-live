@@ -107,6 +107,7 @@
       <div id="askMedia" hidden></div>
       <div class="cl-askprev" id="askPrev" hidden></div>
       <div class="cl-options" id="askOpts" hidden></div>
+      <div id="askFbd" class="cl-askfbd" hidden></div>
       <textarea id="askText" rows="6" aria-label="Your answer"></textarea>
       <div class="cl-ask-foot"><span id="askNote" class="aero-muted"></span><span id="askCount" class="aero-muted" hidden></span><button id="askToSim" hidden>Go back to the sim</button><button class="aero-btn-primary" id="askSubmit">Submit</button></div>
     </section>
@@ -178,8 +179,8 @@
     <button class="aero-btn-primary" id="askBackBtn">Back to the question</button>
   </div>
 
-<script src="common.js?v=66"></script>
-<script src="fbd.js?v=1"></script>
+<script src="common.js?v=67"></script>
+<script src="fbd.js?v=2"></script>
 <script src="dash.js?v=10"></script>
 <script src="notice.js?v=2"></script>
 <script>
@@ -598,7 +599,7 @@ function fillQBlocks(pg) {
       const b = (pg.blocks || []).find((x) => x.id === id);
       // two or more cards over the page: a tag on each tells them apart, and a click brings one to the front (teacher only)
       const allQ = (pg.blocks || []).filter((x) => x.type === "question"), many = allQ.filter((x) => !isSideBlock(x) && blockShowsIn(x, sid0)).length > 1 && !isSideBlock(b);
-      const key = "f" + JSON.stringify([b.prompt, b.kind, b.options, b.qsize, b.qbold, b.qital, many]);
+      const key = "f" + JSON.stringify([b.prompt, b.kind, b.options, b.fbd, b.qsize, b.qbold, b.qital, many]);
       if (slot._sk !== key || !slot.firstChild) {
         slot._sk = key;
         const card = questionCard(b);
@@ -612,7 +613,7 @@ function fillQBlocks(pg) {
     slot.style.opacity = "";
     if (stagedId === id) {
       const b = (pg.blocks || []).find((x) => x.id === id);
-      const key = JSON.stringify([b.prompt, b.kind, b.options, b.qsize, b.qbold, b.qital]);
+      const key = JSON.stringify([b.prompt, b.kind, b.options, b.fbd, b.qsize, b.qbold, b.qital]);
       if (slot._sk !== key || !slot.firstChild) { slot._sk = key; slot.replaceChildren(questionCard(b)); }
       slot.hidden = false;
       continue;
@@ -628,7 +629,7 @@ function fillQBlocks(pg) {
       el("div", { class: "cl-ask-prompt" }, formatText(b.prompt || "")),
       ...rounds.map((t, i) => el("div", { class: "cl-myans" },
         el("div", { class: "cl-ask-label", text: rounds.length === 1 ? "Your answer" : i === 0 ? "Your first answer" : "After discussion" + (rounds.length > 2 ? " (" + (i + 1) + ")" : "") }),
-        el("div", { class: "cl-myans-text", text: t || "(no answer)" }))));
+        el("div", { class: "cl-myans-text" }, ...(FBD.isAnswer(t) ? [FBD.node(t)] : [t || "(no answer)"])))));
     applyQFormat(closedBox, b);
     slot.replaceChildren(closedBox);
   }
@@ -668,7 +669,7 @@ function applyCover() {
   updateStage();
   if (sh) {
     $("showPrompt").replaceChildren(formatText(sh.prompt));
-    $("showCards").replaceChildren(...sh.answers.map((t) => el("div", { class: "cl-card", text: t })));
+    $("showCards").replaceChildren(...sh.answers.map((t) => FBD.isAnswer(t) ? el("div", { class: "cl-card" }, FBD.node(t)) : el("div", { class: "cl-card", text: t })));
   }
   if (frozen && document.fullscreenElement) { try { document.exitFullscreen(); } catch {} }
   coverFrozen = frozen;
@@ -690,11 +691,14 @@ function applyCover() {
     $("askPrev").hidden = !prev.length;
     $("askPrev").replaceChildren(...prev.map((t, i) => el("div", { class: "cl-myans" },
       el("div", { class: "cl-ask-label", text: prev.length === 1 ? "Your first answer" : "Answer " + (i + 1) }),
-      el("div", { class: "cl-myans-text", text: t || "(no answer)" }))));
+      el("div", { class: "cl-myans-text" }, ...(FBD.isAnswer(t) ? [FBD.node(t)] : [t || "(no answer)"])))));
     // multiple choice: buttons instead of the writing box
     const opts = a.options || [];
     $("askOpts").hidden = !opts.length;
-    $("askText").hidden = !!opts.length;
+    // a free body diagram question: the drawing space replaces the writing box; the drawing is kept as text in the hidden box so saving and Submit work as before
+    $("askFbd").replaceChildren(); $("askFbd").hidden = !a.fbd;
+    $("askText").hidden = !!opts.length || !!a.fbd;
+    if (a.fbd) $("askFbd").append(FBD.make({ mode: "student", starter: a.fbd, answer: a.mine || "", onChange: (t) => { $("askText").value = t; $("askText").oninput(); } }));
     // choices with pictures: pick a letter, then press Submit (the picture itself only enlarges); text-only choices submit when tapped
     $("askOpts").replaceChildren(...opts.map((o, i) => el("button", { class: "cl-option", "data-v": optAnswer(o, i), onclick: () => pickAskOption(optAnswer(o, i)) },
       el("span", { class: "cl-letter", text: LETTERS[i] }), optBody(o))));
@@ -732,6 +736,7 @@ function tickAsk() {
   if (over) {
     for (const b of $("askOpts").children) b.disabled = true;
     if (!$("askText").disabled) { if (askDirty) saveAsk(); $("askText").disabled = true; }
+    $("askFbd").style.pointerEvents = "none";
     $("askText").readOnly = false;
     $("askSubmit").disabled = true;
     $("askSubmit").textContent = "Submit";
@@ -744,6 +749,7 @@ function tickAsk() {
   $("askSubmit").hidden = !!(a.options || []).length && !anyPics(a.options);
   $("askText").disabled = false;
   $("askText").readOnly = done;
+  $("askFbd").style.pointerEvents = done ? "none" : "";
   $("askSubmit").disabled = false;
   $("askSubmit").textContent = done ? "Change my answer" : "Submit";
   $("askNote").textContent = done ? (a.part < a.parts ? "Submitted. Wait for the next part." : "Submitted.") : "";
@@ -1719,7 +1725,7 @@ function selfBuild() {
   if (open) {
     const m = mine(open), now = Date.now();
     ask = { id: "self_" + open.id, prompt: open.prompt || "", endsAt: now + 31536000000, startedAt: now, part: 1, parts: 1, allowSim: true, imageId: "", sim: "",
-      limit: open.kind !== "mc" && open.charLimit > 0 ? open.charLimit : 0, blockId: open.id, pageId: pg.id, options: open.kind === "mc" ? (open.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: m.text || "", done: !!m.done, paused: false, pausedAt: 0 };
+      limit: open.kind !== "mc" && open.kind !== "fbd" && open.charLimit > 0 ? open.charLimit : 0, ...(open.kind === "fbd" ? { fbd: FBD.starter(open.fbd || { forces: [], boxes: [], arrows: [] }) } : {}), blockId: open.id, pageId: pg.id, options: open.kind === "mc" ? (open.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: m.text || "", done: !!m.done, paused: false, pausedAt: 0 };
   }
   return { live: true, sessionId: "self" + SP.id, title: SP.title, unlocked: st.pi, from: 0, total: SP.pages.length, pages: SP.pages, myVotes: {}, closed: {}, goto: null,
     stateOf: { [pg.id]: st.sid }, staged: null, now: Date.now(), paused: false, qpaused: false, ask, show: null, signedIn: true, me: "", spMine: {}, tblMine: SP.prog.tbl,

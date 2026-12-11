@@ -80,7 +80,7 @@ const FBD = (() => {
 
   // o.mode: "student" (o.starter, o.answer = saved JSON text, o.onChange(text)), "teacher" (o.diagram, o.onChange(diagram)), "view" (o.diagram, read only)
   function make(o) {
-    const mode = o.mode, live = mode !== "view";
+    const mode = o.mode, live = mode !== "view", start = !!o.start; // start: teacher mode where every item is shown to students (a lesson question has no key)
     let boxes = [], arrows = [];
     const extra = new Set(); // teacher: forces offered to students though no arrow uses them
     if (mode === "student") {
@@ -105,8 +105,8 @@ const FBD = (() => {
     const offered = () => (mode === "teacher" ? FORCES.map((f) => f.k).filter((k) => extra.has(k) || arrows.some((a) => a.force === k)) : mode === "student" ? (o.starter || {}).forces || [] : []);
     const palForces = mode === "teacher" ? FORCES.map((f) => f.k) : offered();
     function out() {
-      if (mode === "teacher") return { forces: offered(), boxes: boxes.map((b) => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y), given: !!b.given })),
-        arrows: arrows.map((a) => ({ box: a.box, side: a.side, force: a.force, value: a.value.trim(), given: !!a.given, valueGiven: !!(a.given && a.valueGiven && a.value.trim()) })) };
+      if (mode === "teacher") return { forces: offered(), boxes: boxes.map((b) => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y), given: start || !!b.given })),
+        arrows: arrows.map((a) => ({ box: a.box, side: a.side, force: a.force, value: a.value.trim(), given: start || !!a.given, valueGiven: start ? a.value.trim() !== "" : !!(a.given && a.valueGiven && a.value.trim()) })) };
       return JSON.stringify({ boxes: boxes.map((b) => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y) })), arrows: arrows.map((a) => ({ box: a.box, side: a.side, force: a.force, value: a.value })) });
     }
     const changed = () => { if (o.onChange) o.onChange(out()); };
@@ -124,7 +124,7 @@ const FBD = (() => {
     const fit = () => { const w = wrap.clientWidth; if (!w) return; scale = Math.min(1, w / W); stage.style.transform = "scale(" + scale + ")"; };
     if (window.ResizeObserver) new ResizeObserver(fit).observe(wrap);
     requestAnimationFrame(fit);
-    const at = (ev) => { const r = stage.getBoundingClientRect(); return { x: (ev.clientX - r.left) / scale, y: (ev.clientY - r.top) / scale }; };
+    const at = (ev) => { const r = stage.getBoundingClientRect(), k = r.width / W || 1; return { x: (ev.clientX - r.left) / k, y: (ev.clientY - r.top) / k }; }; // (k also covers a scaled page around it)
     const inStage = (p) => p.x >= -20 && p.x <= W + 20 && p.y >= -20 && p.y <= H + 20;
     function clampX(x) { return Math.max(BOX / 2 + 2, Math.min(W - BOX / 2 - 2, x)); }
     function clampY(y) { return Math.max(BOX / 2 + 2, Math.min(H - BOX / 2 - 2, y)); }
@@ -178,7 +178,7 @@ const FBD = (() => {
       if (arrows.some((a) => a.box === s.b.id && a.side === s.side && a.force === force)) { say("That force is already on that side."); return false; }
       if (arrows.filter((a) => a.box === s.b.id && a.side === s.side).length >= PER_SIDE) { say("That side already has " + PER_SIDE + " forces."); return false; }
       if (arrows.length >= MAXA) { say("That is the most arrows."); return false; }
-      const a = { box: s.b.id, side: s.side, force, value: "", ...(mode === "teacher" ? { given: false } : {}) };
+      const a = { box: s.b.id, side: s.side, force, value: "", ...(mode === "teacher" ? { given: start } : {}) };
       arrows.push(a);
       say(""); sel = null; refresh(); changed();
       const inp = stage.querySelector('.fbd-lab[data-k="' + key(a) + '"] input');
@@ -278,11 +278,11 @@ const FBD = (() => {
       if (!live) return;
       const kids = [];
       if (sel && sel.box && (mineBox(sel.box))) {
-        if (mode === "teacher") kids.push(h("label", {}, check1(sel.box.given, (v) => { sel.box.given = v; refresh(); changed(); }), " Students see this square"));
+        if (mode === "teacher" && !start) kids.push(h("label", {}, check1(sel.box.given, (v) => { sel.box.given = v; refresh(); changed(); }), " Students see this square"));
         kids.push(h("button", { type: "button", class: "fbd-rm", text: "Remove square", onclick: () => { const b = sel.box; boxes = boxes.filter((x) => x !== b); arrows = arrows.filter((a) => a.box !== b.id); sel = null; refresh(); changed(); } }));
       } else if (sel && sel.arrow) {
         const a = sel.arrow;
-        if (mode === "teacher") {
+        if (mode === "teacher" && !start) {
           kids.push(h("label", {}, check1(a.given, (v) => { a.given = v; if (!v) a.valueGiven = false; refresh(); changed(); }), " Students see this arrow"));
           if (a.given) kids.push(h("label", {}, check1(a.valueGiven && a.value.trim() !== "", (v) => { a.valueGiven = v; refresh(); changed(); }, !a.value.trim()), " Students see its number"));
         }
@@ -305,7 +305,8 @@ const FBD = (() => {
     };
     refresh();
     if (mode === "student") say("Drag a square onto the space. Drag each force onto a side of a square, then type its size.");
-    if (mode === "teacher") say("Draw the whole answer. Solid black: students see it. Dashed blue: students add it. Click a square or arrow to change that. Type each force's size by its arrow.");
+    if (start) say("Draw what students start with, and choose the forces they can drag. A number you type by an arrow is shown to students; leave it blank for them to fill in.");
+    else if (mode === "teacher") say("Draw the whole answer. Solid black: students see it. Dashed blue: students add it. Click a square or arrow to change that. Type each force's size by its arrow.");
     return root;
   }
   // a short description: "Weight down 20 N; Normal up 20 N" (squares in order)
@@ -353,10 +354,20 @@ html body .fbd .fbd-rm { font: inherit; font-size: 16px; height: auto; min-heigh
 .fbd .fbd-hint { font-size: 16px; color: #444; min-height: 20px; }
 .fbd-offer { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
 .fbd .fbd-offer-h { width: 100%; font-size: 16px; color: #111; }
+html.teacher .t-answers .t-ans-body:has(.fbd) { height: auto; max-width: 560px; }
+.cl-myans-text .fbd, .cl-card .fbd, .t-ans-text .fbd { margin: 4px 0 0 0; }
+.cl-card .fbd { max-width: 520px; }
+.cl-askfbd { margin: 8px 0; }
+.cl-askfbd .fbd { margin: 0; max-width: none; }
+.cl-qcard .fbd, .t-qedit .fbd { margin: 4px 0; max-width: none; }
 .qz-ans.qz-fbd { flex-direction: column; align-items: stretch; }
 .fbd-ghost { position: fixed; z-index: 99999; pointer-events: none; transform: translate(-50%, -50%); font-size: 20px; padding: 2px 8px; border: 2px solid #1450B8; border-radius: 6px; background: #fff; }
 .fbd-ghost-box { width: 70px; height: 70px; padding: 0; border: 3px solid #1450B8; border-radius: 0; background: rgba(20,80,184,.08); }
 `;
   if (typeof document !== "undefined" && !document.getElementById("fbd-css")) document.head.append(h("style", { id: "fbd-css" }, css));
-  return { make, check, starter, describe, FORCES, W, H };
+  // a student's saved answer (JSON text) as a drawing, for the teacher and for the student's own closed answer; null when the text is not one
+  const isAnswer = (t) => /^\s*\{"boxes":\[/.test(String(t || "")) && !!readAnswer(t);
+  const node = (t) => { const v = readAnswer(t); return v && Array.isArray(v.boxes) ? make({ mode: "view", diagram: { forces: [], boxes: v.boxes, arrows: v.arrows || [] } }) : null; };
+  const text = (t) => { const v = readAnswer(t); return v && Array.isArray(v.boxes) ? describe({ boxes: v.boxes, arrows: v.arrows || [] }) || "(empty drawing)" : String(t || ""); };
+  return { make, check, starter, describe, isAnswer, node, text, FORCES, W, H };
 })();
