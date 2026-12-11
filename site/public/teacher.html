@@ -5,27 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=73">
-<link rel="stylesheet" href="teacher.css?v=49">
-<link rel="stylesheet" href="aerolab.css?v=8">
+<link rel="stylesheet" href="teacher.css?v=50">
+<link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
 /* self-paced lesson panel under a lesson in the list */
 html.teacher .t-slesson .t-small[aria-pressed="true"] { background: var(--aero-emerald, #1f6b4f); color: #fff; }
-html.teacher .t-selfbox { margin: -2px 0 6px; padding: 8px 10px; border: 1px solid var(--aero-line); border-radius: var(--aero-radius-sm); background: #FFFFFF; font-size: 12px; font-weight: 700; }
+html.teacher .t-selfbox { margin: -2px 0 6px; padding: 8px 10px; border: 1px solid var(--aero-line); border-radius: var(--aero-radius-sm); background: #FFFFFF; font-size: 14px; font-weight: 700; }
 html.teacher .t-selfbox .t-selflink { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
-html.teacher .t-selfbox .t-selflink input { flex: 1; min-width: 260px; font: 700 12px/1.2 inherit; padding: 3px 6px; }
+html.teacher .t-selfbox .t-selflink input { flex: 1; min-width: 260px; font: 700 14px/1.2 inherit; padding: 3px 6px; }
 html.teacher .t-selfbox .t-selfscroll { overflow: auto; max-height: 340px; }
 html.teacher .t-selfbox table { border-collapse: collapse; }
-html.teacher .t-selfbox th, html.teacher .t-selfbox td { border: 1px solid var(--aero-line); padding: 3px 8px; text-align: left; vertical-align: top; font-size: 12px; font-weight: 700; max-width: 260px; overflow-wrap: anywhere; }
+html.teacher .t-selfbox th, html.teacher .t-selfbox td { border: 1px solid var(--aero-line); padding: 3px 8px; text-align: left; vertical-align: top; font-size: 14px; font-weight: 700; max-width: 260px; overflow-wrap: anywhere; }
 html.teacher .t-selfbox th { background: #F1F4EF; }
 /* sim editor */
-html.teacher #sedBody { font-size: 12px; font-weight: 700; }
+html.teacher #sedBody { font-size: 14px; font-weight: 700; }
 html.teacher .sed-cols { display: flex; gap: 16px; align-items: flex-start; }
 html.teacher .sed-sims { width: 190px; flex: none; display: flex; flex-direction: column; gap: 4px; }
 html.teacher .sed-sims button { text-align: left; }
 html.teacher .sed-sims button small { display: block; font-weight: 600; opacity: .8; }
 html.teacher .sed-info { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 18px; margin: 0 0 6px; }
-html.teacher .sed-info dt { font-weight: 600; font-size: 12px; opacity: .8; }
+html.teacher .sed-info dt { font-weight: 600; font-size: 14px; opacity: .8; }
 html.teacher .sed-info dd { margin: 0; }
 html.teacher .sed-sims button[aria-current="true"] { background: var(--aero-line); }
 html.teacher .sed-main { flex: 1; min-width: 0; }
@@ -35,7 +35,7 @@ html.teacher .sed-framewrap { flex: 1; min-width: 0; position: relative; }
 html.teacher .sed-badge { position: absolute; right: 14px; bottom: 10px; font-weight: 700; font-size: 50pt; line-height: 1; background: rgba(255,255,255,.85); color: #0b3d2e; border: 2px solid #0b3d2e; border-radius: 10px; padding: 4px 18px; pointer-events: none; }
 html.teacher .sed-frame { width: 100%; min-width: 0; height: calc(100vh - 440px); min-height: 300px; border: 1px solid var(--aero-line); background: #fff; display: block; }
 html.teacher .sed-panel { width: 330px; flex: none; max-height: calc(100vh - 440px); min-height: 300px; overflow: auto; }
-html.teacher .sed-panel h3 { margin: 10px 0 4px; font-size: 12px; }
+html.teacher .sed-panel h3 { margin: 10px 0 4px; font-size: 14px; }
 html.teacher .sed-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--aero-line); }
 html.teacher .sed-row .t-hint { grid-column: 1 / -1; margin: 0; }
 html.teacher .sed-row input[type=number], html.teacher .sed-row input[type=text], html.teacher .sed-row select { font: inherit; width: 110px; padding: 2px 4px; }
@@ -48,15 +48,15 @@ html.teacher .sed-qcard select, html.teacher .sed-qcard input[type=text] { font:
 html.teacher .sed-qline { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 html.teacher .sed-lessons { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 /* quizzes */
-html.teacher #qzBody { font-size: 12px; font-weight: 700; }
+html.teacher #qzBody { font-size: 14px; font-weight: 700; }
 html.teacher #qzBody h3 { margin: 0 0 6px; }
-html.teacher .qz-list td, html.teacher .qz-list th { font-size: 12px; font-weight: 700; }
+html.teacher .qz-list td, html.teacher .qz-list th { font-size: 14px; font-weight: 700; }
 html.teacher .qz-acts { white-space: nowrap; }
 html.teacher .qz-acts button + button { margin-left: 4px; }
 html.teacher .qz-cols { display: flex; gap: 16px; align-items: flex-start; }
 html.teacher .qz-left { flex: 1; min-width: 0; }
 html.teacher .qz-right { flex: 1; min-width: 0; max-height: calc(100vh - 160px); overflow: auto; }
-html.teacher textarea.qz-paste { width: 100%; height: 32vh; font: 700 12px/1.4 ui-monospace, Menlo, monospace; padding: 6px; box-sizing: border-box; }
+html.teacher textarea.qz-paste { width: 100%; height: 32vh; font: 700 14px/1.4 ui-monospace, Menlo, monospace; padding: 6px; box-sizing: border-box; }
 html.teacher .qz-settings { display: flex; gap: 16px; margin: 8px 0; flex-wrap: wrap; }
 html.teacher input.qz-small { width: 60px; font: inherit; padding: 2px 4px; }
 html.teacher .qz-block { margin-bottom: 6px; }
@@ -66,7 +66,7 @@ html.teacher .qz-import { margin: 0 0 6px; }
 html.teacher .qz-repo { margin-top: 12px; }
 html.teacher .qz-save { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 html.teacher .qz-errs { color: #B42318; margin: 0 0 8px; padding-left: 18px; }
-html.teacher .qz-ptitle { font-size: 14px; margin-bottom: 4px; }
+html.teacher .qz-ptitle { font-size: 16px; margin-bottom: 4px; }
 html.teacher .qz-pintro { margin-bottom: 8px; white-space: pre-wrap; }
 html.teacher .qz-pq { border-top: 1px solid var(--aero-line); padding: 6px 0; }
 html.teacher .qz-pqhead { display: flex; gap: 8px; align-items: baseline; }
@@ -80,17 +80,17 @@ html.teacher .qz-pic img { max-width: 240px; max-height: 120px; border: 1px soli
 html.teacher .qz-file { display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--aero-line); border-radius: 6px; background: #FFFFFF; }
 html.teacher .qz-rhead { display: flex; align-items: center; gap: 6px; }
 html.teacher .qz-scroll { overflow: auto; max-height: calc(100vh - 200px); }
-html.teacher .qz-res td, html.teacher .qz-res th { font-size: 12px; font-weight: 700; vertical-align: top; white-space: nowrap; }
+html.teacher .qz-res td, html.teacher .qz-res th { font-size: 14px; font-weight: 700; vertical-align: top; white-space: nowrap; }
 html.teacher .qz-two { display: flex; gap: 24px; align-items: flex-start; }
 html.teacher .qz-two > .qz-scroll { flex: 0 0 auto; }
 html.teacher .qz-two > .qz-qcol { flex: 1 1 420px; min-width: 0; }
-html.teacher .qz-two .qz-res td, html.teacher .qz-two .qz-res th { font-size: 18px; }
+html.teacher .qz-two .qz-res td, html.teacher .qz-two .qz-res th { font-size: 20px; }
 html.teacher .qz-qlist { width: 100%; }
 html.teacher .qz-qlist td.qz-qtext { text-align: left; white-space: normal; font-weight: 400; }
 html.teacher .qz-qlist th:nth-child(2) { text-align: left; }
 html.teacher .qz-res th.qz-sort button { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; white-space: nowrap; }
 html.teacher .qz-qnum { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
-html.teacher .qz-res td.qz-score { font-size: 20px; }
+html.teacher .qz-res td.qz-score { font-size: 22px; }
 html.teacher .qz-pv.qz-qpop { font-family: "QZ Courier Prime", "Courier Prime", "Courier New", Courier, monospace; font-size: 26px; width: min(1100px, 100%); margin-top: 40px; }
 html.teacher .qz-qpop .pv-note { font-family: system-ui, sans-serif; font-size: 18px; }
 html.teacher .qz-qpop .qp-q { display: flex; gap: 14px; margin-top: 12px; }
@@ -99,14 +99,14 @@ html.teacher .qz-qpop .qp-img { max-width: 100%; max-height: 40vh; margin-bottom
 html.teacher .qz-qpop .qp-rows > div { display: flex; gap: 14px; }
 html.teacher .qz-qpop .qp-right { color: #00A933; font-weight: 700; }
 html.teacher .qz-qpop .qp-other { color: #808080; }
-html.teacher .qz-qnote { margin: 0 0 6px; font-size: 18px; }
+html.teacher .qz-qnote { margin: 0 0 6px; font-size: 20px; }
 html.teacher .qz-res td.qz-written { white-space: pre-wrap; min-width: 160px; max-width: 320px; overflow-wrap: anywhere; }
 html.teacher .qz-res td.qz-ok { color: #1E5E46; }
 html.teacher .qz-res td.qz-part { color: #8A5A00; }
 html.teacher .qz-res td.qz-flag { background: #FDE2E1; color: #B42318; }
 html.teacher .qz-pdf { display: inline-flex; gap: 8px; align-items: center; margin-right: 12px; }
 html.teacher .qz-res td.qz-bad { color: #B42318; }
-html.teacher .qz-res .qz-read { font-size: 12px; color: #555; }
+html.teacher .qz-res .qz-read { font-size: 14px; color: #555; }
 html.teacher .qz-res .qz-btns { display: flex; gap: 4px; margin-top: 3px; }
 html.teacher .qz-res td.qz-going { color: #666666; }
 html.teacher .qz-res th, html.teacher .qz-res td { text-align: center; }
@@ -143,16 +143,16 @@ html.teacher .qz-dot-on { background: #F5C518; }
 html.teacher .qz-dot-go { background: #22A04B; }
 html.teacher .qz-dot-done { background: #2F6FD6; }
 /* tab-away alert: a student left the Class Live tab during an activity (no sound) */
-html.teacher .t-tablog { background: #FFFFFF; color: #000000; border-radius: 12px; padding: 16px 22px 20px; width: min(1000px, 100%); box-sizing: border-box; font: 600 15px/1.4 system-ui, sans-serif; }
-html.teacher .t-tablog h3 { margin: 0; font-size: 20px; color: #000000; text-shadow: none; }
+html.teacher .t-tablog { background: #FFFFFF; color: #000000; border-radius: 12px; padding: 16px 22px 20px; width: min(1000px, 100%); box-sizing: border-box; font: 600 17px/1.4 system-ui, sans-serif; }
+html.teacher .t-tablog h3 { margin: 0; font-size: 22px; color: #000000; text-shadow: none; }
 html.teacher .t-tablog .tl-top { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
 html.teacher .t-tablog table { width: 100%; border-collapse: collapse; }
 html.teacher .t-tablog-back { z-index: 10001; }
-html.teacher .t-tablog th, html.teacher .t-tablog td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #DDDDDD; vertical-align: top; color: #000000; background: #FFFFFF; font-size: 15px; }
+html.teacher .t-tablog th, html.teacher .t-tablog td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #DDDDDD; vertical-align: top; color: #000000; background: #FFFFFF; font-size: 17px; }
 html.teacher .t-tablog th { background: #EEEEEE; font-weight: 700; }
 html.teacher .t-tablog td:not(:last-child), html.teacher .t-tablog th { white-space: nowrap; }
 html.teacher .t-tablog td.tl-away { color: #C62828; font-weight: 700; }
-html.teacher .t-tablog button { font: 700 15px system-ui, sans-serif; padding: 4px 14px; border: 2px solid #000000; border-radius: 8px; background: #FFFFFF; color: #000000; cursor: pointer; }
+html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4px 14px; border: 2px solid #000000; border-radius: 8px; background: #FFFFFF; color: #000000; cursor: pointer; }
 </style>
 </head>
 <body>

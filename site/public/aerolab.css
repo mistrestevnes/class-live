@@ -296,7 +296,7 @@ html.teacher #lvPage .t-roster li.on::before{background:#64B0FF!important}
 html.teacher{--aero-control-h:24px}
 button:not(.cl-canvas *),.aero-btn,.aero-btn-primary{min-height:var(--aero-control-h)!important;padding:2px 12px!important;border-radius:6px!important;font-weight:500!important}
 html.teacher button,html.teacher .aero-btn{padding:1px 9px!important;font-weight:600!important}
-html.teacher #liveView button{font-size:14px!important;min-height:30px!important;padding:2px 12px!important;white-space:nowrap!important}
+html.teacher #liveView button{font-size:16px!important;min-height:30px!important;padding:2px 12px!important;white-space:nowrap!important}
 input:not([type=checkbox]):not([type=radio]):not(.cl-canvas *),select:not(.cl-canvas *){min-height:34px!important;border-radius:6px!important}
 .cl-dt-table td,.cl-dt-table th{padding-top:3px!important;padding-bottom:3px!important}
 .b-pal{align-items:flex-start!important}
