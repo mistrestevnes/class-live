@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Lesson builder</title>
 <link rel="stylesheet" href="app.css?v=73">
-<link rel="stylesheet" href="builder-teacher.css?v=1">
+<link rel="stylesheet" href="builder-teacher.css?v=2">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -43,41 +43,41 @@
   .b-sitem.sel { outline: 3px solid #2BB673; outline-offset: 2px; }
   .b-sitem > .b-sitools { position: absolute; top: -12px; right: -6px; display: none; gap: 2px; z-index: 5; }
   .b-sitem.sel > .b-sitools, .b-sitem:hover > .b-sitools { display: flex; }
-  .b-sitools .t-small { font-size: 12px !important; padding: 1px 6px; min-height: 0; }
+  .b-sitools .t-small { font-size: 14px !important; padding: 1px 6px; min-height: 0; }
   .b-sitem .cl-dt { pointer-events: none; }
   .b-sidetxt { display: block; width: 100%; box-sizing: border-box; border: 0; padding: 0; margin: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; resize: none; overflow: hidden; outline: none; }
   .cl-sidetext:empty::before, .cl-sidetext .cl-text:empty::before { content: ""; display: block; min-height: 1.4em; }
   .b-win { position: fixed; z-index: 20; display: flex; flex-direction: column; padding: 0; max-height: calc(100vh - 150px); box-shadow: 0 8px 28px rgba(0, 0, 0, .4); }
-  .b-win-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; cursor: grab; touch-action: none; user-select: none; font-size: 12px; font-weight: 700; font-family: Helvetica, Arial, sans-serif; }
+  .b-win-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; cursor: grab; touch-action: none; user-select: none; font-size: 14px; font-weight: 700; font-family: Helvetica, Arial, sans-serif; }
   .b-win-head .t-title { flex: 1; }
   .b-win-body { overflow: auto; padding: 4px 12px 12px; }
   .b-win.min .b-win-body { display: none; }
   .b-win.min { width: auto !important; }
   .b-canvas { margin-left: calc(var(--side, 264px) + 8px); }
   .b-side { position: fixed; left: 16px; top: 62px; bottom: 16px; width: var(--side, 264px); z-index: 20; display: flex; flex-direction: column; padding: 8px 10px; box-sizing: border-box; }
-  .b-side-title { font: 700 12px Helvetica, Arial, sans-serif; margin: 0 0 6px; }
+  .b-side-title { font: 700 14px Helvetica, Arial, sans-serif; margin: 0 0 6px; }
   .b-thumbs { list-style: none; margin: 0; padding: 0 4px 0 0; flex: 1 1 0; min-height: 0; overflow-y: auto; }
   .b-thumbs li { margin: 0 0 10px; }
   .b-thumbs button { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; min-height: 0; }
-  .b-thumbs .b-tlabel { display: block; font: 700 12px Helvetica, Arial, sans-serif; margin: 0 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-thumbs .b-tlabel { display: block; font: 700 14px Helvetica, Arial, sans-serif; margin: 0 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .b-thumb { position: relative; width: 100%; aspect-ratio: 1366 / 599; overflow: hidden; border-radius: 4px; outline: 2px solid rgba(0, 0, 0, .2); background: #FFFFFF; }
   .b-thumb > * { pointer-events: none; }
   .b-thumbs button[aria-pressed="true"], .b-thumbs button:hover { background: none !important; color: inherit !important; }
   .b-thumbs button[aria-pressed="true"] .b-thumb { outline: 4px solid #17A673; }
   .b-side-tools { flex: none; border-top: 1px solid rgba(0, 0, 0, .15); padding-top: 8px; max-height: 45%; overflow-y: auto; }
   .b-side .cl-field { display: block; margin-bottom: 8px; }
-  .b-side .cl-field span { font-size: 12px; font-weight: 700; display: block; margin-bottom: 2px; }
-  .b-side h3 { font-size: 13px; }
+  .b-side .cl-field span { font-size: 14px; font-weight: 700; display: block; margin-bottom: 2px; }
+  .b-side h3 { font-size: 15px; }
   .b-pal { display: flex; flex-direction: column; gap: 4px; }
-  .b-pal button, html.teacher .b-pal .t-pal { font-size: 12px !important; padding: 3px 8px !important; min-height: 0 !important; text-align: left; }
+  .b-pal button, html.teacher .b-pal .t-pal { font-size: 14px !important; padding: 3px 8px !important; min-height: 0 !important; text-align: left; }
   #winTools.b-adding { width: auto; }
   #winTools { right: 36px; top: 96px; width: 290px; }
   .b-win .t-pages { margin-bottom: 8px; }
-  .b-win .t-pages button { padding: 4px 8px; font-size: 12px; }
-  .b-win .t-pages button .t-num { width: 24px; height: 24px; font-size: 12px; }
+  .b-win .t-pages button { padding: 4px 8px; font-size: 14px; }
+  .b-win .t-pages button .t-num { width: 24px; height: 24px; font-size: 14px; }
   .b-win .cl-field { display: block; margin-bottom: 10px; }
-  .b-win .cl-field span { font-size: 12px; font-weight: 700; display: block; margin-bottom: 2px; }
-  .b-win h3 { font-size: 13px; }
+  .b-win .cl-field span { font-size: 14px; font-weight: 700; display: block; margin-bottom: 2px; }
+  .b-win h3 { font-size: 15px; }
   .b-win .t-block-head { margin-bottom: 8px; }
   #bPreview { position: fixed; inset: 0; z-index: 50; background: #0b1a14; display: flex; flex-direction: column; }
   #bPreview .aero-bar { margin: 8px 12px; flex: none; gap: 10px; }
@@ -137,7 +137,7 @@
   #pvQ button, #pvS button { padding: 2px 10px; }
   #pvS button[aria-pressed="true"] { background: var(--aero-emerald, #1f6b4f); color: #fff; }
   .b-states { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .b-states button { padding: 3px 10px; font-size: 12px; min-height: 0; }
+  .b-states button { padding: 3px 10px; font-size: 14px; min-height: 0; }
   .b-states button[aria-pressed="true"] { background: var(--aero-emerald, #1f6b4f); color: #fff; }
   .t-cb.t-off > .t-body { opacity: .28; }
   .t-qtag { position: absolute; left: calc(10px * var(--is, 1.6)); bottom: calc(8px * var(--is, 1.6)); z-index: 7; padding: calc(3px * var(--is, 1.6)) calc(10px * var(--is, 1.6)); border-radius: calc(5px * var(--is, 1.6)); font: 700 calc(15px * var(--is, 1.6)) Helvetica, Arial, sans-serif; color: #FFFFFF; background: #2B6DE0; pointer-events: none; white-space: nowrap; }
@@ -146,7 +146,7 @@
   .b-statelist { margin: 0 0 10px; }
   .b-staterow { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   .b-staterow input[type=text] { flex: 1; min-width: 0; }
-  .b-checks label { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+  .b-checks label { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; margin-bottom: 4px; }
   .b-checks input { width: 18px; height: 18px; }
   #pvQ button[aria-pressed="true"] { background: var(--aero-emerald, #1f6b4f); color: #fff; }
   #bTools .t-small[aria-pressed="true"] { background: var(--aero-emerald, #1f6b4f); color: #fff; }
