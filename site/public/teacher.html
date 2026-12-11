@@ -3253,17 +3253,24 @@ function drawPeer(g, view) {
 }
 const gcLive = () => (tstate && tstate.live && tstate.live.gc) || null;
 const gcWho = (c) => shortName(names[c]) || c;
+let levels = {};   // login code -> "A", "B" or "C" (teacher only)
+async function loadLevels() {
+  try { levels = {}; for (const p of (await tapi("/api/roster")).periods || []) for (const s of p.students) if (s.level) levels[s.code] = s.level; } catch {}
+}
 function gcMakeGroups(codes, per) {
   const shuf = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  const list = shuf(codes.slice());
+  // mixed levels: students sorted A, B, C (unleveled last, each level shuffled) and dealt round the groups, so every group gets a spread
+  const rank = (c) => ({ A: 0, B: 1, C: 2 }[levels[c]] ?? 3);
+  const list = shuf(codes.slice()).sort((a, b) => rank(a) - rank(b));
   const k = Math.max(1, Math.round(list.length / (per || 3.5)));
   const order = shuf(Array.from({ length: k }, (_, i) => i + 1));   // which group gets the first of each deal is mixed up
   const groups = {};
   list.forEach((c, i) => { groups[c] = order[i % k]; });
   return groups;
 }
-function gcOpen(pre) {
+async function gcOpen(pre) {
   if (!tstate || !tstate.live) return;
+  if (!gcLive()) await loadLevels();
   if (gcLive()) { gcShow = true; gcKey = ""; return renderGcT(); }
   if (pre && pre.blockId) gcDraft = null;   // started from a lesson question: its own prompt and times
   if (!gcDraft) {
@@ -3301,7 +3308,7 @@ function gcDrawSetup() {
   const memberBox = (n) => {
     const mem = d.codes.filter((c) => d.groups[c] === n);
     return el("div", { class: "t-gccard" }, el("h3", { text: "Group " + n + " · " + mem.length }),
-      ...mem.map((c) => el("div", { class: "t-gcmem" }, el("span", { text: gcWho(c) }),
+      ...mem.map((c) => el("div", { class: "t-gcmem" }, el("span", { text: gcWho(c) + (levels[c] ? " · " + levels[c] : "") }),
         el("select", { "aria-label": "Move " + gcWho(c), onchange: (e) => { d.groups[c] = Number(e.target.value); gcDrawSetup(); } },
           ...Array.from({ length: nG }, (_, i) => el("option", { value: String(i + 1), text: "Group " + (i + 1), selected: i + 1 === n }))))));
   };
@@ -3502,7 +3509,7 @@ async function showStudents() {
   stMsg(""); drawNamesNote();
   try {
     const r = await tapi("/api/roster");
-    stDraft = r.periods.map((p) => ({ id: p.id, name: p.name, text: p.students.map((s) => s.code || "").filter(Boolean).join("\n"), count: p.students.length }));
+    stDraft = r.periods.map((p) => ({ id: p.id, name: p.name, text: p.students.map((s) => s.code || "").filter(Boolean).join("\n"), count: p.students.length, saved: p.students.filter((s) => s.code).map((s) => ({ code: s.code, level: s.level || "" })) }));
   } catch (e) { stMsg(e.message); stDraft = []; }
   if (!stDraft.length) stDraft.push({ name: "", text: "", count: 0 });
   drawClasses();
@@ -3512,6 +3519,12 @@ function drawClasses() {
     el("input", { type: "text", value: p.name, placeholder: "Class name, like 5th Block", "aria-label": "Class name", oninput: (e) => (p.name = e.target.value) }),
     el("textarea", { value: p.text, placeholder: "Login codes, one per line", "aria-label": "Login codes", oninput: (e) => (p.text = e.target.value) }),
     el("div", { class: "aero-muted", text: p.count + (p.count === 1 ? " student saved" : " students saved") }),
+    (p.saved || []).length ? el("details", { class: "st-lv" }, el("summary", { text: "Levels" }),
+      ...p.saved.map((s) => el("div", { class: "t-row", style: "gap:6px;align-items:center" }, el("span", { style: "flex:1", title: s.code, text: lastFirst(names[s.code]) || s.code }),
+        el("select", { style: "width:auto;flex:none", "aria-label": "Level for " + (lastFirst(names[s.code]) || s.code), onchange: async (e) => {
+          s.level = e.target.value;
+          try { await tapi("/api/levels", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ levels: { [s.code]: s.level } }) }); stMsg("Level saved."); } catch (er) { stMsg(er.message); } } },
+          ...[["", "No level"], ["A", "A"], ["B", "B"], ["C", "C"]].map(([v, l]) => el("option", { value: v, text: l, selected: s.level === v })))))) : null,
     el("div", { class: "t-row" },
       el("button", { class: "aero-btn-primary", text: "Print logins", onclick: () => printLogins(p) }),
       el("button", { text: "Remove this class", onclick: () => { stDraft.splice(i, 1); drawClasses(); stMsg("Click Save to remove it for good."); } })))));

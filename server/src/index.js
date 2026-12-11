@@ -711,6 +711,7 @@ export class Classroom extends DurableObject {
       }
       if (p === "/api/roster" && m === "GET") return json(this.roster);
       if (p === "/api/roster" && m === "POST") return this.saveRoster(await request.json());
+      if (p === "/api/levels" && m === "POST") return this.saveLevels(await request.json());
       if (p === "/api/signout-all" && m === "POST") {
         this.stokens = {};
         await this.ctx.storage.put("stokens", {});
@@ -3179,6 +3180,17 @@ export class Classroom extends DurableObject {
     return json({ token, name: st.name });
   }
 
+  // Student levels (A, B or C), set by the teacher and used only to mix levels in groups. "" clears a level.
+  async saveLevels(b) {
+    const lv = b && typeof b.levels === "object" && b.levels ? b.levels : {};
+    for (const pd of this.roster.periods) for (const st of pd.students) {
+      if (!Object.prototype.hasOwnProperty.call(lv, st.code)) continue;
+      const v = String(lv[st.code] || "").toUpperCase();
+      if (v === "A" || v === "B" || v === "C") st.level = v; else delete st.level;
+    }
+    await this.ctx.storage.put("roster", this.roster);
+    return json({ ok: true });
+  }
   async saveRoster({ periods }) {
     if (!Array.isArray(periods)) return json({ error: "No class periods sent." }, 400);
     const out = [];
