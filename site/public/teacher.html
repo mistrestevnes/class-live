@@ -4047,6 +4047,17 @@ function qzEditor(z, copyOf) {
     source = "";
     await loadHtml(await f.text());
   } }));
+  // a new free body diagram question at the end of the box: its number goes in, ready for the question text, and its drawing space opens below
+  const addFbd = el("button", { class: "t-small", type: "button", text: "Add free body diagram question", onclick: () => {
+    const p = qzParse(paste.value), n = p.qs.length;
+    let t = paste.value.replace(/\s+$/, "");
+    if (!t) t = "Title: ";
+    paste.value = t + "\n\n" + (n + 1) + ". ";
+    qzt.fbd[n] = { forces: [], boxes: [], arrows: [] }; qzt.limits[n] = 0;
+    growBox(paste); drawPreview();
+    paste.focus(); paste.setSelectionRange(paste.value.length, paste.value.length);
+    const last = preview.querySelectorAll(".qz-pq"); if (last.length) last[last.length - 1].scrollIntoView({ block: "nearest" });
+  } });
   const assign = el("div", { class: "qz-assign" }, ...qzt.periods.map((pd) => {
     const all = el("input", { type: "checkbox", checked: blocks.has(pd.id), onchange: (e) => { if (e.target.checked) blocks.add(pd.id); else blocks.delete(pd.id); } });
     const picked = pd.students.filter((s) => studs.has(s.code)).length;
@@ -4077,7 +4088,7 @@ function qzEditor(z, copyOf) {
       el("div", { class: "qz-left" },
         el("h3", { text: z ? "Edit " + z.title : copyOf ? "Copy " + copyOf.title + " to another class" : "New quiz" }),
         el("p", { class: "t-hint", text: "Paste the quiz. First line: Title: then the name. Optional Instructions: line. Each question starts with its number (1.). Multiple choice: lines A. B. C. ... and Answer: with the letter (choose all that apply: tick its box and give every right letter, like Answer: A, C). Typed number: Answer: with the number, Unit: if it has one, and Directions: (like north, south) if students pick a direction; then Answer: ends with the direction, like 12 north. No Answer: line means a written answer. Free body diagram: no Answer: line, then tick Free body diagram under the question and draw the answer there." }),
-        el("div", { class: "qz-import" }, importer), paste,
+        el("div", { class: "qz-import" }, importer, " ", addFbd), paste,
         el("div", { class: "qz-settings" },
           el("label", {}, "Attempts ", attempts),
           el("label", {}, "Time limit ", minutes, " minutes (blank: no limit)")),
