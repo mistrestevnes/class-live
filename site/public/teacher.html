@@ -441,7 +441,7 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
 </section>
 
 <div class="aero-panel t-gcov" id="gcOv" hidden></div>
-<script src="common.js?v=68"></script>
+<script src="common.js?v=69"></script>
 <script src="trivia-starter.js?v=1"></script>
 <script src="fbd.js?v=2"></script>
 <script>
@@ -3996,18 +3996,6 @@ function qzLimitPick(i, redraw) {
 function qzFbdPick(i, redraw) {
   return el("label", { class: "qz-chk qz-multi" }, el("input", { type: "checkbox", checked: !!qzt.fbd[i], onchange: (e) => {
     qzt.fbd[i] = e.target.checked ? { forces: [], boxes: [], arrows: [] } : null; if (e.target.checked) { qzt.limits[i] = 0; qzt.blank[i] = null; } redraw(); } }), " Free body diagram");
-}
-// a fill in the blank question shows its box inside the sentence, where the teacher put the blank (____)
-function blankInline(node, box) {
-  const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-  for (let t; (t = w.nextNode()); ) {
-    const m = /_{3,}/.exec(t.nodeValue);
-    if (!m) continue;
-    const rest = t.splitText(m.index); rest.nodeValue = rest.nodeValue.slice(m[0].length);
-    t.parentNode.insertBefore(box, rest);
-    return true;
-  }
-  return false;
 }
 // a written question's "Fill in the blank" option: ticked, the teacher types the correct answer(s) below it (more than one = accepted alternates)
 // The teacher types the whole sentence with the answer in it, then clicks the answer's word(s) and presses "Make this the blank":

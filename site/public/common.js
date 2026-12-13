@@ -1106,3 +1106,15 @@ function dtDraw(host, o) {
   }
   host.replaceChildren(svg);
 }
+// a fill in the blank question (quiz or lesson) shows its box inside the sentence, where the teacher put the blank (____)
+function blankInline(node, box) {
+  const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  for (let t; (t = w.nextNode()); ) {
+    const m = /_{3,}/.exec(t.nodeValue);
+    if (!m) continue;
+    const rest = t.splitText(m.index); rest.nodeValue = rest.nodeValue.slice(m[0].length);
+    t.parentNode.insertBefore(box, rest);
+    return true;
+  }
+  return false;
+}

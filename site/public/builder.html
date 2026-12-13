@@ -212,7 +212,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=68"></script>
+<script src="common.js?v=69"></script>
 <script src="fbd.js?v=2"></script>
 <script src="rte.js?v=1"></script>
 <script>
@@ -1159,6 +1159,40 @@ function stepField(b) {
     row("para", "One paragraph at a time", "Everything between two blank lines is one step; a list shows together."),
     n ? el("p", { class: "t-hint", text: "This box has " + n + (n === 1 ? " step" : " steps") + ". In the Control room, Next shows the next one and Back hides the last. Students and the TV see only what you have shown. The page here shows all of the text so you can edit it." }) : null);
 }
+// fill in the blank (a lesson question): the teacher types the whole sentence in the question, clicks the answer word(s), and presses
+// "Make this the blank": the words become _____ in the question and the first accepted answer. (Typing _____ and the answer also works.)
+let blankSel = null; // { id, r: [first, last] } the words clicked in the selected question (positions in the question's word list)
+function blankTools(b) {
+  const prompt = String(b.prompt || ""), toks = prompt.split(/(\s+)/), has = /_{3,}/.test(prompt);
+  const sel = blankSel && blankSel.id === b.id ? blankSel.r : null, ans = b.blank || [""];
+  const wordAt = [];
+  toks.forEach((t, i) => { if (t && !/^\s+$/.test(t)) wordAt.push(i); });
+  const pick = (k) => { // the first click picks a word, a second click takes in the words between, a click on the same word clears it
+    if (sel && sel[0] === sel[1] && sel[0] === k) blankSel = null;
+    else if (sel && sel[0] === sel[1]) blankSel = { id: b.id, r: [Math.min(sel[0], k), Math.max(sel[0], k)] };
+    else blankSel = { id: b.id, r: [k, k] };
+    renderTools();
+  };
+  const make = () => {
+    const a = wordAt[sel[0]], z = wordAt[sel[1]];
+    const pre = toks[a].match(/^[("'“‘*]*/)[0], post = toks[z].match(/[.,;:!?)"'”’*]*$/)[0];
+    const text = toks.slice(a, z + 1).join("").slice(pre.length);
+    const ansText = text.slice(0, text.length - post.length).replace(/\*/g, "").replace(/\s+/g, " ").trim();
+    b.prompt = toks.slice(0, a).join("") + pre + "_____" + post + toks.slice(z + 1).join("");
+    if (ans.length === 1 && !ans[0].trim()) ans[0] = ansText; else if (!ans.some((v) => v.trim().toLowerCase() === ansText.toLowerCase())) ans.unshift(ansText);
+    b.blank = ans; blankSel = null; changed(); renderStage(); renderTools();
+  };
+  return el("div", { class: "cl-field" },
+    has ? el("p", { class: "t-hint", text: "The blank is where the _____ is in the question. Students type their answer in a box there." })
+      : el("div", {}, el("p", { class: "t-hint", text: "Type the whole sentence in the question. Then click the word students fill in (click a second word to take in several words) and press Make this the blank. Or type _____ in the question where the blank goes." }),
+        el("div", {}, ...wordAt.map((i, k) => el("button", { type: "button", class: "t-small", style: sel && k >= sel[0] && k <= sel[1] ? "background:#ffe58a" : "", text: toks[i].replace(/\*/g, ""), onclick: () => pick(k) }))),
+        sel ? el("button", { type: "button", text: "Make this the blank", onclick: make }) : null),
+    el("span", { text: "Correct answer for the blank. Add another line for each other answer that is also right (spelling variants, synonyms). Capitals and end punctuation don't matter." }),
+    ...ans.map((v, k) => el("div", { class: "t-row" },
+      el("input", { type: "text", maxLength: 80, "aria-label": "Correct answer " + (k + 1), value: v, oninput: (e) => { b.blank[k] = e.target.value; changed(); } }),
+      ans.length > 1 ? el("button", { type: "button", text: "Remove", onclick: () => { b.blank.splice(k, 1); changed(); renderTools(); } }) : null)),
+    ans.length < 12 ? el("button", { type: "button", text: "Add another accepted answer", onclick: () => { b.blank.push(""); changed(); renderTools(); } }) : null);
+}
 function renderTools() {
   RTE.hook(null);
   requestAnimationFrame(fitCanvas);
@@ -1291,11 +1325,7 @@ function renderTools() {
       b.kind === "gc" ? null : el("label", { class: "cl-field" }, el("span", { text: "Time (minutes)" }),
         el("input", { type: "number", min: "0.5", max: "60", step: "0.5", value: b.min || 3, style: "width:90px",
           oninput: (e) => { b.min = Math.max(0.5, Math.min(60, Number(e.target.value) || 3)); changed(); } })),
-      b.kind === "blank" ? el("div", { class: "cl-field" }, el("span", { text: "Correct answer for the blank. Add another line for each other answer that is also right." }),
-        ...(b.blank || [""]).map((v, k) => el("div", { class: "t-row" },
-          el("input", { type: "text", maxLength: 80, "aria-label": "Correct answer " + (k + 1), value: v, oninput: (e) => { b.blank[k] = e.target.value; changed(); } }),
-          (b.blank || []).length > 1 ? el("button", { type: "button", text: "Remove", onclick: () => { b.blank.splice(k, 1); changed(); renderTools(); } }) : null)),
-        (b.blank || []).length < 12 ? el("button", { type: "button", text: "Add another accepted answer", onclick: () => { b.blank.push(""); changed(); renderTools(); } }) : null) : null,
+      b.kind === "blank" ? blankTools(b) : null,
       b.kind === "gc" || b.kind === "mc" || b.kind === "fbd" || b.kind === "blank" ? null : el("div", { class: "cl-field b-checks" }, el("span", { text: "Character limit" }),
         el("label", {}, el("input", { type: "checkbox", checked: !!b.charLimit, onchange: (e) => { if (e.target.checked) b.charLimit = 250; else delete b.charLimit; changed(); if (pvOn) pvRender(); renderTools(); } }),
           el("span", { style: "display:inline;margin:0", text: "Limit how many characters students can type" })),

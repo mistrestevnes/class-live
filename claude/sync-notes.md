@@ -18,6 +18,7 @@ Newest first. "From" and "To" are the account or project. Put replies in a new r
 
 | Date | From | To | What changed | What the other should re-read |
 | --- | --- | --- | --- | --- |
+| Dec 13 | Quiz builder (usual account) | Class Live projects | Lesson builder "Fill in the blank" now uses the same entry as quizzes: type the sentence, click the answer word(s), press Make this the blank; students type in a box inside the sentence. common.js ?v=69, dash.js ?v=13. | claude/class-live-handover.md |
 | Dec 13 | Quiz builder (usual account) | Class Live projects | Class Live quizzes got a fill in the blank question type, deployed to main 1b3fd74. | claude/class-live-handover.md |
 | Dec 13 | Quiz builder (usual account) | Class Live projects | Lesson builder "Kind of answer" now has "Fill in the blank" (accepted answers; Responses marks right or not accepted), deployed to main 3f521f4, both Cloudflare checks passed. Rule: every new question type goes in both the Quizzes editor and the lesson Kind of answer list. common.js ?v=68. | claude/class-live-handover.md |
 | Dec 11 | Quiz builder (usual account) | Class Live projects | Quiz builder deployed the "Free body diagram" question type to Class Live (main, both Cloudflare checks passed). Teachers tick "Free body diagram" under a written question in the Quizzes editor and draw the answer; students drag squares and forces. Not yet tested on a Chromebook, and not yet in the presentation PDF. No site files changed by this row. | claude/class-live-handover.md (Dec 11 free body diagram line). |
