@@ -179,7 +179,7 @@
     <button class="aero-btn-primary" id="askBackBtn">Back to the question</button>
   </div>
 
-<script src="common.js?v=67"></script>
+<script src="common.js?v=68"></script>
 <script src="fbd.js?v=2"></script>
 <script src="dash.js?v=11"></script>
 <script src="notice.js?v=2"></script>
@@ -1725,7 +1725,7 @@ function selfBuild() {
   if (open) {
     const m = mine(open), now = Date.now();
     ask = { id: "self_" + open.id, prompt: open.prompt || "", endsAt: now + 31536000000, startedAt: now, part: 1, parts: 1, allowSim: true, imageId: "", sim: "",
-      limit: open.kind !== "mc" && open.kind !== "fbd" && open.charLimit > 0 ? open.charLimit : 0, ...(open.kind === "fbd" ? { fbd: FBD.starter(open.fbd || { forces: [], boxes: [], arrows: [] }) } : {}), blockId: open.id, pageId: pg.id, options: open.kind === "mc" ? (open.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: m.text || "", done: !!m.done, paused: false, pausedAt: 0 };
+      limit: open.kind === "blank" ? 80 : open.kind !== "mc" && open.kind !== "fbd" && open.charLimit > 0 ? open.charLimit : 0, ...(open.kind === "fbd" ? { fbd: FBD.starter(open.fbd || { forces: [], boxes: [], arrows: [] }) } : {}), blockId: open.id, pageId: pg.id, options: open.kind === "mc" ? (open.options || []).filter((o) => String(o).trim()) : [], round: 1, mine: m.text || "", done: !!m.done, paused: false, pausedAt: 0 };
   }
   return { live: true, sessionId: "self" + SP.id, title: SP.title, unlocked: st.pi, from: 0, total: SP.pages.length, pages: SP.pages, myVotes: {}, closed: {}, goto: null,
     stateOf: { [pg.id]: st.sid }, staged: null, now: Date.now(), paused: false, qpaused: false, ask, show: null, signedIn: true, me: "", spMine: {}, tblMine: SP.prog.tbl,

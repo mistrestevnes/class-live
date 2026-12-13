@@ -520,6 +520,7 @@ function questionCard(b, qn) {
   const box = el("section", { class: "aero-panel cl-cover-box cl-inline cl-qcard" },
         el("div", { class: "cl-ask-prompt" }, formatText(b.prompt || "(No question typed yet)")),
     mc.length ? markPics(el("div", { class: "cl-options" }, ...mc.map((o, i) => el("div", { class: "cl-option" }, el("span", { class: "cl-letter", text: LETTERS[i] }), optBody(o)))), mc)
+      : b.kind === "blank" ? el("input", { type: "text", "aria-label": "Your answer", disabled: true, style: "width:60%" })
       : b.kind === "fbd" && typeof FBD !== "undefined" ? FBD.make({ mode: "view", diagram: b.fbd || { forces: [], boxes: [], arrows: [] } })
       : el("textarea", { rows: 6, "aria-label": "Your answer", disabled: true }),
     el("div", { class: "cl-ask-foot" }, el("span", { class: "aero-muted" }), mc.length ? null : el("button", { class: "aero-btn-primary", text: "Submit", disabled: true })));
@@ -574,6 +575,13 @@ function pageStates(page) { return Array.isArray(page.states) && page.states.len
 function stepName(x, i) { return x && x.name && !/^(State|Page) \d+$/.test(x.name) ? x.name : "Page " + (i + 1); }
 // a state the teacher greyed out (off) is never shown to students: they get the first state that is on
 function stateOfPage(page, wanted) { const all = pageStates(page), on = all.filter((x) => !x.off), st = on.length ? on : all; return st.some((x) => x.id === wanted) ? wanted : st[0].id; }
+// fill in the blank (a lesson question of kind "blank"): does a typed answer match one of the teacher's accepted answers? (capitals, extra spaces and end punctuation ignored; numbers by value)
+function blankOk(accepted, text) {
+  const norm = (s) => String(s == null ? "" : s).normalize("NFKC").toLowerCase().replace(/\s+/g, " ").replace(/^[\s.,;:!?"'()]+|[\s.,;:!?"'()]+$/g, "");
+  const num = (v) => (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(v.replace(/,/g, "")) ? Number(v.replace(/,/g, "")) : null);
+  const t = norm(text);
+  return !!t && (accepted || []).some((k) => { const n = norm(k); return !!n && (n === t || (num(n) !== null && num(n) === num(t))); });
+}
 function blockShowsIn(b, sid) { return !Array.isArray(b.states) || !b.states.length || b.states.includes(sid); }
 function blockLockedIn(b, sid) { return Array.isArray(b.lock) && b.lock.includes(sid); }
 const stateAttrs = (b) => ({ "data-bs": Array.isArray(b.states) ? b.states.join(",") : "", "data-lk": Array.isArray(b.lock) ? b.lock.join(",") : "" });
