@@ -193,7 +193,16 @@ function quizKeyText(x) {
   if (x.type === "mc" && x.multi) return x.answer.map((k) => QUIZ_LETTERS[k] + ". " + x.choices[k]).join("; ");
   if (x.type === "mc") return QUIZ_LETTERS[x.answer] + ". " + x.choices[x.answer];
   if (x.type === "num") return [x.answer, x.unit, x.dir].filter((v) => v !== "" && v != null).join(" ");
+  if (x.type === "blank") return x.answers.join(" or ");
   return "";
+}
+// ---- fill in the blank (type "blank"): x.answers = the accepted answers; a typed answer counts if it matches one, ignoring capitals, extra spaces and end punctuation
+const blankNorm = (s) => String(s == null ? "" : s).normalize("NFKC").toLowerCase().replace(/\s+/g, " ").replace(/^[\s.,;:!?"'()]+|[\s.,;:!?"'()]+$/g, "");
+function blankMark(x, a) {
+  const t = blankNorm(a);
+  if (!t) return false;
+  const num = (v) => (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(v.replace(/,/g, "")) ? Number(v.replace(/,/g, "")) : null);
+  return x.answers.some((k) => { const n = blankNorm(k); return n === t || (num(n) !== null && num(n) === num(t)); });
 }
 // ---- free body diagram questions (type "fbd"; the drawing itself is in site/public/fbd.js)
 // x.fbd = { forces: [...], boxes: [{ id, x, y, given }], arrows: [{ box, side, force, value, given, valueGiven }] } (the whole answer; given = students see it)
@@ -2722,6 +2731,11 @@ export class Classroom extends DurableObject {
         const dir = dirs.length ? String(r.dir || "").trim() : "";
         if (dirs.length && !dirs.includes(dir)) return err(n + "its answer needs one of its directions.");
         qs.push({ type: "num", prompt, answer, unit: String(r.unit || "").trim().slice(0, 40), ...(dirs.length ? { dirs, dir } : {}), imageId });
+      } else if (r.type === "blank") { // fill in the blank: one or more accepted answers
+        const answers = [...new Set((Array.isArray(r.answers) ? r.answers : []).map((v) => String(v || "").trim().slice(0, 80)).filter(Boolean))];
+        if (!answers.length) return err(n + "it needs at least one correct answer for the blank.");
+        if (answers.length > 12) return err(n + "give at most 12 accepted answers.");
+        qs.push({ type: "blank", prompt, answers, imageId });
       } else if (r.type === "fbd") { // free body diagram: the teacher's drawing is the key; the parts marked given are shown to students
         const d = fbdClean(r.fbd);
         if (d.error) return err(n + d.error);
@@ -2849,6 +2863,7 @@ export class Classroom extends DurableObject {
       return f >= 1 ? true : f <= 0 ? false : Math.round(f * 100) / 100;
     }
     if (x.type === "fbd") return fbdMark(x, a);
+    if (x.type === "blank") return blankMark(x, a);
     if (x.type === "mc") return a !== "" && Number(a) === x.answer;
     if (x.type === "num") {
       if (v < 2) { // an older attempt: "<number>|<direction>", the unit was shown beside the box

@@ -365,6 +365,10 @@ function quizDraw() {
   } else if (x.type === "fbd") {
     // a free body diagram (fbd.js): squares and force arrows; the answer is the drawing as JSON text
     ans = FBD.make({ mode: "student", starter: x.fbd, answer: answers[i], onChange: (t) => qzType(qzQuiz(q.id), i, t) });
+  } else if (x.type === "blank") {
+    // fill in the blank: one underline box; the answer is the typed text
+    ans = el("div", { class: "qz-numrow" }, el("input", { type: "text", autocomplete: "off", spellcheck: false, maxLength: 80, class: "qz-num", "aria-label": "Fill in the blank", value: answers[i],
+      oninput: (e) => qzType(qzQuiz(q.id), i, e.target.value) }));
   } else if (x.type === "mc") {
     ans = el("div", { class: "qz-choices", role: "radiogroup" }, ...x.choices.map((c, k) => el("label", { class: "qz-choice" },
       el("input", { type: "radio", name: "qz" + i, value: String(k), checked: answers[i] === String(k), onchange: () => qzType(qzQuiz(q.id), i, String(k)) }),
