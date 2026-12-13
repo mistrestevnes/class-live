@@ -76,6 +76,8 @@ html.teacher .qz-pright { color: #1E5E46; text-decoration: underline; }
 html.teacher .qz-pic { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 html.teacher .qz-limit { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 html.teacher .qz-multi { margin-top: 4px; }
+html.teacher .qz-bpick button { margin: 2px; }
+html.teacher .qz-bpick .qz-bon { background: #ffe58a; }
 html.teacher .qz-pic img { max-width: 240px; max-height: 120px; border: 1px solid var(--aero-line); }
 html.teacher .qz-file { display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--aero-line); border-radius: 6px; background: #FFFFFF; }
 html.teacher .qz-rhead { display: flex; align-items: center; gap: 6px; }
@@ -3958,20 +3960,21 @@ function qzPreview(z) {
     else if (x.type === "num") ans = el("div", { class: "pv-num" }, el("input", { type: "text", "aria-label": "Your answer", autocomplete: "off" }), ...(x.unit ? [el("span", { text: x.unit })] : []),
       ...(x.dirs || []).map((d) => el("label", { style: "margin:0 0 0 12px" }, el("input", { type: "radio", name: "pvd" + pos }), el("span", { text: d }))));
     else if (x.type === "fbd") ans = FBD.make({ mode: "student", starter: FBD.starter(x.fbd), answer: "" });
-    else if (x.type === "blank") ans = el("div", { class: "pv-num" }, el("input", { type: "text", "aria-label": "Fill in the blank", autocomplete: "off" }));
+    else if (x.type === "blank") ans = el("input", { type: "text", "aria-label": "Fill in the blank", autocomplete: "off", style: "width:12em;margin:0 4px;font:inherit;border:0;border-bottom:2px solid #333" });
     else if (x.limit) {
       const count = el("div", { class: "pv-count" }), box = el("textarea", { "aria-label": "Your answer", maxLength: x.limit });
       const tally = () => { count.textContent = box.value.length + " / " + x.limit + " characters"; count.classList.toggle("full", box.value.length >= x.limit); };
       box.oninput = tally; tally();
       ans = el("div", {}, box, count);
     } else ans = el("textarea", { "aria-label": "Your answer" });
+    const ptext = formatText(x.prompt), inl = x.type === "blank" && blankInline(ptext, ans);
     panel.replaceChildren(
       el("div", { class: "pv-top" }, el("h3", { text: z.title }), el("span", { class: "pv-note", text: "Preview. Nothing is saved." }), el("span", { style: "flex:1" }),
         el("button", { class: "pv-close", text: "Close", onclick: () => back.remove() })),
       ...(z.intro ? [el("div", { style: "font-size:19px" }, formatText(z.intro))] : []),
       el("div", { class: "pv-strip" }, ...z.qs.map((_, i) => el("button", { class: i === pos ? "cur" : "", text: String(i + 1), onclick: () => { pos = i; draw(); } }))),
-      el("div", { class: "pv-prompt" }, el("b", { text: (pos + 1) + "." }), el("div", {}, formatText(x.prompt))),
-      ...(x.imageId ? [el("img", { src: "/img/" + x.imageId, alt: "" })] : []), ans,
+      el("div", { class: "pv-prompt" }, el("b", { text: (pos + 1) + "." }), el("div", {}, ptext)),
+      ...(x.imageId ? [el("img", { src: "/img/" + x.imageId, alt: "" })] : []), inl ? null : ans,
       el("div", { class: "pv-end" },
         ...(pos > 0 ? [el("button", { text: "Back", onclick: () => { pos--; draw(); } })] : []),
         ...(pos < n - 1 ? [el("button", { text: "Next", onclick: () => { pos++; draw(); } })] : [])));
@@ -3994,13 +3997,45 @@ function qzFbdPick(i, redraw) {
   return el("label", { class: "qz-chk qz-multi" }, el("input", { type: "checkbox", checked: !!qzt.fbd[i], onchange: (e) => {
     qzt.fbd[i] = e.target.checked ? { forces: [], boxes: [], arrows: [] } : null; if (e.target.checked) { qzt.limits[i] = 0; qzt.blank[i] = null; } redraw(); } }), " Free body diagram");
 }
+// a fill in the blank question shows its box inside the sentence, where the teacher put the blank (____)
+function blankInline(node, box) {
+  const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  for (let t; (t = w.nextNode()); ) {
+    const m = /_{3,}/.exec(t.nodeValue);
+    if (!m) continue;
+    const rest = t.splitText(m.index); rest.nodeValue = rest.nodeValue.slice(m[0].length);
+    t.parentNode.insertBefore(box, rest);
+    return true;
+  }
+  return false;
+}
 // a written question's "Fill in the blank" option: ticked, the teacher types the correct answer(s) below it (more than one = accepted alternates)
-function qzBlankPick(i, redraw) {
+// The teacher types the whole sentence with the answer in it, then clicks the answer's word(s) and presses "Make this the blank":
+// the words become ____ in the question and the first correct answer. (Typing ____ in the sentence and the answer below also works.)
+function qzBlankPick(i, redraw, q, setPrompt) {
   const a = qzt.blank[i];
+  const hasBlank = /_{3,}/.test(q.prompt), words = q.prompt.split(/\s+/).filter(Boolean);
+  const sel = qzt.blankSel[i] || null; // [first, last] word picked
+  const strip = (w) => w.replace(/^[("'“‘]+|[.,;:!?)"'”’]+$/g, "");
+  const picker = a && !hasBlank ? el("div", { class: "qz-bpick" },
+    el("div", { class: "t-hint", text: "Click the word students fill in (click a second word to take in several), then press Make this the blank. Or type ____ in the question where the blank goes." }),
+    el("div", {}, ...words.map((w, k) => el("button", { type: "button", class: "t-small" + (sel && k >= sel[0] && k <= sel[1] ? " qz-bon" : ""), text: w, onclick: () => {
+      qzt.blankSel[i] = !sel || sel[0] !== sel[1] || k === sel[0] ? [k, k] : [Math.min(sel[0], k), Math.max(sel[0], k)];
+      if (sel && sel[0] === k && sel[1] === k) qzt.blankSel[i] = null;
+      redraw(); } }))),
+    sel ? el("button", { class: "t-small", type: "button", text: "Make this the blank", onclick: () => {
+      const first = words[sel[0]], last = words[sel[1]];
+      const pre = first.match(/^[("'“‘]*/)[0], post = last.match(/[.,;:!?)"'”’]*$/)[0];
+      const ansText = sel[0] === sel[1] ? strip(first) : [first.slice(pre.length), ...words.slice(sel[0] + 1, sel[1]), last.slice(0, last.length - post.length)].join(" ");
+      const np = [...words.slice(0, sel[0]), pre + "_____" + post, ...words.slice(sel[1] + 1)].join(" ");
+      if (!setPrompt(q.prompt, np)) return alert("That question couldn't be changed here. Type ____ where the blank goes instead.");
+      qzt.blankSel[i] = null;
+      if (a.length === 1 && !a[0].trim()) a[0] = ansText; else if (!a.some((v) => v.trim().toLowerCase() === ansText.toLowerCase())) a.unshift(ansText);
+      redraw(); } }) : null) : null;
   return el("div", { class: "qz-multi" },
     el("label", { class: "qz-chk" }, el("input", { type: "checkbox", checked: !!a, onchange: (e) => {
       qzt.blank[i] = e.target.checked ? [""] : null; if (e.target.checked) { qzt.fbd[i] = null; qzt.limits[i] = 0; } redraw(); } }), " Fill in the blank"),
-    ...(a ? [el("div", { class: "t-hint", text: "Correct answer for the blank. Add another line for each other answer that is also right." }),
+    ...(a ? [picker, el("div", { class: "t-hint", text: "Correct answer for the blank. Add another line for each other answer that is also right (spelling variants, synonyms). Capitals and end punctuation don't matter." }),
       ...a.map((v, k) => el("div", { class: "qz-limit" },
         el("input", { type: "text", maxLength: 80, "aria-label": "Correct answer " + (k + 1), value: v, oninput: (e) => { a[k] = e.target.value; } }),
         a.length > 1 ? el("button", { class: "t-small", type: "button", text: "Remove", onclick: () => { a.splice(k, 1); redraw(); } }) : null)),
@@ -4015,7 +4050,7 @@ function qzEditor(z, copyOf) {
   qzt.limits = base ? base.qs.map((q) => (q.type === "text" && q.limit) || 0) : [];
   qzt.multi = base ? base.qs.map((q) => !!q.multi) : [];
   qzt.fbd = base ? base.qs.map((q) => (q.type === "fbd" ? JSON.parse(JSON.stringify(q.fbd)) : null)) : [];
-  qzt.blank = base ? base.qs.map((q) => (q.type === "blank" ? q.answers.slice() : null)) : [];
+  qzt.blank = base ? base.qs.map((q) => (q.type === "blank" ? q.answers.slice() : null)) : []; qzt.blankSel = [];
   const kindText = (q, i) => (q.type === "text" && qzt.blank[i] ? "Fill in the blank" : q.type === "text" && qzt.fbd[i] ? "Free body diagram" : q.type === "text" && qzLimOn(i) ? (qzLimOk(qzt.limits[i]) ? "Written, " + qzt.limits[i] + " characters max" : "Written, character limit not set") : q.type === "mc" && qzt.multi[i] ? "Multiple choice, choose all that apply" : { mc: "Multiple choice", num: "Typed number", text: "Written" }[q.type]);
   // several letters on a question's Answer line only when its "Choose all that apply" box is ticked
   const multiErrs = (p) => p.qs.map((q, i) => (q.type === "mc" && !qzt.multi[i] && q.answers.length > 1 ? "Question " + (i + 1) + ": it has more than one answer. Tick Choose all that apply under it, or give one letter." : "")).filter(Boolean);
@@ -4040,7 +4075,7 @@ function qzEditor(z, copyOf) {
         q.dirs ? el("div", { text: "Directions to pick from: " + q.dirs.join(", ") }) : null,
         q.type === "mc" ? el("div", {}, ...q.choices.map((c, k) => el("div", { class: (qzt.multi[i] ? q.answers.includes(k) : k === q.answer) ? "qz-pright" : "", text: LETTERS[k] + ". " + c }))) : null,
         q.type === "mc" ? el("label", { class: "qz-chk qz-multi" }, el("input", { type: "checkbox", checked: !!qzt.multi[i], onchange: (e) => { qzt.multi[i] = e.target.checked; drawPreview(); } }), " Choose all that apply") : null,
-        q.type === "text" ? qzBlankPick(i, () => drawPreview()) : null,
+        q.type === "text" ? qzBlankPick(i, () => drawPreview(), q, setPrompt) : null,
         q.type === "text" && !qzt.blank[i] ? qzFbdPick(i, () => drawPreview()) : null,
         q.type === "text" && !qzt.fbd[i] && !qzt.blank[i] ? qzLimitPick(i, () => drawPreview()) : null,
         q.type === "text" && qzt.fbd[i] ? FBD.make({ mode: "teacher", diagram: qzt.fbd[i], onChange: (d) => { qzt.fbd[i] = d; } }) : null,
@@ -4055,6 +4090,8 @@ function qzEditor(z, copyOf) {
           qzt.pics[i] ? el("button", { class: "t-small", text: "Remove picture", onclick: () => { qzt.pics[i] = ""; drawPreview(); } }) : null)))].filter(Boolean));
   };
   paste.addEventListener("input", drawPreview);
+  // the word picker rewrites a question's text in the box (old text must appear once)
+  const setPrompt = (oldP, newP) => { const v = paste.value, k = v.indexOf(oldP); if (k < 0 || v.indexOf(oldP, k + 1) >= 0) return false; paste.value = v.slice(0, k) + newP + v.slice(k + oldP.length); return true; };
   // a quiz file (.html): its questions fill the box above, its pictures are uploaded, and its answer key goes into the
   // Answer: lines here, so it is saved on the server only; the file itself is not kept
   let source = base ? base.source || "" : "";
@@ -4109,6 +4146,8 @@ function qzEditor(z, copyOf) {
     err.textContent = "";
     const p = qzParse(paste.value);
     if (p.errors.length || multiErrs(p).length) { err.textContent = "Fix the problems listed above the questions first."; return; }
+    const noBlank = p.qs.findIndex((q, i) => q.type === "text" && qzt.blank[i] && !/_{3,}/.test(q.prompt));
+    if (noBlank >= 0) { err.textContent = "Question " + (noBlank + 1) + ": click the word(s) that are the blank, or type ____ where it goes."; return; }
     const noAns = p.qs.findIndex((q, i) => q.type === "text" && qzt.blank[i] && !qzt.blank[i].some((v) => v.trim()));
     if (noAns >= 0) { err.textContent = "Question " + (noAns + 1) + ": type the correct answer for the blank."; return; }
     const badLim = p.qs.findIndex((q, i) => q.type === "text" && !qzt.blank[i] && qzLimOn(i) && !qzLimOk(qzt.limits[i]));

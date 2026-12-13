@@ -367,7 +367,7 @@ function quizDraw() {
     ans = FBD.make({ mode: "student", starter: x.fbd, answer: answers[i], onChange: (t) => qzType(qzQuiz(q.id), i, t) });
   } else if (x.type === "blank") {
     // fill in the blank: one underline box; the answer is the typed text
-    ans = el("div", { class: "qz-numrow" }, el("input", { type: "text", autocomplete: "off", spellcheck: false, maxLength: 80, class: "qz-num", "aria-label": "Fill in the blank", value: answers[i],
+    ans = el("div", { class: "qz-numrow" }, el("input", { type: "text", autocomplete: "off", spellcheck: false, maxLength: 80, class: "qz-num qz-blank", "aria-label": "Fill in the blank", value: answers[i],
       oninput: (e) => qzType(qzQuiz(q.id), i, e.target.value) }));
   } else if (x.type === "mc") {
     ans = el("div", { class: "qz-choices", role: "radiogroup" }, ...x.choices.map((c, k) => el("label", { class: "qz-choice" },
@@ -390,7 +390,9 @@ function quizDraw() {
     tally();
     ans = count ? el("div", {}, box, count) : box;
   }
-  const row = el("div", { class: "dash-q qz-q" }, el("div", { class: "dash-prompt qz-prompt" }, el("span", { class: "qz-n", text: (pos + 1) + "." }), el("div", {}, formatText(x.prompt))),
+  const ptext = formatText(x.prompt);
+  if (x.type === "blank" && blankInline(ptext, ans.firstChild)) ans = null; // the box sits in the sentence
+  const row = el("div", { class: "dash-q qz-q" }, el("div", { class: "dash-prompt qz-prompt" }, el("span", { class: "qz-n", text: (pos + 1) + "." }), el("div", {}, ptext)),
     x.imageId ? el("div", { class: "dash-media" }, el("img", { src: "/img/" + x.imageId, alt: "" })) : null, ans, warn);
   // the question numbers: any of them can be gone to
   const strip = el("div", { class: "qz-strip", "aria-label": "Questions" }, ...order.map((qi, p) => el("button", {
@@ -416,3 +418,15 @@ setInterval(() => {
     if (left <= 0) quizSubmit(q.id, true);
   }
 }, 250);
+// a fill in the blank question shows its box inside the sentence, where the teacher put the blank (____)
+function blankInline(node, box) {
+  const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  for (let t; (t = w.nextNode()); ) {
+    const m = /_{3,}/.exec(t.nodeValue);
+    if (!m) continue;
+    const rest = t.splitText(m.index); rest.nodeValue = rest.nodeValue.slice(m[0].length);
+    t.parentNode.insertBefore(box, rest);
+    return true;
+  }
+  return false;
+}
