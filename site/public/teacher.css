@@ -622,8 +622,8 @@ html.teacher #liveView #lvQctl { max-height: none; overflow: visible; }
 html.teacher #liveView .t-rside #lvAsk { max-height: none; overflow: visible; }
 html.teacher .t-gcov { overflow-anchor: none; }
 /* Responses tab: the answers open in a popup over the page, one per row (no grid), never scrolling; they shrink to fit */
-html.teacher #liveView #lvRespTab:not([hidden]) #lvAnswers { position: fixed; inset: 50px; z-index: 90; overflow: hidden; margin: 0; padding: 14px 16px; box-shadow: 0 10px 40px rgba(0, 0, 0, .6); }
-html.teacher #liveView #respClose { position: fixed; top: 58px; right: 58px; z-index: 91; }
+html.teacher #liveView #lvRespTab:not([hidden]) #lvAnswers { position: fixed; inset: 8px; z-index: 90; overflow: hidden; margin: 0; padding: 14px 16px; box-shadow: 0 10px 40px rgba(0, 0, 0, .6); }
+html.teacher #liveView #respClose { position: fixed; top: 14px; right: 16px; z-index: 91; }
 html.teacher #liveView #lvRespTab[hidden] #respClose { display: none; }
 html.teacher #liveView #lvAnswers .t-answers { display: block; }
 html.teacher #liveView #lvAnswers .t-answers li { margin-bottom: 5px; }
@@ -639,3 +639,24 @@ html.teacher #liveView #lvAnswers .t-answers li .t-fb { flex: 0 0 360px !importa
 html.teacher #liveView #lvAnswers .t-answers li .t-fb button { min-height: 0; height: 1.5em; padding: 0 8px; line-height: 1; white-space: nowrap; }
 html.teacher #liveView #lvAnswers .t-answers li .t-fb textarea { flex: 1 1 auto; min-width: 0; min-height: 0; height: 1.5em; padding: 0 4px; resize: none; }
 html.teacher #liveView #lvAnswers .t-answers li .t-fb .t-fbsent { display: none; }
+/* Responses popup v2 (readable): text never below 16px; compact rows; feedback behind a button */
+html.teacher #liveView #lvAnswers { font-size: 16px; padding: 10px 14px; }
+html.teacher #liveView #lvAnswers .t-answers li { font-size: 16px; line-height: 1.25; padding: 1px 8px; margin-bottom: 2px; gap: 8px; align-items: center; }
+html.teacher #liveView #lvAnswers .t-answers li .t-who-name { flex: 0 0 120px; font-size: 16px; margin: 0; font-weight: 700; }
+html.teacher #liveView #lvAnswers .t-answers li .t-ans-body { font-size: 16px; line-height: 1.25; }
+html.teacher #liveView #lvAnswers .t-answers li .t-fb { flex: 0 0 auto !important; }
+html.teacher #liveView #lvAnswers .t-answers li .t-fb button { font-size: 16px; height: 1.6em; min-width: 0; }
+html.teacher #liveView #lvAnswers .t-answers li .t-fb-wait { display: flex; visibility: hidden; }
+html.teacher #liveView #lvAnswers .t-ask-prompt, html.teacher #liveView #lvAnswers h3, html.teacher #liveView #lvAnswers .t-who-count { font-size: 16px; margin: 0; }
+html.teacher #liveView #lvAnswers .t-row { gap: 6px; margin: 2px 0; }
+html.teacher #liveView #lvAnswers .t-toomany { position: absolute; left: 16px; bottom: 6px; right: 60px; font-size: 16px; font-weight: 700; color: #b91c1c; }
+.t-fbpop { position: fixed; z-index: 120; left: calc(50% - 220px); top: 30%; width: 440px; min-height: 170px; background: var(--aero-surface, #fff); color: var(--aero-ink, #111); border: 1px solid var(--aero-line, #888); border-radius: 10px; padding: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.6); display: flex; flex-direction: column; gap: 8px; font-size: 16px; }
+.t-fbpop textarea { flex: 1; min-height: 70px; font-size: 16px; resize: none; }
+.t-fbpop-h { font-weight: 700; }
+.t-fbpop[hidden] { display: none; }
+html.teacher #liveView #lvAnswers .t-answers li { padding: 0 8px; margin-bottom: 1px; }
+html.teacher #liveView #lvAnswers .t-answers li .t-ans-body { font-weight: 400; }
+html.teacher #liveView #lvAnswers .t-answers li .t-fb button { height: 1.4em; line-height: 1.2; padding: 0 8px; }
+html.teacher #liveView #lvAnswers .t-ask-prompt { line-height: 1.25; }
+html.teacher #liveView #lvAnswers > .t-row button { height: 1.5em; min-height: 0; padding: 0 8px; font-size: 16px; }
+html.teacher #liveView #lvAnswers .t-answers li .t-fb .t-fbbtn { min-width: 8.5em; }

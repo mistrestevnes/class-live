@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=75">
-<link rel="stylesheet" href="teacher.css?v=55">
+<link rel="stylesheet" href="teacher.css?v=56">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -2693,15 +2693,11 @@ function renderAnswers() {
       .map((x) => {
         const on = shown.includes(x.code);
         const k = q.id + "." + x.code;
-        const ta = el("textarea", { rows: 1, placeholder: "Feedback for " + (named ? x.name : "this student"), value: fbDraft[k] ?? "",
-          oninput: (e) => (fbDraft[k] = e.target.value),
-          onblur: () => { if (box._stale) { box._stale = false; box._key = null; setTimeout(renderAnswers, 50); } },
-          onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendFb(); } } });
-        const sendFb = (thumb) => {
-          const text = (fbDraft[k] ?? "").trim();
+        const sendFb = (thumb, text) => {
+          text = (text || "").trim();
           if (!text && thumb === undefined) return;
           link.send({ t: "feedback", qid: q.id, code: x.code, ...(text ? { text } : {}), ...(thumb !== undefined ? { thumb } : {}) });
-          delete fbDraft[k]; ta.value = "";
+          delete fbDraft[k];
           if (!isLive) setTimeout(() => openSaved(q.id, true), 400);
         };
         const thumbOn = !!(x.fb && x.fb.thumb);
@@ -2711,11 +2707,9 @@ function renderAnswers() {
             ...(rounds.length ? [el("div", { class: "t-roundrow" }, ...rounds.map((r) => el("div", { class: "t-round" + (r.answers ? "" : " cur") },
               el("div", { class: "t-round-label", text: roundLabel(r.round, r.n) }),
               el("div", {}, ...ansBits(r.answers ? ((r.answers[x.code] || {}).text || "") : x.text, "—")))))] : [el("div", { class: "t-ans-body", "data-code": x.code }, ...ansBits(x.text), blankTag(blankKey(q), x.text))])),
-          el("div", { class: "t-fb" + (x.done ? "" : " t-fb-wait"), style: "flex-basis:100%" },
-            x.fb && x.fb.text ? el("div", { class: "t-fbsent", text: "You: " + x.fb.text }) : null,
+          el("div", { class: "t-fb" + (x.done ? "" : " t-fb-wait") },
             el("button", { class: thumbOn ? "aero-btn-primary" : "", "aria-pressed": String(thumbOn), "aria-label": "Thumbs up", text: "👍", onclick: () => sendFb(!thumbOn) }),
-            ta,
-            el("button", { text: x.fb && x.fb.text ? "Change feedback" : "Send feedback", onclick: () => sendFb() })));
+            el("button", { class: "t-fbbtn", text: x.fb && x.fb.text ? "Feedback ✓" : "Feedback", onclick: () => openFb(k, named ? x.name : "this student", x.fb && x.fb.text, (text) => sendFb(undefined, text)) })));
       })));
   box.scrollTop = top;
   for (const t of box.querySelectorAll(".t-ans-body[data-code]")) if (textTops[t.dataset.code]) t.scrollTop = textTops[t.dataset.code];
@@ -2723,29 +2717,41 @@ function renderAnswers() {
   box.style.minHeight = "";
   fitResp();
 }
-// the Responses tab is ONE page that never scrolls: rows are compact (name, answer and feedback on one line) and,
-// when they still don't fit, the list shrinks down to RESP_FLOOR (70%, about 10px text). Below that it says so and the teacher enlarges the popup.
-const RESP_FLOOR = 0.7;
+// the Responses tab is ONE page that never scrolls, and the text is never smaller than 16px (set in teacher.css).
+// Rows are compact (name, answer, thumb + Feedback button). If they still don't fit, the rows that don't fit are hidden and a red note says
+// how many; the teacher drags the corner to enlarge the popup. Text is never shrunk.
 function fitResp() {
   const pane = $("lvAnswers"), ul = pane && pane.querySelector(".t-answers");
   if (!ul || $("lvRespTab").hidden || !pane.clientHeight) return;
   const old = pane.querySelector(".t-toomany"); if (old) old.remove();
-  const over = () => pane.scrollHeight > pane.clientHeight + 1;
-  ul.style.zoom = ""; [...ul.children].forEach((li) => (li.style.visibility = ""));
-  if (!over()) return;
-  let lo = RESP_FLOOR, hi = 1;
-  ul.style.zoom = RESP_FLOOR.toFixed(3);
-  if (over()) { // still too tall at the floor: keep the floor, hide what doesn't fit, say so
-    const note = el("div", { class: "t-toomany", style: "position:absolute;left:16px;bottom:8px;right:60px;font-weight:700;color:#b91c1c" });
-    pane.append(note);
-    const lim = pane.getBoundingClientRect().bottom - 40;
-    let hidden = 0;
-    for (const li of ul.children) if (li.getBoundingClientRect().bottom > lim) { li.style.visibility = "hidden"; hidden++; }
-    note.textContent = hidden + " more answers don't fit at a readable size. Drag the corner of this window to make it bigger.";
-    return;
+  [...ul.children].forEach((li) => (li.style.visibility = ""));
+  if (pane.scrollHeight <= pane.clientHeight + 1) return;
+  const note = el("div", { class: "t-toomany" });
+  pane.append(note);
+  const lim = pane.getBoundingClientRect().bottom - 44;
+  let hidden = 0;
+  for (const li of ul.children) if (li.getBoundingClientRect().bottom > lim) { li.style.visibility = "hidden"; hidden++; }
+  note.textContent = hidden + " more answers don't fit at a readable size. Drag the corner of this window to make it bigger.";
+}
+// one small resizable popup to write feedback for one student (kept out of the answer list so the list can refresh while typing)
+function openFb(k, who, sent, send) {
+  let pop = $("fbPop");
+  if (!pop) {
+    pop = el("div", { id: "fbPop", class: "t-fbpop", hidden: true },
+      el("div", { class: "t-fbpop-h" }), el("textarea", { rows: 4 }),
+      el("div", { class: "t-row" }, el("button", { class: "aero-btn-primary" }), el("button", { text: "Close" })));
+    document.body.append(pop);
+    pop.querySelectorAll("button")[1].onclick = () => (pop.hidden = true);
+    makeResizable(pop, { minW: 300, minH: 170 });
   }
-  for (let k = 0; k < 7; k++) { const m = (lo + hi) / 2; ul.style.zoom = m.toFixed(3); if (over()) hi = m; else lo = m; }
-  ul.style.zoom = lo.toFixed(3);
+  const ta = pop.querySelector("textarea"), go = pop.querySelector("button");
+  pop.firstChild.textContent = "Feedback for " + who;
+  ta.value = fbDraft[k] ?? (sent || "");
+  ta.oninput = () => (fbDraft[k] = ta.value);
+  const doSend = () => { send(ta.value); pop.hidden = true; };
+  ta.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSend(); } };
+  go.textContent = sent ? "Change feedback" : "Send feedback"; go.onclick = doSend;
+  pop.hidden = false; ta.focus();
 }
 window.addEventListener("resize", () => fitResp());
 $("respClose").onclick = () => setTab("nav");
