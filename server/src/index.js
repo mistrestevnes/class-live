@@ -258,15 +258,15 @@ function fbdCleanStart(d) {
     if (!forces.includes(a.force)) forces.push(a.force);
     arrows.push({ box: String(a.box), side: a.side, force: a.force, value, given: true, valueGiven: value !== "" });
   }
-  return { forces, boxes, arrows };
+  return { ...(d.mass ? { mass: true } : {}), forces, boxes, arrows };
 }
 // what students see before they start (no key)
-const fbdStarter = (d) => ({ forces: d.forces, boxes: d.boxes.filter((b) => b.given).map((b) => ({ id: b.id, x: b.x, y: b.y })),
+const fbdStarter = (d) => ({ ...(d.mass ? { mass: true } : {}), forces: d.forces, boxes: d.boxes.filter((b) => b.given).map((b) => ({ id: b.id, x: b.x, y: b.y })),
   arrows: d.arrows.filter((a) => a.given).map((a) => ({ box: a.box, side: a.side, force: a.force, ...(a.valueGiven ? { value: a.value } : {}) })) });
 function fbdRead(a) {
   let v; try { v = JSON.parse(String(a || "")); } catch { v = null; }
   if (!v || typeof v !== "object") return { boxes: [], arrows: [] };
-  const boxes = (Array.isArray(v.boxes) ? v.boxes : []).slice(0, 20).filter((b) => b && /^[A-Za-z0-9]{1,8}$/.test(String(b.id))).map((b) => ({ id: String(b.id), x: Number(b.x) || 0, y: Number(b.y) || 0 }));
+  const boxes = (Array.isArray(v.boxes) ? v.boxes : []).slice(0, 20).filter((b) => b && /^[A-Za-z0-9]{1,8}$/.test(String(b.id))).map((b) => ({ id: String(b.id), x: Number(b.x) || 0, y: Number(b.y) || 0, ...(b.mass != null && fbdIsNum(b.mass) ? { mass: String(b.mass).trim().slice(0, 12) } : {}) }));
   const arrows = (Array.isArray(v.arrows) ? v.arrows : []).slice(0, 40).filter((x) => x && FBD_SIDES.includes(x.side) && FBD_FORCES[x.force] && boxes.some((b) => b.id === String(x.box)))
     .map((x) => ({ box: String(x.box), side: x.side, force: x.force, value: String(x.value == null ? "" : x.value).slice(0, 12) }));
   return { boxes, arrows };
@@ -316,7 +316,7 @@ function fbdMark(x, a) {
 function fbdDescribe(d) {
   const order = d.boxes.map((b) => b.id), multi = order.length > 1;
   return d.arrows.filter((a) => order.includes(a.box)).sort((p, q) => order.indexOf(p.box) - order.indexOf(q.box))
-    .map((a) => (multi ? "square " + (order.indexOf(a.box) + 1) + ": " : "") + FBD_FORCES[a.force] + " " + FBD_WAY[a.side] + (String(a.value).trim() ? " " + String(a.value).trim().replace(/\s*(n|newtons?)\.?$/i, "") + " N" : "")).join("; ");
+    .map((a) => (multi ? "square " + (order.indexOf(a.box) + 1) + ": " : "") + FBD_FORCES[a.force] + " " + FBD_WAY[a.side] + (String(a.value).trim() ? " " + String(a.value).trim().replace(/\s*(n|newtons?)\.?$/i, "") + " N" : "")).join("; ") + d.boxes.filter((b) => b.mass).map((b) => "; " + (multi ? "square " + (order.indexOf(b.id) + 1) + " " : "") + "mass " + b.mass + " kg").join("");
 }
 // a random order of n questions, and a check that a saved order still fits the quiz
 function quizShuffle(n) {

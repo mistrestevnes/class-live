@@ -73,22 +73,23 @@ const FBD = (() => {
   }
   // the parts students see before they start
   function starter(d) {
-    return { forces: d.forces.slice(), boxes: d.boxes.filter((b) => b.given).map((b) => ({ id: b.id, x: b.x, y: b.y })),
+    return { ...(d.mass ? { mass: true } : {}), forces: d.forces.slice(), boxes: d.boxes.filter((b) => b.given).map((b) => ({ id: b.id, x: b.x, y: b.y })),
       arrows: d.arrows.filter((a) => a.given).map((a) => ({ box: a.box, side: a.side, force: a.force, ...(a.valueGiven ? { value: a.value } : {}) })) };
   }
   const readAnswer = (t) => { try { const v = JSON.parse(t); return v && typeof v === "object" ? v : null; } catch { return null; } };
 
   // o.mode: "student" (o.starter, o.answer = saved JSON text, o.onChange(text)), "teacher" (o.diagram, o.onChange(diagram)), "view" (o.diagram, read only)
   function make(o) {
-    const mode = o.mode, live = mode !== "view", start = !!o.start; // start: teacher mode where every item is shown to students (a lesson question has no key)
+    const mode = o.mode, massOn = !!(mode === "student" ? (o.starter || {}).mass : (o.diagram || {}).mass), live = mode !== "view", start = !!o.start; // start: teacher mode where every item is shown to students (a lesson question has no key)
     let boxes = [], arrows = [];
     const extra = new Set(); // teacher: forces offered to students though no arrow uses them
     if (mode === "student") {
       const st = o.starter || { forces: [], boxes: [], arrows: [] }, ans = readAnswer(o.answer) || {};
       boxes = st.boxes.map((b) => ({ ...b, given: true }));
+      for (const b of boxes) { const m = (Array.isArray(ans.boxes) ? ans.boxes : []).find((x) => x && String(x.id) === b.id); b.mass = m && m.mass != null ? String(m.mass).slice(0, 12) : ""; }
       const ab = Array.isArray(ans.boxes) ? ans.boxes : [], aa = (Array.isArray(ans.arrows) ? ans.arrows : []).slice();
       for (const b of ab) if (b && !boxes.some((x) => x.id === String(b.id)) && /^s\d{1,3}$/.test(String(b.id)) && boxes.length < MAXB + st.boxes.length)
-        boxes.push({ id: String(b.id), x: clampX(Number(b.x) || W / 2), y: clampY(Number(b.y) || H / 2) });
+        boxes.push({ id: String(b.id), x: clampX(Number(b.x) || W / 2), y: clampY(Number(b.y) || H / 2), mass: b.mass != null ? String(b.mass).slice(0, 12) : "" });
       arrows = st.arrows.map((a) => {
         const i = aa.findIndex((x) => x && x.box === a.box && x.side === a.side && x.force === a.force);
         const mine = i >= 0 ? aa.splice(i, 1)[0] : null;
@@ -105,9 +106,9 @@ const FBD = (() => {
     const offered = () => (mode === "teacher" ? FORCES.map((f) => f.k).filter((k) => extra.has(k) || arrows.some((a) => a.force === k)) : mode === "student" ? (o.starter || {}).forces || [] : []);
     const palForces = mode === "teacher" ? FORCES.map((f) => f.k) : offered();
     function out() {
-      if (mode === "teacher") return { forces: offered(), boxes: boxes.map((b) => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y), given: start || !!b.given })),
+      if (mode === "teacher") return { ...(massOn ? { mass: true } : {}), forces: offered(), boxes: boxes.map((b) => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y), given: start || !!b.given })),
         arrows: arrows.map((a) => ({ box: a.box, side: a.side, force: a.force, value: a.value.trim(), given: start || !!a.given, valueGiven: start ? a.value.trim() !== "" : !!(a.given && a.valueGiven && a.value.trim()) })) };
-      return JSON.stringify({ boxes: boxes.map((b) => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y) })), arrows: arrows.map((a) => ({ box: a.box, side: a.side, force: a.force, value: a.value })) });
+      return JSON.stringify({ boxes: boxes.map((b) => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y), ...(massOn ? { mass: b.mass || "" } : {}) })), arrows: arrows.map((a) => ({ box: a.box, side: a.side, force: a.force, value: a.value })) });
     }
     const changed = () => { if (o.onChange) o.onChange(out()); };
 
@@ -218,6 +219,17 @@ const FBD = (() => {
             drop: mineBox(b) && !armed ? () => changed() : null,
             tap: (t) => { if (armed) return placeArmed(at(t)); if (mineBox(b) || mode === "teacher") { sel = sel && sel.box === b ? null : { box: b }; refresh(); } } });
         };
+        if (massOn || (mode === "view" && String(b.mass || "").trim())) {
+          let mv;
+          if (mode === "view") mv = h("span", { class: "fbd-v", text: String(b.mass || "").trim() });
+          else {
+            mv = h("input", { type: "text", inputmode: "decimal", autocomplete: "off", spellcheck: "false", maxlength: "12", class: "fbd-in fbd-mass", "aria-label": "Mass of the object in kilograms", value: b.mass || "" });
+            if (mode === "teacher") mv.disabled = true;
+            mv.oninput = () => { b.mass = mv.value; changed(); };
+            mv.onpointerdown = (ev) => ev.stopPropagation();
+          }
+          e.append(h("div", { class: "fbd-mrow" }, h("span", { text: "m" }), mv), h("div", { class: "fbd-mkg", text: "kg" }));
+        }
         boxEls.set(b, e); stage.append(e);
       }
       for (const a of arrows) {
@@ -313,7 +325,7 @@ const FBD = (() => {
   function describe(d) {
     if (!d || !Array.isArray(d.arrows)) return "";
     const multi = (d.boxes || []).length > 1, order = (d.boxes || []).map((b) => b.id);
-    return d.arrows.slice().sort((p, q) => order.indexOf(p.box) - order.indexOf(q.box)).map((a) => (multi ? "square " + (order.indexOf(a.box) + 1) + ": " : "") + ((FK[a.force] || {}).name || a.force) + " " + WAY[a.side] + (String(a.value || "").trim() ? " " + String(a.value).trim() + " N" : "")).join("; ");
+    return d.arrows.slice().sort((p, q) => order.indexOf(p.box) - order.indexOf(q.box)).map((a) => (multi ? "square " + (order.indexOf(a.box) + 1) + ": " : "") + ((FK[a.force] || {}).name || a.force) + " " + WAY[a.side] + (String(a.value || "").trim() ? " " + String(a.value).trim() + " N" : "")).join("; ") + (d.boxes || []).filter((b) => String(b.mass || "").trim()).map((b, i) => "; " + (multi ? "square " + (order.indexOf(b.id) + 1) + " " : "") + "mass " + String(b.mass).trim() + " kg").join("");
   }
 
   const css = `
@@ -338,6 +350,10 @@ html body .fbd .fbd-chip.armed { background: #1450B8; border-color: #1450B8; col
 .fbd-box { position: absolute; width: 70px; height: 70px; box-sizing: border-box; border: 3px solid #111; background: #f3f5f8; cursor: move; touch-action: none; }
 .fbd-box.fbd-given { cursor: default; background: #e6e9ee; }
 .fbd-teacher .fbd-box.fbd-given { cursor: move; }
+.fbd-box { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 15px; line-height: 1.1; }
+.fbd-mrow { display: flex; align-items: baseline; gap: 3px; }
+.fbd .fbd-in.fbd-mass { font-size: 15px; width: 36px; }
+.fbd-box .fbd-v { min-width: 0; font-size: 15px; }
 .fbd-box.fbd-hide { border-style: dashed; border-color: #6b8fd6; background: #f5f8ff; }
 .fbd-box.sel { outline: 3px solid #1450B8; outline-offset: 3px; }
 .fbd-lab { position: absolute; white-space: nowrap; background: rgba(255,255,255,.9); padding: 0 3px; line-height: 1.2; touch-action: none; }

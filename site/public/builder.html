@@ -213,7 +213,7 @@
 </div>
 
 <script src="common.js?v=70"></script>
-<script src="fbd.js?v=2"></script>
+<script src="fbd.js?v=3"></script>
 <script src="rte.js?v=1"></script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -1336,6 +1336,9 @@ function renderTools() {
         el("input", { type: "number", min: "0.5", max: "60", step: "0.5", value: b.min || 3, style: "width:90px",
           oninput: (e) => { b.min = Math.max(0.5, Math.min(60, Number(e.target.value) || 3)); changed(); } })),
       b.kind === "blank" ? blankTools(b) : null,
+      b.kind === "fbd" ? el("div", { class: "cl-field b-checks" }, el("span", { text: "Mass" }),
+        el("label", {}, el("input", { type: "checkbox", checked: !!(b.fbd && b.fbd.mass), onchange: (e) => { b.fbd ||= { forces: [], boxes: [], arrows: [] }; if (e.target.checked) b.fbd.mass = true; else delete b.fbd.mass; changed(); renderStage(); if (pvOn) pvRender(); } }),
+          el("span", { style: "display:inline;margin:0", text: "Students enter the object's mass (kg) inside the square" }))) : null,
       b.kind === "gc" || b.kind === "mc" || b.kind === "fbd" || b.kind === "blank" ? null : el("div", { class: "cl-field b-checks" }, el("span", { text: "Character limit" }),
         el("label", {}, el("input", { type: "checkbox", checked: !!b.charLimit, onchange: (e) => { if (e.target.checked) b.charLimit = 250; else delete b.charLimit; changed(); if (pvOn) pvRender(); renderTools(); } }),
           el("span", { style: "display:inline;margin:0", text: "Limit how many characters students can type" })),
