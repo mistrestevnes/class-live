@@ -590,9 +590,13 @@ const stateAttrs = (b) => ({ "data-bs": Array.isArray(b.states) ? b.states.join(
 // a page state with no setting tells the sim nothing.
 // Sent when the state changes, every time the sim finishes loading, and when the sim asks with {classlive:"getState"}.
 const simOverride = new WeakMap(); // builder only: a state picked with the "Sim shows" buttons, kept until the page state changes
+// A sim's information page is never shown in a lesson: it is left out of the state lists, and a sim with nothing set opens on its first other state.
+const INFO_STATE = /^(info|information|intro|introduction|about)$/i;
+function defaultSimMsg(b) { const x = simList(b)[0]; return x && !/^\d+$/.test(x.label) ? x.msg : null; }
 function simStateMsg(page, b, sid) {
   if (b && simOverride.has(b)) return simOverride.get(b);
-  const word = b && b.simStates && String(b.simStates[sid] || "").trim();
+  let word = b && b.simStates && String(b.simStates[sid] || "").trim();
+  if (INFO_STATE.test(word || "")) word = "";
   if (/^\d+$/.test(word || "")) return { classlive: "state", n: +word };
   if (word) return { classlive: "state", state: word };
   return null; // nothing set for this page state: the sim is told nothing and keeps what it is showing
@@ -602,6 +606,8 @@ function syncSimStates(root, page, sid) {
   for (const f of root.querySelectorAll(".cl-sim iframe")) {
     if (!f._clBlock) continue;
     f._clMsg = simStateMsg(page, f._clBlock, sid);
+    if (!f._clMsg && !f._clSent) f._clMsg = defaultSimMsg(f._clBlock); // first load with nothing set: never the information page
+    if (!f._clDecl && f._clBlock.url) { f._clDecl = 1; loadDeclared(f._clBlock.url, () => syncSimStates(root, page, sid)); }
     if (!f._clHooked) { f._clHooked = true; f.addEventListener("load", () => { f._clLoaded = true; postSimState(f); }); }
     if (f._clMsg && f._clLoaded && f._clSent !== JSON.stringify(f._clMsg)) postSimState(f);
   }
@@ -821,7 +827,9 @@ function pageSimWord(page, b, sid) {
   return word;
 }
 function pageSimMsg(page, b, sid) {
-  const word = pageSimWord(page, b, sid);
+  let word = pageSimWord(page, b, sid);
+  if (INFO_STATE.test(word)) word = "";
+  if (!word) return defaultSimMsg(b);
   return /^\d+$/.test(word) ? { classlive: "state", n: +word } : word ? { classlive: "state", state: word } : null;
 }
 // the states a sim lists in its head: <meta name="classlive-states" content="ball,both,closeup">
@@ -841,7 +849,7 @@ function loadDeclared(url, then) {
 function simList(b) {
   const t = String(b.simList || "").trim() || (declaredStates.get(b.url) || []).join(",");
   if (/^\d+$/.test(t)) return Array.from({ length: Math.min(+t, 30) }, (_, i) => ({ label: String(i + 1), msg: { classlive: "state", n: i + 1 } }));
-  return t.split(",").map((w) => w.trim()).filter(Boolean).map((w) => ({ label: w, msg: /^\d+$/.test(w) ? { classlive: "state", n: +w } : { classlive: "state", state: w } }));
+  return t.split(",").map((w) => w.trim()).filter((w) => w && !INFO_STATE.test(w)).map((w) => ({ label: w, msg: /^\d+$/.test(w) ? { classlive: "state", n: +w } : { classlive: "state", state: w } }));
 }
 // under a page thumbnail: the sim state each sim shows on that page ("2. closeup"), carried over from an earlier page
 // when the page sets none; then() runs when a sim's own list of states has been read
