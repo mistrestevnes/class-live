@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=76">
-<link rel="stylesheet" href="teacher.css?v=57">
+<link rel="stylesheet" href="teacher.css?v=58">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -458,7 +458,7 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
 <div class="aero-panel t-gcov" id="gcOv" hidden></div>
 <script src="common.js?v=71"></script>
 <script src="trivia-starter.js?v=1"></script>
-<script src="fbd.js?v=3"></script>
+<script src="fbd.js?v=4"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
@@ -2744,6 +2744,46 @@ function openFb(k, who, sent, send) {
   go.textContent = sent ? "Change feedback" : "Send feedback"; go.onclick = doSend;
   pop.hidden = false; ta.focus();
 }
+// click a student's drawing or graph to see it large; arrows (or the arrow keys) go to the next and previous student
+let bigList = [], bigAt = 0;
+function bigItems(from) {
+  const grid = from.closest(".t-tblgrid");
+  if (grid) return [...grid.querySelectorAll(".t-tblplot")].map((h) => ({ name: ((h.closest(".t-tblcard").querySelector(".t-who-name") || {}).textContent || "").split(" · ")[0], asp: 330 / 230, host: h }));
+  return [...(from.closest(".t-answers") || document).querySelectorAll(".fbd-view")].filter((n) => n.fbdAnswer).map((n) => { const w = n.closest("li") && n.closest("li").querySelector(".t-who-name"); return { name: ((w && w.firstChild && w.firstChild.textContent) || "").trim(), asp: 720 / 340, ans: n.fbdAnswer }; });
+}
+function bigPaint() {
+  const pop = $("bigPop"), body = pop.querySelector(".t-big-body"), it = bigList[bigAt];
+  pop.querySelector(".t-big-name").textContent = (it.name || "Student " + (bigAt + 1)) + "  (" + (bigAt + 1) + " of " + bigList.length + ")";
+  const w = Math.max(200, Math.floor(Math.min(body.clientWidth - 16, (body.clientHeight - 16) * it.asp)));
+  body.replaceChildren();
+  if (it.ans) { const n = FBD.node(it.ans, true); n.style.maxWidth = "none"; n.style.width = w + "px"; n.style.margin = "0 auto"; body.append(n); }
+  else { const h = el("div", { style: "line-height:0;margin:0 auto;width:" + w + "px;border:1px solid #999" }); dtDraw(h, { ...it.host._o, w, h: Math.round(w / it.asp), fs: Math.max(14, Math.round(w / 55)) }); body.append(h); }
+}
+function bigOpen(list, at) {
+  let pop = $("bigPop");
+  if (!pop) {
+    pop = el("div", { id: "bigPop", class: "t-bigpop", hidden: true },
+      el("div", { class: "t-row" }, el("button", { text: "◀ Previous", onclick: () => bigGo(-1) }), el("span", { class: "t-big-name", style: "flex:1;font-weight:700;text-align:center" }), el("button", { text: "Next ▶", onclick: () => bigGo(1) }), el("button", { class: "aero-btn-primary", text: "Close", onclick: () => (pop.hidden = true) })),
+      el("div", { class: "t-big-body" }));
+    document.body.append(pop);
+    makeResizable(pop, { minW: 360, minH: 260, onResize: () => bigPaint() });
+    document.addEventListener("keydown", (e) => { if (pop.hidden) return; if (e.key === "Escape") pop.hidden = true; else if (e.key === "ArrowRight") bigGo(1); else if (e.key === "ArrowLeft") bigGo(-1); });
+  }
+  bigList = list; bigAt = at;
+  if (pop.hidden) {
+    const bh = innerHeight * 0.86 - 70, w = Math.min(innerWidth * 0.95, bh * list[at].asp + 40);
+    Object.assign(pop.style, { width: w + "px", height: (bh + 70) + "px", left: Math.max(4, (innerWidth - w) / 2) + "px", top: innerHeight * 0.04 + "px", right: "auto", bottom: "auto" });
+    pop.hidden = false;
+  }
+  bigPaint();
+}
+function bigGo(d) { bigAt = (bigAt + d + bigList.length) % bigList.length; bigPaint(); }
+document.addEventListener("click", (e) => {
+  const t = e.target.closest(".t-answers .fbd-view, .t-tblgrid .t-tblplot");
+  if (!t || (t.classList.contains("fbd-view") && !t.fbdAnswer)) return;
+  const list = bigItems(t); const at = t.classList.contains("fbd-view") ? list.findIndex((x) => x.ans === t.fbdAnswer && x.name === (((t.closest("li").querySelector(".t-who-name") || {}).firstChild || {}).textContent || "").trim()) : [...t.closest(".t-tblgrid").querySelectorAll(".t-tblplot")].indexOf(t);
+  if (list.length) { bigOpen(list, Math.max(0, at)); }
+});
 window.addEventListener("resize", () => fitResp());
 $("respClose").onclick = () => setTab("nav");
 makeResizable($("lvAnswers"), { minW: 420, minH: 260, onResize: () => fitResp() });
@@ -2762,7 +2802,8 @@ function tableCards(t, who) {
     const host = el("div", { class: "t-tblplot" });
     const xl = t.axes === "student" ? (m.ax || {}).x : cols[0], yl = t.axes === "student" ? (m.ax || {}).y : cols[1];
     const pts = dtPoints(m.rows, 0, 1), fit = m.line ? dtFit(pts) : null;
-    dtDraw(host, { pts, xLabel: xl || "", yLabel: yl || "", line: !!m.line, w: 330, h: 230, fs: 13 });
+    host._o = { pts, xLabel: xl || "", yLabel: yl || "", line: !!m.line };
+    dtDraw(host, { ...host._o, w: 330, h: 230, fs: 13 });
     return el("div", { class: "t-tblcard" },
       el("div", { class: "t-who-name", text: name + " · " + m.rows.length + (m.rows.length === 1 ? " row" : " rows") }),
       host,

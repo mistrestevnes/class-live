@@ -665,3 +665,15 @@ html.teacher #liveView #lvAnswers .t-answers li .t-fb .t-fbbtn { min-width: 8.5e
 html.teacher #liveView #lvRespTab:not([hidden]) #lvAnswers { overflow-x: hidden; overflow-y: scroll; overscroll-behavior: contain; touch-action: pan-y; padding-right: 70px; }
 html.teacher #liveView #lvAnswers .t-toomany { display: none; }
 html.teacher #liveView #respClose { right: 34px; }
+
+/* student drawings: bigger inline, click to enlarge */
+html.teacher body .t-answers .t-ans-body:has(.fbd) { max-width: 720px; }
+html.teacher .t-answers .t-ans-text .fbd-view { max-width: 720px; }
+html.teacher .t-answers li:has(.fbd-view) { flex-wrap: wrap !important; }
+html.teacher .t-answers li:has(.fbd-view) .t-ans-text { flex: 1 1 100% !important; flex-direction: column !important; gap: 2px !important; }
+html.teacher .t-answers li:has(.fbd-view) .t-who-name { flex: none !important; }
+html.teacher .t-answers .fbd-view, .t-tblplot { cursor: zoom-in; }
+.t-bigpop { position: fixed; z-index: 130; background: var(--aero-surface, #fff); color: var(--aero-ink, #111); border: 1px solid var(--aero-line, #888); border-radius: 10px; padding: 10px; box-shadow: 0 10px 40px rgba(0,0,0,.6); display: flex; flex-direction: column; gap: 8px; font-size: 16px; }
+.t-bigpop[hidden] { display: none; }
+.t-big-body { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; }
+.t-big-body > * { flex: none; }

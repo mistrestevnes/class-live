@@ -116,13 +116,14 @@ const FBD = (() => {
     const pal = h("div", { class: "fbd-pal", role: "toolbar", "aria-label": "Squares and forces" });
     const stage = h("div", { class: "fbd-stage" });
     const wrap = h("div", { class: "fbd-wrap" }, stage);
+    if (o.grow) wrap.style.maxWidth = "none"; // o.grow: fill the width it is given (the enlarged view), even above 720
     const svg = document.createElementNS(NS, "svg");
     svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("class", "fbd-svg");
     stage.append(svg);
     const tools = h("div", { class: "fbd-tools" }), hint = h("div", { class: "fbd-hint", role: "status" }), offerBox = h("div", { class: "fbd-offer" });
     root.append(...(live ? [pal] : []), wrap, ...(live ? [tools, hint] : []), ...(mode === "teacher" ? [offerBox] : []));
     let scale = 1, sel = null, armed = null;
-    const fit = () => { const w = wrap.clientWidth; if (!w) return; scale = Math.min(1, w / W); stage.style.transform = "scale(" + scale + ")"; };
+    const fit = () => { const w = wrap.clientWidth; if (!w) return; scale = o.grow ? w / W : Math.min(1, w / W); stage.style.transform = "scale(" + scale + ")"; };
     if (window.ResizeObserver) new ResizeObserver(fit).observe(wrap);
     requestAnimationFrame(fit);
     const at = (ev) => { const r = stage.getBoundingClientRect(), k = r.width / W || 1; return { x: (ev.clientX - r.left) / k, y: (ev.clientY - r.top) / k }; }; // (k also covers a scaled page around it)
@@ -383,7 +384,7 @@ html.teacher .t-answers .t-ans-body:has(.fbd) { height: auto; max-width: 560px; 
   if (typeof document !== "undefined" && !document.getElementById("fbd-css")) document.head.append(h("style", { id: "fbd-css" }, css));
   // a student's saved answer (JSON text) as a drawing, for the teacher and for the student's own closed answer; null when the text is not one
   const isAnswer = (t) => /^\s*\{"boxes":\[/.test(String(t || "")) && !!readAnswer(t);
-  const node = (t) => { const v = readAnswer(t); return v && Array.isArray(v.boxes) ? make({ mode: "view", diagram: { forces: [], boxes: v.boxes, arrows: v.arrows || [] } }) : null; };
+  const node = (t, grow) => { const v = readAnswer(t); if (!(v && Array.isArray(v.boxes))) return null; const n = make({ mode: "view", grow: !!grow, diagram: { forces: [], boxes: v.boxes, arrows: v.arrows || [] } }); n.fbdAnswer = t; return n; };
   const text = (t) => { const v = readAnswer(t); return v && Array.isArray(v.boxes) ? describe({ boxes: v.boxes, arrows: v.arrows || [] }) || "(empty drawing)" : String(t || ""); };
   return { make, check, starter, describe, isAnswer, node, text, FORCES, W, H };
 })();
