@@ -2129,8 +2129,8 @@ function lvViewState() {
       ...(a.blockId ? { blockId: a.blockId, pageId: a.pageId, options: a.options || [], round: a.round || 1 } : {}), ...(a.fbd ? { fbd: a.fbd } : {}), mine: "", done: false, prev: [] } : null,
     show: null, signedIn: true, me: "preview", spMine: {}, blockAns: {}, spExtra: {}, myFb: [], myQs: [],
     fade: (() => { // questions of this page state that have not been opened yet: shown faded in the preview
-      const pg = lesson.pages[n], sid = stateOfPage(pg, (L.states || {})[pg.id]), bq = L.bq || {};
-      return (pg.blocks || []).filter((b) => b.type === "question" && b.kind !== "gc" && blockShowsIn(b, sid) && !(a && a.blockId === b.id) && !(L.staged && L.staged.blockId === b.id) && !(bq[b.id] || []).length).map((b) => b.id);
+      const pg = lesson.pages[n], sid = stateOfPage(pg, (L.states || {})[pg.id]);
+      return (pg.blocks || []).filter((b) => b.type === "question" && b.kind !== "gc" && blockShowsIn(b, sid) && !(a && a.blockId === b.id) && !(L.staged && L.staged.blockId === b.id)).map((b) => b.id); // asked and closed ones stay too: their Reopen button hangs under the card
     })() };
 }
 function lvSendView() {
