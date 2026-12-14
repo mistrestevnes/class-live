@@ -523,3 +523,7 @@ body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
 .cl-gc-intro { font-size: 17px; }
 #gcRef:has(.cl-gc-intro) { max-height: 260px; }
 .cl-gc-card[data-peer] { background: rgba(255,255,255,.06); }
+
+#gc.wv .cl-gc-talk { display: none; }
+#gc.wv .cl-gc-chat { grid-template-columns: 1fr; }
+#gc.wv #gcRef { max-height: 240px; }

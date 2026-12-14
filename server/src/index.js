@@ -1792,13 +1792,14 @@ export class Classroom extends DurableObject {
           if (CODE_RE.test(c) && ok.has(c) && g >= 1 && g <= 40) groups[c] = g;
         }
         if (!Object.keys(groups).length) return;
-        const peer = msg.mode === "peer", ts = msg.mode === "ts", intro = String(msg.intro || "").slice(0, 1500);
+        const peer = msg.mode === "peer", ts = msg.mode === "ts", wv = msg.mode === "wv", intro = String(msg.intro || "").slice(0, 1500);
         if (peer) for (const c of Object.keys(groups)) groups[c] = 1; // peer review is one group: the whole class
         const reviewSec = Math.max(30, Math.min(Number(msg.reviewSec) || 180, 1800)), reviseSec = Math.max(30, Math.min(Number(msg.reviseSec) || 180, 1800));
         const writeSec = Math.max(30, Math.min(Number(msg.writeSec) || 120, 1800)), chatSec = Math.max(60, Math.min(Number(msg.chatSec) || 300, 3600));
         const now = Date.now();
         this.live.gc = { id: rid(8), prompt, blockId: String(msg.blockId || "").slice(0, 16), startedAt: now, writeSec, chatSec, voteSec: 60, finalSec: writeSec, phase: "write", writeEndsAt: now + writeSec * 1000, chatEndsAt: 0, phaseEndsAt: 0, vote: {}, final: {}, vote2: {}, forder: {},
           groups, alias: this.gcAliases(Object.keys(groups)), resp: {}, order: {}, msgs: [], muted: {}, conf: [], intro,
+          ...(wv ? { mode: "wv", voteSec: Math.max(30, Math.min(Number(msg.voteSec) || 120, 1800)), up: {} } : {}),
           ...(peer ? { mode: "peer", reviewSec, reviseSec, rev: {}, assign: {}, final: {}, ...(msg.explainer ? { explainer: true } : {}) } : {}) };
         if (ts) {
           // teacher/students: a plain timed chat. Each group has one student acting as the teacher (picked at random); everyone is shown by login name.
@@ -1816,7 +1817,7 @@ export class Classroom extends DurableObject {
       case "gcChatNow": {
         const g = this.live && this.live.gc;
         if (!g || g.phase !== "write") return;
-        if (g.mode === "peer") this.gcNext(); else this.gcStartChat();
+        if (g.mode === "peer" || g.mode === "wv") this.gcNext(); else this.gcStartChat();
         await this.ctx.storage.put("live", this.live);
         await this.setAlarms();
         break;
@@ -2029,6 +2030,13 @@ export class Classroom extends DurableObject {
       else if (g.phase === "result") this.gcFinish();
       return;
     }
+    if (g.mode === "wv") {
+      // write/vote: when the writing time ends each group's responses are numbered in a mixed order (nobody's name shown) and the group votes
+      if (g.phase === "write") { this.gcStartChat(); g.phase = "vote"; g.chatEndsAt = 0; g.phaseEndsAt = now + g.voteSec * 1000; }
+      else if (g.phase === "vote") { g.phase = "result"; g.phaseEndsAt = 0; }
+      else if (g.phase === "result") this.gcFinish();
+      return;
+    }
     if (g.mode === "peer") {
       if (g.phase === "write") { g.phase = "review"; g.phaseEndsAt = now + g.reviewSec * 1000; this.gcAssign(g); }
       else if (g.phase === "review") { g.phase = "revise"; g.phaseEndsAt = now + g.reviseSec * 1000; }
@@ -2075,6 +2083,18 @@ export class Classroom extends DurableObject {
     await this.ctx.storage.put("live", this.live);
     this.broadcast();
   }
+  // write/vote: upvote (or take back the upvote of) a response by its number; any number of responses, one vote each, never your own
+  async saveGcUp(msg, stu) {
+    const g = this.gcStudent(stu, msg);
+    if (!g || g.mode !== "wv" || g.phase !== "vote" || Date.now() > g.phaseEndsAt + 5000) return;
+    const list = (g.order || {})[g.groups[stu.name]] || [], v = Math.round(Number(msg.n));
+    if (!Number.isFinite(v) || v < 1 || v > list.length || list[v - 1] === stu.name) return;
+    const a = list[v - 1], mine = new Set((g.up ||= {})[stu.name] || []);
+    if (msg.on) mine.add(a); else mine.delete(a);
+    g.up[stu.name] = [...mine];
+    await this.ctx.storage.put("live", this.live);
+    this.broadcast();
+  }
   gcStudent(stu, msg) {
     const g = this.live && this.live.gc;
     if (!stu || !g || g.phase === "ended" || !this.inBlock(stu) || !g.groups[stu.name]) return null;
@@ -2089,7 +2109,7 @@ export class Classroom extends DurableObject {
   }
   async saveGcMsg(msg, stu) {
     const g = this.gcStudent(stu, msg);
-    if (!g || !(g.mode === "ts" ? ["chat"] : ["chat", "vote", "fvote", "result"]).includes(g.phase) || g.muted[stu.name]) return;
+    if (!g || g.mode === "wv" || !(g.mode === "ts" ? ["chat"] : ["chat", "vote", "fvote", "result"]).includes(g.phase) || g.muted[stu.name]) return;
     const turn = g.mode === "ts" && this.gcTurn(g, g.groups[stu.name]);
     if (turn && (g.role || {})[stu.name] !== "teacher") return;
     const text = String(msg.text || "").replace(/\s+/g, " ").trim().slice(0, turn ? 1500 : 300);
@@ -2133,6 +2153,16 @@ export class Classroom extends DurableObject {
         out.orig = own ? own.text : "";
         out.reviews = Object.keys(g.assign).filter((r) => g.assign[r] === me && (g.rev || {})[r] && g.rev[r].text.trim()).map((r) => g.rev[r].text);
         out.mine = { text: fv ? fv.text : g.explainer ? "" : out.orig, done: !!(fv && fv.done) };   // an explainer's reply starts empty: it answers the question, it does not revise the answer
+      }
+      return out;
+    }
+    if (g.mode === "wv") {
+      const n = g.groups[stu.name], ph = g.phase, own = g.resp[stu.name], mem = Object.keys(g.groups).filter((c) => g.groups[c] === n);
+      const out = { id: g.id, mode: "wv", intro: ph === "write" ? g.intro || "" : "", phase: ph, prompt: g.prompt, endsAt: this.gcEnd(g), alias: "", size: mem.length, muted: false, mine: { text: own ? own.text : "", done: !!(own && own.done) } };
+      if (ph !== "write") {
+        const ord = (g.order || {})[n] || [], mineUp = new Set((g.up || {})[stu.name] || []);
+        out.resp = ord.map((c, i) => ({ n: i + 1, text: g.resp[c].text, mine: c === stu.name, up: mineUp.has(c),
+          ...(ph === "result" ? { votes: mem.filter((v) => ((g.up || {})[v] || []).includes(c)).length } : {}) }));
       }
       return out;
     }
@@ -3145,7 +3175,7 @@ export class Classroom extends DurableObject {
     const title = (this.liveLesson && this.liveLesson.title) || "";
     let what = title ? title + (L.mode === "individual" ? " (Individual)" : ", page " + (L.unlocked + 1)) : "Class (no lesson)";
     const g = L.gc;
-    if (g && g.phase !== "ended") what += " · " + (g.mode === "peer" ? (g.explainer ? "Group work (explainer)" : "Group work (peer review)") : "Group chat");
+    if (g && g.phase !== "ended") what += " · " + (g.mode === "wv" ? "Write/vote" : g.mode === "peer" ? (g.explainer ? "Group work (explainer)" : "Group work (peer review)") : "Group chat");
     else if (L.ask && !(L.ask.endsAt && Date.now() > L.ask.endsAt + 5000)) what += " · Question: " + String(L.ask.prompt || "").replace(/\s+/g, " ").slice(0, 80);
     return what;
   }
@@ -3259,6 +3289,7 @@ export class Classroom extends DurableObject {
     if (msg.t === "gcRevSubmit") return this.saveGcRev({ ...msg, submit: true }, stu);
     if (msg.t === "gcFinal") return this.saveGcFinal(msg, stu);
     if (msg.t === "gcFinalSubmit") return this.saveGcFinal({ ...msg, submit: true }, stu);
+    if (msg.t === "gcUp") return this.saveGcUp(msg, stu);
     if (msg.t === "gcVote") return this.saveGcVote(msg, stu);
     if (msg.t === "gcMsg") return this.saveGcMsg(msg, stu);
     if (msg.t === "gcConf") return this.saveGcConf(msg, stu);
