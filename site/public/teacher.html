@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
-<link rel="stylesheet" href="app.css?v=74">
+<link rel="stylesheet" href="app.css?v=75">
 <link rel="stylesheet" href="teacher.css?v=54">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
@@ -456,7 +456,7 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
 </section>
 
 <div class="aero-panel t-gcov" id="gcOv" hidden></div>
-<script src="common.js?v=70"></script>
+<script src="common.js?v=71"></script>
 <script src="trivia-starter.js?v=1"></script>
 <script src="fbd.js?v=3"></script>
 <script>
@@ -2756,6 +2756,8 @@ function fitResp() {
 }
 window.addEventListener("resize", () => fitResp());
 $("respClose").onclick = () => setTab("nav");
+makeResizable($("lvAnswers"), { minW: 420, minH: 260, onResize: () => fitResp() });
+makeResizable($("gcOv"), { minW: 420, minH: 260 });
 
 // ---------- data tables: every student's table and graph (the Responses tab, and Past lessons)
 // One card for each student: their graph (with the best-fit line when they switched it on) and their numbers underneath.

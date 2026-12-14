@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Lesson builder</title>
-<link rel="stylesheet" href="app.css?v=74">
+<link rel="stylesheet" href="app.css?v=75">
 <link rel="stylesheet" href="builder-teacher.css?v=2">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
@@ -212,7 +212,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=70"></script>
+<script src="common.js?v=71"></script>
 <script src="fbd.js?v=3"></script>
 <script src="rte.js?v=1"></script>
 <script>
@@ -313,6 +313,7 @@ function fitCanvas() {
   $("bCanvas").style.setProperty("--padR", (w.hidden ? 12 : w.offsetWidth + 30) + "px"); // the page uses all the room left of the tools window
 }
 makeWin($("winTools"), fitCanvas);
+makeResizable($("winTools"), { minW: 240, minH: 160, onResize: fitCanvas });
 
 // ---------------------------------------------------------------- the pages window
 // A lesson is one screen; its pages are steps that each show some of the lesson's elements.

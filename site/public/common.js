@@ -1126,3 +1126,35 @@ function blankInline(node, box) {
   }
   return false;
 }
+
+// Resizable popups: a grip at the bottom-right corner of a fixed-position popup (mouse, touch or pen).
+// The popup is turned into left/top/width/height on the first drag; onResize runs while dragging.
+function makeResizable(box, opts) {
+  opts = opts || {};
+  const minW = opts.minW || 320, minH = opts.minH || 200;
+  const grip = document.createElement("div");
+  grip.className = "cl-rzgrip"; grip.title = "Drag to resize"; grip.setAttribute("aria-label", "Resize");
+  document.body.append(grip);
+  const place = () => {
+    const r = box.getBoundingClientRect(), on = !box.hidden && r.width > 0 && getComputedStyle(box).display !== "none";
+    grip.style.display = on ? "block" : "none";
+    if (on) { grip.style.left = (r.right - 30) + "px"; grip.style.top = (r.bottom - 30) + "px"; }
+  };
+  grip.onpointerdown = (e) => {
+    e.preventDefault(); grip.setPointerCapture(e.pointerId);
+    const r = box.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    box.style.inset = "auto"; box.style.left = r.left + "px"; box.style.top = r.top + "px";
+    box.style.right = "auto"; box.style.bottom = "auto"; box.style.maxHeight = "none";
+    const move = (ev) => {
+      box.style.width = Math.max(minW, Math.min(innerWidth - r.left - 4, r.width + ev.clientX - x0)) + "px";
+      box.style.height = Math.max(minH, Math.min(innerHeight - r.top - 4, r.height + ev.clientY - y0)) + "px";
+      place(); if (opts.onResize) opts.onResize();
+    };
+    const up = () => { grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); };
+    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+  };
+  new ResizeObserver(place).observe(box);
+  new MutationObserver(place).observe(box, { attributes: true });
+  window.addEventListener("resize", place); setInterval(place, 400); place();
+  return grip;
+}

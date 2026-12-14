@@ -527,3 +527,4 @@ body.cl-paged .cl-side { margin-top: 44px; margin-bottom: 60px; }
 #gc.wv .cl-gc-talk { display: none; }
 #gc.wv .cl-gc-chat { grid-template-columns: 1fr; }
 #gc.wv #gcRef { max-height: 240px; }
+.cl-rzgrip { position: fixed; z-index: 200; width: 28px; height: 28px; cursor: nwse-resize; touch-action: none; display: none; background: linear-gradient(135deg, transparent 0 55%, #8a8f98 55% 62%, transparent 62% 72%, #8a8f98 72% 79%, transparent 79%); }
