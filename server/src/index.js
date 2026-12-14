@@ -603,6 +603,7 @@ const simSlug = (name) => String(name || "").replace(/\s+/g, " ").trim().slice(0
 const TAG_OK = /^[A-Za-z0-9 _.\-]{3,14}$/;
 const BEST_MIN = 0.5, BEST_MAX = 3600, BEST_GAP_MS = 3000; // times outside this are ignored; one submission per student per sim every 3 seconds
 
+const AWAY_MIN_MS = 2000; // shorter trips away from the tab are not logged or shown to the student
 export class Classroom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -3144,14 +3145,18 @@ export class Classroom extends DurableObject {
   // When a student leaves the Class Live window (another tab or window, or the screen goes off) and comes back.
   async saveAct(msg, stu) {
     if (!stu) return;
+    // the teacher's pause or break: leaving the tab is not logged (coming back still closes one that was already open)
+    const inLive = !!this.live && this.inBlock(stu);
+    if (msg.kind === "away" && inLive && this.live.paused) return;
     await this.tabLog(msg, stu);
-    if (!this.live || !this.inBlock(stu)) return;
+    if (!inLive) return;
     const now = Date.now();
     const a = (this.act ||= {})[stu.name] ||= { n: 0, away: 0, since: 0, log: [] };
     if (msg.kind === "away" && !a.since) { a.since = now; a.n++; a.log.push([now, 0]); }
     else if (msg.kind === "back" && a.since) {
-      a.away += now - a.since;
-      const last = a.log[a.log.length - 1]; if (last && !last[1]) last[1] = now;
+      const last = a.log[a.log.length - 1];
+      if (now - a.since < AWAY_MIN_MS) { a.n--; if (last && !last[1]) a.log.pop(); } // a blink of under 2 seconds is not logged
+      else { a.away += now - a.since; if (last && !last[1]) last[1] = now; }
       a.since = 0;
     } else return;
     if (a.log.length > 60) a.log.splice(0, a.log.length - 60);

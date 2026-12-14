@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live</title>
-<link rel="stylesheet" href="app.css?v=75">
+<link rel="stylesheet" href="app.css?v=76">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <link rel="stylesheet" href="dash.css?v=8">
@@ -116,6 +116,7 @@
   <!-- 3-second warning before the sim pauses, and the 10-second warning while answering -->
   <div class="aero-panel cl-count" id="countBox" hidden><div id="countNote">Pausing in</div><div id="countNum">3</div></div>
   <div class="aero-panel cl-toast" id="toast" hidden></div>
+  <div class="aero-panel cl-awaynote" id="awayNote" role="status" hidden><span id="awayNoteTxt"></span><button id="awayNoteX" aria-label="Close" title="Close">✕</button></div>
 
   <!-- a student's own question to the teacher: always available during class, even over the pause screen -->
   <button class="cl-qbtn" id="qBtn" hidden>Ask a question</button>
@@ -1746,8 +1747,23 @@ function actCheck() {
   }
   // send on every change, and repeat it every 10 seconds: a lost message, a reload or a dropped connection
   // would otherwise leave the teacher's page showing "away" for a student who is back
-  if (away !== actAway || Date.now() - actSentAt > 10000) { actAway = away; actSentAt = Date.now(); link.send({ t: "act", kind: away ? "away" : "back", ...(da || {}) }); }
+  if (away !== actAway || Date.now() - actSentAt > 10000) {
+    // the class is running and not paused: leaving is logged, so tell the student when they come back
+    const counted = !!stoken && (state.live || state.inClass) && !state.paused && !SELF && !TPREV;
+    if (away && !actAway) actLeftAt = counted ? Date.now() : 0;
+    if (!away && actAway && actLeftAt) { const ms = Date.now() - actLeftAt; actLeftAt = 0; if (ms >= 2000) showAwayNote(ms); }
+    actAway = away; actSentAt = Date.now(); link.send({ t: "act", kind: away ? "away" : "back", ...(da || {}) });
+  }
 }
+// "You left the class page. This was logged." (shown when they come back; trips under 2 seconds are not logged)
+let actLeftAt = 0, awayNoteTimer = null;
+function showAwayNote(ms) {
+  const s = Math.round(ms / 1000), t = s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s";
+  $("awayNoteTxt").textContent = "You left the class page for " + t + ". This was logged.";
+  $("awayNote").hidden = false;
+  clearTimeout(awayNoteTimer); awayNoteTimer = setTimeout(() => { $("awayNote").hidden = true; }, 15000);
+}
+$("awayNoteX").onclick = () => { $("awayNote").hidden = true; };
 document.addEventListener("visibilitychange", actCheck);
 window.addEventListener("blur", () => setTimeout(actCheck, 300));
 window.addEventListener("focus", actCheck);
