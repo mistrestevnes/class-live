@@ -218,6 +218,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
+if (store("cl_obs") === "1") location.replace("/teacher");   // observers are view-only: no builder
 const params = new URLSearchParams(location.search);
 const lessonId = (params.get("id") || "").replace(/[^a-z0-9]/gi, "");
 const toTeacher = (hash) => { location.href = "/teacher" + (hash || ""); };

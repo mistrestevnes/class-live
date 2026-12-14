@@ -624,6 +624,8 @@ export class Classroom extends DurableObject {
       this.liveLesson = this.live ? withPlan((await ctx.storage.get("lesson:" + this.live.lessonId)) || null) : null;
       if (this.live && !Array.isArray(this.live.plan)) this.live.plan = (this.liveLesson && this.liveLesson.plan) || [];
       this.tokens = (await ctx.storage.get("tokens")) || [];
+      this.observers = (await ctx.storage.get("observers")) || [];   // view-only teacher accounts: { username, salt, hash }
+      this.otokens = (await ctx.storage.get("otokens")) || {};       // observer token -> lowercase username
       this.sky = (await ctx.storage.get("sky")) || 1;
       this.roster = (await ctx.storage.get("roster")) || { periods: [] };
       this.stokens = (await ctx.storage.get("stokens")) || {};
@@ -751,7 +753,7 @@ export class Classroom extends DurableObject {
       // the feed (/beta): students get it without anything marked hidden; the teacher's token gets everything
       if (p === "/api/feed" && m === "GET") {
         const saved = (await this.ctx.storage.get("feed")) || { tree: [], rev: 0 };
-        const teacher = this.checkToken(request.headers.get("x-token"));
+        const teacher = this.isStaff(request.headers.get("x-token"));
         return json({ tree: teacher ? flatFeed(saved.tree) : feedForStudents(saved.tree), rev: saved.rev, teacher });
       }
       // the teacher's color edits to the themes (anyone can read them; students see the edited themes in Settings)
@@ -824,7 +826,15 @@ export class Classroom extends DurableObject {
       if (p === "/api/reset" && m === "POST") return this.reset(await request.json());
 
       // everything below needs the teacher token
-      if (!this.checkToken(request.headers.get("x-token"))) return json({ error: "not signed in" }, 401);
+      const xt = request.headers.get("x-token");
+      if (!this.checkToken(xt)) {
+        // view-only observers: reads only, and never the observer list
+        if (!this.isObserver(xt)) return json({ error: "not signed in" }, 401);
+        if (m !== "GET" || p === "/api/observers") return json({ error: "View only: observers can't make changes." }, 403);
+      }
+      if (p === "/api/observers" && m === "GET") return json({ observers: this.observers.map((o) => o.username) });
+      if (p === "/api/observers" && m === "POST") return this.addObserver(await request.json());
+      if (p === "/api/observers/remove" && m === "POST") return this.removeObserver(await request.json());
 
       if (p === "/api/sky" && m === "POST") {
         const body = await request.json();
@@ -1034,6 +1044,10 @@ export class Classroom extends DurableObject {
     const auth = await this.ctx.storage.get("auth");
     if (!auth) return json({ error: "not set up" }, 400);
     const nameOk = !auth.username || auth.username.toLowerCase() === String(username || "").trim().toLowerCase();
+    if (!nameOk) {
+      const ob = this.observers.find((o) => o.username.toLowerCase() === String(username || "").trim().toLowerCase());
+      if (ob && (await this.checkPasscode(ob, passcode))) return json({ token: await this.newObserverToken(ob.username), observer: true });
+    }
     if (!nameOk || !(await this.checkPasscode(auth, passcode))) {
       await this.slowDown();
       return json({ error: "That username or passcode is not right." }, 403);
@@ -1075,6 +1089,43 @@ export class Classroom extends DurableObject {
 
   checkToken(t) {
     return !!t && this.tokens.includes(t);
+  }
+
+  // Observers: separate view-only logins made by the teacher. Their tokens are kept apart from teacher tokens.
+  isObserver(t) {
+    return !!t && Object.prototype.hasOwnProperty.call(this.otokens, t);
+  }
+  isStaff(t) {
+    return this.checkToken(t) || this.isObserver(t);
+  }
+  async newObserverToken(username) {
+    const t = rid(24);
+    const keep = Object.entries(this.otokens).slice(-60);
+    this.otokens = Object.fromEntries([...keep, [t, username.toLowerCase()]]);
+    await this.ctx.storage.put("otokens", this.otokens);
+    return t;
+  }
+  async addObserver({ username, passcode }) {
+    username = String(username || "").trim();
+    passcode = String(passcode || "");
+    if (username.length < 2) return json({ error: "Choose a username (at least 2 characters)." }, 400);
+    if (passcode.length < 6) return json({ error: "Use a passcode of at least 6 characters." }, 400);
+    const auth = (await this.ctx.storage.get("auth")) || {};
+    const low = username.toLowerCase();
+    if ((auth.username || "").toLowerCase() === low || this.observers.some((o) => o.username.toLowerCase() === low)) return json({ error: "That username is already in use." }, 400);
+    const salt = rid(16);
+    this.observers = [...this.observers, { username, salt, hash: await sha256(salt + passcode) }];
+    await this.ctx.storage.put("observers", this.observers);
+    return json({ observers: this.observers.map((o) => o.username) });
+  }
+  async removeObserver({ username }) {
+    const low = String(username || "").toLowerCase();
+    this.observers = this.observers.filter((o) => o.username.toLowerCase() !== low);
+    this.otokens = Object.fromEntries(Object.entries(this.otokens).filter(([, u]) => u !== low));
+    await this.ctx.storage.put("observers", this.observers);
+    await this.ctx.storage.put("otokens", this.otokens);
+    for (const ws of this.ctx.getWebSockets("teacher")) { const a = ws.deserializeAttachment() || {}; if (a.role === "observer" && a.user === low) { try { ws.close(4001, "removed"); } catch {} } }
+    return json({ observers: this.observers.map((o) => o.username) });
   }
 
   // ---------------------------------------------------------------- lessons & images
@@ -3864,9 +3915,11 @@ export class Classroom extends DurableObject {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     if (role === "teacher") {
-      if (!this.checkToken(url.searchParams.get("token"))) return new Response("not signed in", { status: 401 });
+      const wt = url.searchParams.get("token");
+      if (!this.isStaff(wt)) return new Response("not signed in", { status: 401 });
       this.ctx.acceptWebSocket(server, ["teacher"]);
-      server.serializeAttachment({ role: "teacher" });
+      // an observer's socket gets the teacher's updates but may only ask for a refresh
+      server.serializeAttachment(this.checkToken(wt) ? { role: "teacher" } : { role: "observer", user: this.otokens[wt] });
     } else if (role === "screen") {
       this.ctx.acceptWebSocket(server, ["screen"]);
       server.serializeAttachment({ role: "screen" });
@@ -3907,7 +3960,9 @@ export class Classroom extends DurableObject {
       return;
     }
     const a = ws.deserializeAttachment() || {};
-    if (a.role === "teacher") {
+    if (a.role === "observer") {
+      if (msg.t === "refresh") ws.send(JSON.stringify({ t: "tstate", state: await this.teacherState() }));
+    } else if (a.role === "teacher") {
       if (msg.t === "refresh") ws.send(JSON.stringify({ t: "tstate", state: await this.teacherState() }));
       else await this.teacherMessage(msg);
     } else if (a.role === "student") {

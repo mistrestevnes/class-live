@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
+body.t-obs .t-teacher-only, body.t-obs #qzBtn, body.t-obs #sedBtn { display: none !important; }
+#obsBanner { position: fixed; right: 10px; bottom: 10px; z-index: 50; padding: 4px 10px; border-radius: 6px; background: #1d4ed8; color: #fff; font-weight: 700; }
 /* self-paced lesson panel under a lesson in the list */
 html.teacher .t-slesson .t-small[aria-pressed="true"] { background: var(--aero-emerald, #1f6b4f); color: #fff; }
 html.teacher .t-selfbox { margin: -2px 0 6px; padding: 8px 10px; border: 1px solid var(--aero-line); border-radius: var(--aero-radius-sm); background: #FFFFFF; font-size: 14px; font-weight: 700; }
@@ -158,6 +160,7 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
 </style>
 </head>
 <body>
+<div id="obsBanner" hidden>View only</div>
 
 <!-- sign in -->
 <!-- the bar along the top of every teacher page -->
@@ -329,8 +332,19 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
   <header class="cl-top aero-header">
     <h1 class="cl-title">Lessons</h1>
     <span class="cl-grow"></span>
+    <button class="t-small t-teacher-only" id="obsBtn">Observers</button>
     <button class="t-small" id="signOutBtn">Sign out</button>
   </header>
+  <div class="aero-panel t-teacher-only" id="obsPanel" hidden>
+    <p class="aero-muted">Observers sign in on this page with their own username and passcode. They see everything on the teacher page but can't control the class or change anything.</p>
+    <div id="obsList"></div>
+    <form id="obsForm" class="cl-row">
+      <input id="obsUser" placeholder="Username" autocomplete="off" />
+      <input id="obsPass" placeholder="Passcode (6+ characters)" autocomplete="off" />
+      <button class="t-small" type="submit">Add observer</button>
+    </form>
+    <p id="obsMsg" class="aero-muted"></p>
+  </div>
   <div class="t-home">
     <div class="aero-panel" id="liveCard" hidden></div>
     <div class="aero-panel">
@@ -447,6 +461,8 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
 <script>
 const $ = (id) => document.getElementById(id);
 let token = store("cl_token");
+let obs = store("cl_obs") === "1";   // signed in as a view-only observer
+if (obs) { document.body.classList.add("t-obs"); $("obsBanner").hidden = false; }
 let link = null;
 let tstate = null;          // latest teacher state from the server
 const lvNavActs = { next: null, back: null }; // what Next and Back (and the arrow keys) do in the Control room right now
@@ -457,10 +473,10 @@ let lvSession = null;
 let lvGotoN = null;
 
 const authHeaders = (extra = {}) => ({ "x-token": token || "", ...extra });
-const tapi = (path, opts = {}) => api(path, { ...opts, headers: authHeaders(opts.headers) }).catch((e) => {
-  if (e.status === 401 && token) { token = null; store("cl_token", null); route(); }
+const tapi = (path, opts = {}) => (obs && opts.method && opts.method !== "GET" ? Promise.reject(new Error("View only: observers can't make changes.")) : api(path, { ...opts, headers: authHeaders(opts.headers) }).catch((e) => {
+  if (e.status === 401 && token) { token = null; store("cl_token", null); store("cl_obs", null); route(); }
   throw e;
-});
+}));
 
 const VIEWS = ["loginView", "homeView", "editView", "liveView", "studentsView", "progView", "btView", "pastView", "videosView", "calView", "qzView", "sedView"];
 const NAV = { liveView: "navLive", homeView: "navLessons", editView: "navLessons", studentsView: "studentsBtn", progView: "progBtn", btView: "btBtn", pastView: "pastBtn", videosView: "videosBtn", calView: "calBtn", qzView: "qzBtn", sedView: "sedBtn" };
@@ -484,6 +500,7 @@ async function route() {
   if (!token) return showLogin();
   ensureLink();
   const h = location.hash;
+  if (obs && /^#\/(edit|quizzes|simeditor)/.test(h)) { location.hash = "#/lessons"; return; }
   const m = h.match(/^#\/edit\/([a-z0-9]+)/);
   if (m) return openEditor(m[1]);
   if (h === "#/lessons") return showHome();
@@ -544,6 +561,9 @@ async function showLogin(mode) {
       });
       token = r.token;
       store("cl_token", token);
+      obs = !!r.observer;
+      store("cl_obs", obs ? "1" : null);
+      document.body.classList.toggle("t-obs", obs); $("obsBanner").hidden = !obs;
       $("pass").value = $("pass2").value = $("resetKey").value = "";
       route();
     } catch (err) {
@@ -557,10 +577,29 @@ async function showLogin(mode) {
 
 // ---------------------------------------------------------------- account
 $("studentsBtn").onclick = () => (location.hash = "#/students");
+async function loadObservers() {
+  try {
+    const r = await tapi("/api/observers");
+    $("obsList").replaceChildren(...(r.observers.length ? r.observers.map((u) => el("div", { class: "cl-row" }, el("span", { text: u }),
+      el("button", { class: "t-small", text: "Remove", onclick: async () => { if (!confirm("Remove observer " + u + "?")) return; try { await tapi("/api/observers/remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: u }) }); } catch (e) { $("obsMsg").textContent = e.message; } loadObservers(); } }))) : [el("p", { class: "aero-muted", text: "No observers yet." })]));
+  } catch (e) { $("obsMsg").textContent = e.message; }
+}
+$("obsBtn").onclick = () => { $("obsPanel").hidden = !$("obsPanel").hidden; if (!$("obsPanel").hidden) loadObservers(); };
+$("obsForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("obsMsg").textContent = "";
+  try {
+    await tapi("/api/observers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: $("obsUser").value, passcode: $("obsPass").value }) });
+    $("obsUser").value = $("obsPass").value = "";
+    $("obsMsg").textContent = "Added.";
+  } catch (err) { $("obsMsg").textContent = err.message; }
+  loadObservers();
+};
 $("videosBtn").onclick = () => (location.hash = "#/videos");
 $("signOutBtn").onclick = () => {
   token = null;
   store("cl_token", null);
+  store("cl_obs", null);
   location.reload();
 };
 
