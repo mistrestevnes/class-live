@@ -629,7 +629,13 @@ html.teacher #liveView #lvAnswers .t-answers { display: block; }
 html.teacher #liveView #lvAnswers .t-answers li { margin-bottom: 5px; }
 html.teacher #liveView #lvAnswers .t-answers .t-ans-body { min-height: 0; }
 html.teacher #liveView #lvAnswers .t-answers .t-fb-wait { display: none; }
-/* Responses popup pages: Back / Next pinned to the bottom so it never moves between pages */
-html.teacher #liveView #lvRespTab:not([hidden]) #lvAnswers { display: flex; flex-direction: column; }
-html.teacher #liveView #lvAnswers .t-answers { flex: none; }
-html.teacher #liveView #lvAnswers .t-pager { margin-top: auto !important; flex: none; }
+/* Responses popup: one page; each answer is one compact row (name | answer | feedback) */
+html.teacher #liveView #lvRespTab:not([hidden]) #lvAnswers { overflow: hidden; }
+html.teacher #liveView #lvAnswers .t-answers li { display: flex; flex-wrap: nowrap !important; align-items: flex-start; gap: 10px; margin-bottom: 3px; padding-top: 2px; padding-bottom: 2px; }
+html.teacher #liveView #lvAnswers .t-answers li .t-ans-text { flex: 1 1 auto; display: flex; gap: 10px; min-width: 0; }
+html.teacher #liveView #lvAnswers .t-answers li .t-who-name { flex: 0 0 150px; }
+html.teacher #liveView #lvAnswers .t-answers li .t-ans-body { flex: 1 1 auto; min-width: 0; }
+html.teacher #liveView #lvAnswers .t-answers li .t-fb { flex: 0 0 360px !important; margin: 0; flex-wrap: nowrap; gap: 4px; }
+html.teacher #liveView #lvAnswers .t-answers li .t-fb button { min-height: 0; height: 1.5em; padding: 0 8px; line-height: 1; white-space: nowrap; }
+html.teacher #liveView #lvAnswers .t-answers li .t-fb textarea { flex: 1 1 auto; min-width: 0; min-height: 0; height: 1.5em; padding: 0 4px; resize: none; }
+html.teacher #liveView #lvAnswers .t-answers li .t-fb .t-fbsent { display: none; }
