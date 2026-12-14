@@ -613,3 +613,19 @@ html.teacher .t-pollbar > span { display: block; height: 100%; background: #1F7A
 html.teacher #liveView .t-qbar .t-qprev-btns.t-qcompact { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 6px; background: #1c1c1c; padding: 3px; border-radius: 6px; }
 html.teacher #liveView .t-qbar .t-qprev-btns.t-qcompact .t-gcprev { display: none; }
 html.teacher #liveView .t-qbar .t-qprev-btns.t-qcompact button { flex: 1 1 0; min-height: 32px; font-size: 17px; padding: 2px 8px; white-space: nowrap; }
+/* previews and live responses never scroll inside themselves: every answer and message is shown in full and the page grows to fit */
+html.teacher .t-answers { max-height: none !important; overflow: visible !important; }
+html.teacher .t-answers .t-ans-body { height: auto; min-height: 5.6em; max-height: none; overflow: visible; }
+html.teacher .t-gcans, html.teacher .t-gcmsgs, html.teacher .t-gcpeer { max-height: none !important; overflow: visible !important; }
+html.teacher .t-gcprev { max-height: none; overflow: visible; }
+html.teacher #liveView #lvQctl { max-height: none; overflow: visible; }
+html.teacher #liveView .t-rside #lvAsk { max-height: none; overflow: visible; }
+html.teacher .t-gcov { overflow-anchor: none; }
+/* Responses tab: the sidebar widens and the answers sit in a grid, so a class's answers fit on the screen without scrolling */
+html.teacher #liveView .t-rside:has(#tabResp[aria-selected="true"]) { width: 56%; }
+html.teacher #liveView #lvAnswers .t-answers { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-items: start; }
+html.teacher #liveView #lvAnswers .t-answers .t-ans-body { min-height: 0; }
+html.teacher #liveView #lvAnswers .t-answers .t-fb { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+html.teacher #liveView #lvAnswers .t-answers .t-fb button { min-width: 0; padding: 2px 6px; font-size: 14px; flex: none; }
+html.teacher #liveView #lvAnswers .t-answers .t-fb textarea { order: 1; flex: 1 1 100%; min-width: 0; height: 30px; min-height: 30px; }
+html.teacher #liveView #lvAnswers .t-answers .t-fb button { order: 2; }
