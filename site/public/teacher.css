@@ -621,11 +621,11 @@ html.teacher .t-gcprev { max-height: none; overflow: visible; }
 html.teacher #liveView #lvQctl { max-height: none; overflow: visible; }
 html.teacher #liveView .t-rside #lvAsk { max-height: none; overflow: visible; }
 html.teacher .t-gcov { overflow-anchor: none; }
-/* Responses tab: the sidebar widens and the answers sit in a grid, so a class's answers fit on the screen without scrolling */
-html.teacher #liveView .t-rside:has(#tabResp[aria-selected="true"]) { width: 56%; }
-html.teacher #liveView #lvAnswers .t-answers { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-items: start; }
+/* Responses tab: the answers open in a popup over the page, one per row (no grid), never scrolling; they shrink to fit */
+html.teacher #liveView #lvRespTab:not([hidden]) #lvAnswers { position: fixed; inset: 50px; z-index: 90; overflow: hidden; margin: 0; padding: 14px 16px; box-shadow: 0 10px 40px rgba(0, 0, 0, .6); }
+html.teacher #liveView #respClose { position: fixed; top: 58px; right: 58px; z-index: 91; }
+html.teacher #liveView #lvRespTab[hidden] #respClose { display: none; }
+html.teacher #liveView #lvAnswers .t-answers { display: block; }
+html.teacher #liveView #lvAnswers .t-answers li { margin-bottom: 5px; }
 html.teacher #liveView #lvAnswers .t-answers .t-ans-body { min-height: 0; }
-html.teacher #liveView #lvAnswers .t-answers .t-fb { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-html.teacher #liveView #lvAnswers .t-answers .t-fb button { min-width: 0; padding: 2px 6px; font-size: 14px; flex: none; }
-html.teacher #liveView #lvAnswers .t-answers .t-fb textarea { order: 1; flex: 1 1 100%; min-width: 0; height: 30px; min-height: 30px; }
-html.teacher #liveView #lvAnswers .t-answers .t-fb button { order: 2; }
+html.teacher #liveView #lvAnswers .t-answers .t-fb-wait { display: none; }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=74">
-<link rel="stylesheet" href="teacher.css?v=52">
+<link rel="stylesheet" href="teacher.css?v=53">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -426,6 +426,7 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
       </div>
       <div class="aero-panel t-navpane" id="lvNav"></div>
       <div class="t-resp" id="lvRespTab" hidden>
+        <button id="respClose" type="button">Close</button>
         <div class="aero-panel t-ask" id="lvAnswers"></div>
         <div class="aero-panel t-sq" id="lvSimProg" hidden></div>
         <div class="aero-panel t-sq" id="lvSimQ" hidden></div>
@@ -2724,8 +2725,8 @@ function renderAnswers() {
 }
 // the Responses tab never scrolls: when the answers are taller than the pane, they shrink (zoom) until they fit
 function fitResp() {
-  const pane = $("lvRespTab"), ul = pane && pane.querySelector("#lvAnswers .t-answers");
-  if (!ul || pane.hidden || !pane.clientHeight) return;
+  const pane = $("lvAnswers"), ul = pane && pane.querySelector(".t-answers");
+  if (!ul || $("lvRespTab").hidden || !pane.clientHeight) return;
   const over = () => pane.scrollHeight > pane.clientHeight + 1;
   ul.style.zoom = "";
   if (!over()) return;
@@ -2734,6 +2735,7 @@ function fitResp() {
   ul.style.zoom = lo.toFixed(3);
 }
 window.addEventListener("resize", () => fitResp());
+$("respClose").onclick = () => setTab("nav");
 
 // ---------- data tables: every student's table and graph (the Responses tab, and Past lessons)
 // One card for each student: their graph (with the best-fit line when they switched it on) and their numbers underneath.
