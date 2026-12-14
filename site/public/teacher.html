@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=76">
-<link rel="stylesheet" href="teacher.css?v=58">
+<link rel="stylesheet" href="teacher.css?v=59">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -420,6 +420,7 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
       </div>
     </div>
     <aside class="t-rside" id="lvRSide" hidden>
+      <div class="aero-panel t-qboard" id="lvQBoard" hidden></div>
       <div class="t-tabs" id="lvTabs" role="tablist">
         <button role="tab" id="tabNav" aria-selected="true">Navigation</button>
         <button role="tab" id="tabResp" aria-selected="false">Responses <span class="t-badge" id="respBadge" hidden></span></button>
@@ -1552,7 +1553,7 @@ function renderLive() {
   lvSendView();
   renderSimProg(page);
   renderNav(lesson, live);
-  if (live.ask && live.ask.id !== lvLastAsk) { viewQ = null; setTab("resp"); } // a question just opened: show its responses (live, not an older one being viewed)
+  if (live.ask && live.ask.id !== lvLastAsk) viewQ = null; // a question just opened: the Responses tab follows it (it no longer opens over the board by itself)
   lvLastAsk = live.ask ? live.ask.id : null;
   sideQuestions(page);
 
@@ -2070,6 +2071,8 @@ function qBlockControls(page) {
 }
 
 // under the preview: a red button for each question of this page state that is not running (the question itself shows, faded, in the preview)
+let sqPage = null;
+setInterval(() => { if (sqPage && tstate && tstate.live && tstate.live.ask) sideQuestions(sqPage); }, 1000); // the board changes the moment time runs out
 function sideQuestions(page) {
   const live = tstate && tstate.live, box = $("lvQBar");
   const curSid = stateOfPage(page, live && live.states && live.states[page.id]);
@@ -2078,43 +2081,90 @@ function sideQuestions(page) {
   const bqOf = (id) => (live && live.bq && live.bq[id]) || [];
   const qs = allQs.filter((x) => blockShowsIn(x, curSid) || (a && a.blockId === x.id && a.pageId === page.id));
   const fullSim = (page.blocks || []).some((x) => x.type === "sim" && x.fullUntilQ && blockShowsIn(x, curSid));
-  const key = JSON.stringify([page.id, curSid, fullSim, !!a, a && a.blockId, !!(a && a.paused), stg, gcLive() && gcLive().blockId, (live && live.gcDone || []).length, qs.map((b) => [b.id, b.prompt, b.kind, b.options, b.min, bqOf(b.id).length, b.mode, b.writeMin, b.chatMin, b.reviewMin, b.reviseMin])]);
+  sqPage = page;
+  const sqTimeUp = !!(a && !a.paused && a.endsAt - teacherNow() <= 0), sqDone = Object.values(tstate.askAnswers || {}).filter((v) => v.done).length, sqHere = blockStudents().filter((x) => x.connected).length;
+  const key = JSON.stringify([page.id, curSid, fullSim, !!a, a && a.blockId, !!(a && a.paused), sqTimeUp, sqDone, sqHere, gcLive() && gcLive().phase, stg, gcLive() && gcLive().blockId, (live && live.gcDone || []).length, qs.map((b) => [b.afterTable, b.afterEvent, b.auto]), qs.map((b) => [b.id, b.prompt, b.kind, b.options, b.min, bqOf(b.id).length, b.mode, b.writeMin, b.chatMin, b.reviewMin, b.reviseMin])]);
   if (box._key === key) return;
   box._key = key;
   const askBox = $("lvAsk");
   if (!(a && a.pageId === page.id)) $("lvCtl").before(askBox); // not running here: the panel goes back to its own place
-  box.replaceChildren(...qs.map((b) => {
-    const n = allQs.indexOf(b) + 1, ids = bqOf(b.id), many = qs.length > 1 ? " " + n : "";
+  // ---- the board: one row per question, each with one status word and one action button
+  const left = a ? (a.paused ? a.endsAt - a.pausedAt : a.endsAt - teacherNow()) : 0;
+  const here = blockStudents().filter((x) => x.connected).length;
+  const nDone = Object.values(tstate.askAnswers || {}).filter((v) => v.done).length;
+  const nText = Object.values(tstate.askAnswers || {}).filter((v) => (v.text || "").trim()).length;
+  const rows = qs.map((b) => {
+    const n = allQs.indexOf(b) + 1, ids = bqOf(b.id);
     const opts = b.kind === "mc" ? (b.options || []).map((o) => String(o).trim()).filter(Boolean) : [];
     const open = () => link.send({ t: "ask", blockId: b.id, pageId: page.id, options: opts, limit: b.kind === "blank" ? 80 : b.kind === "mc" || b.kind === "fbd" ? 0 : b.charLimit || 0, ...(b.kind === "fbd" ? { fbd: b.fbd || { forces: [], boxes: [], arrows: [] } } : {}), parts: [{ prompt: b.prompt || "", seconds: Math.round((Number(b.min) || 3) * 60) }] });
-    const busy = !!a, why = a ? "Another question is open" : "";
+    const typed = !!(b.prompt || "").trim();
+    const tags = [b.afterTable ? "each student: after their table" : "", b.afterEvent ? "each student: after sim event " + evLabel(String(b.afterEvent)) : "", b.auto ? "appears by itself" : ""].filter(Boolean).join(" · ");
+    const r = { n, text: typed ? b.prompt : "(No question typed yet)", tags, chip: "Not asked", cls: "no", order: 2, info: "", btns: [], bid: b.id };
     if (b.kind === "gc") {
       const g = gcLive(), mine = !!(g && g.blockId === b.id), done = ((tstate.live.gcDone) || []).some((x) => x.blockId === b.id);
-      const peer = b.mode === "peer", ts = b.mode === "ts", wv = b.mode === "wv", pname = b.explainer ? "explainer" : "peer review", gcWhy = a ? "Another question is open" : g && !mine ? "Another group chat is running" : "";
+      const peer = b.mode === "peer", ts = b.mode === "ts", wv = b.mode === "wv", pname = b.explainer ? "explainer" : "peer review", why = a ? "Another question is open" : g && !mine ? "Another group chat is running" : "";
       const arg = { revise: !!b.revise, prompt: b.prompt || "", writeMin: b.writeMin || 2, chatMin: b.chatMin || 5, reviewMin: b.reviewMin || 3, reviseMin: b.reviseMin || (wv ? 2 : 3), voteMin: b.voteMin || 2, groupSize: b.groupSize || 4, mode: b.mode, explainer: !!b.explainer, intro: b.intro || "", blockId: b.id };
-      const doneG = peer && !mine ? ((tstate.live.gcDone) || []).filter((x) => x.blockId === b.id).pop() : null;
-      return el("div", { class: "t-qprev-btns", "data-bid": b.id, "data-gc": "1", "data-bx": String(b.x || 0), "data-by": String(b.y || 0), "data-bw": String(b.w || 300) },
-        el("div", { class: "t-gcprev" },
-          el("div", { class: "t-gcprev-k", text: wv ? "Write/vote · " + (b.writeMin || 2) + " min writing, " + (b.voteMin || 2) + " voting, " + (b.revise ? (b.reviseMin || 2) + " revising, " : "") + "groups of " + (b.groupSize || 4) + (mine ? " · running" : "") : peer ? (b.explainer ? "Explainer · " + (b.writeMin || 2) + " min answering, " + (b.reviewMin || 3) + " asking, " + (b.reviseMin || 3) + " replying" : "Peer review · " + (b.writeMin || 2) + " min writing, " + (b.reviewMin || 3) + " reviewing, " + (b.reviseMin || 3) + " revising") + (mine ? " · running" : "") : (ts ? "Teacher/students · " + (b.chatMin || 5) + " min" : "Group chat · " + (b.writeMin || 2) + " min writing, " + (b.chatMin || 5) + " min talking") + (mine ? " · running" : "") }),
-          el("div", { class: "t-gcprev-q", style: "white-space:pre-wrap" }, (b.prompt || "").trim() ? formatText(b.prompt) : "(No question typed yet)")),
-        mine ? el("button", { class: "t-greenbtn", text: (wv ? "Write/vote running" : peer ? (pname.charAt(0).toUpperCase() + pname.slice(1)) + " running" : ts ? "Teacher/students running" : "Group chat running") + many + " · open it", onclick: () => { gcShow = true; gcKey = ""; renderGcT(); } })
-          : peer ? (doneG ? el("button", { class: "t-small", text: "See results" + many, onclick: () => { gcViewG = doneG; gcKey = ""; renderGcT(); } }) : null)
-          : el("button", { class: "t-small", text: "Show groups" + many, disabled: !!gcWhy, title: gcWhy || "See who is in which group and change it before you start",
-            onclick: () => gcOpen(arg) }),
-        mine ? null : el("button", { class: "t-redbtn", text: (done ? (wv ? "Run write/vote again" : peer ? "Run " + pname + " again" : ts ? "Run teacher/students again" : "Run group chat again") : (wv ? "Start write/vote" : peer ? "Start " + pname : ts ? "Start teacher/students" : "Start group chat")) + many, disabled: !!gcWhy || !(b.prompt || "").trim(), title: gcWhy,
-            onclick: () => gcOpen(arg) }));
+      r.kind = wv ? "Write/vote" : peer ? (pname.charAt(0).toUpperCase() + pname.slice(1)) : ts ? "Teacher/students" : "Group chat";
+      if (mine) {
+        r.chip = "Open"; r.cls = "open"; r.order = 0;
+        r.info = ({ write: "Writing", chat: ts ? "Chatting" : "Talking", vote: "Voting", revise: "Revising", final: "Final versions", fvote: "Voting on finals", result: "Result" })[g.phase] || "Running";
+        r.btns.push({ text: "Open controls", cls: "pri", onclick: () => { gcShow = true; gcKey = ""; renderGcT(); } });
+      } else {
+        const doneG = peer && done ? ((tstate.live.gcDone) || []).filter((x) => x.blockId === b.id).pop() : null;
+        if (done) { r.chip = "Closed"; r.cls = "closed"; r.order = 3; }
+        r.btns.push({ text: done ? "Run again" : "Start", cls: "pri", disabled: !!why || !typed, title: why, onclick: () => gcOpen(arg) });
+        if (!peer) r.btns.push({ text: "Groups", cls: "sec", disabled: !!why, title: "See who is in which group and change it before you start", onclick: () => gcOpen(arg) });
+        else if (doneG) r.btns.push({ text: "Results", cls: "sec", onclick: () => { gcViewG = doneG; gcKey = ""; renderGcT(); } });
+      }
+      return r;
     }
-    // a question students haven't seen yet (or one waiting for its timer) pulses until it is opened
-    const red = (text, dis, pulse) => el("button", { class: "t-redbtn" + (pulse && !dis ? " t-pulse" : ""), text, disabled: dis, title: why, onclick: open });
+    r.kind = b.kind === "mc" ? "Multiple choice" : b.kind === "fbd" ? "Free body diagram" : "Written";
     if (a && a.blockId === b.id && a.pageId === page.id) {
-      // open: the bar turns green, and the running controls sit beneath it
-      return el("div", { class: "t-qprev-btns t-qrun", "data-bid": b.id, "data-bx": String(b.x || 0), "data-by": String(b.y || 0), "data-bw": String(b.w || 300) },
-        el("button", { class: "t-greenbtn", text: (a.paused ? "Question paused" : "Question open") + many, disabled: true, style: a.paused ? "background:#B7791F;border-color:#8A5A12" : "" }), askBox);
+      r.order = 0; r.cls = "open"; r.chip = "Open"; r.btns = [];
+      if (a.paused) { r.chip = "Paused"; r.cls = "warn"; r.btns.push({ text: "Resume", cls: "pri", onclick: () => link.send({ t: "askPause", on: false }) }); }
+      else if (left > 0) r.btns.push({ text: "End now", cls: "stop", onclick: () => link.send({ t: "askEnd" }) });
+      else { r.chip = "Time's up"; r.cls = "warn"; r.btns.push({ text: "Close", cls: "pri", onclick: () => link.send({ t: "askClose" }) }); }
+      r.info = nDone + " of " + here + " answered";
+    } else if (stg === b.id) {
+      r.order = 1; r.cls = "warn"; r.chip = "Ready";
+      r.info = "Timer not started";
+      r.btns.push({ text: "Start timer", cls: "pri", disabled: !!a, title: a ? "Another question is open" : "", onclick: open });
+      r.btns.push({ text: "Hide", cls: "sec", onclick: () => link.send({ t: "unstage" }) });
+    } else if (ids.length) {
+      r.order = 3; r.cls = "closed"; r.chip = "Closed";
+      r.info = ids.length > 1 ? "Asked " + ids.length + " times" : "";
+      r.btns.push({ text: "Reopen", cls: "pri", disabled: !!a, title: a ? "Another question is open" : "", onclick: open });
+    } else {
+      r.btns.push({ text: "Open", cls: "pri", disabled: !!a || !typed, title: a ? "Another question is open" : "", onclick: open });
     }
-    return el("div", { class: "t-qprev-btns", "data-bid": b.id, "data-bx": String(b.x || 0), "data-by": String(b.y || 0), "data-bw": String(b.w || 300), "data-fq": fullSim ? "1" : null },
-      stg === b.id ? red("Start timer" + many, busy, true) : red((ids.length ? "Reopen question" : "Open question") + many, busy || !(b.prompt || "").trim(), !ids.length),
-      stg === b.id ? el("button", { text: "Hide question", onclick: () => link.send({ t: "unstage" }) }) : null);
-  }));
+    return r;
+  });
+  // a question that is open but not on this page (or one typed in the Ask box) still shows, so nothing open is ever hidden
+  if (a && !rows.some((r) => r.cls === "open" || r.chip === "Paused" || r.chip === "Time's up")) {
+    const paused = !!a.paused, up = !paused && left <= 0;
+    rows.push({ n: 0, text: a.prompt || "(question)", tags: a.blockId ? "on another page" : "typed in the Ask box", kind: "", chip: paused ? "Paused" : up ? "Time's up" : "Open", cls: paused || up ? "warn" : "open", order: 0, info: nDone + " of " + here + " answered",
+      btns: [paused ? { text: "Resume", cls: "pri", onclick: () => link.send({ t: "askPause", on: false }) } : up ? { text: "Close", cls: "pri", onclick: () => link.send({ t: "askClose" }) } : { text: "End now", cls: "stop", onclick: () => link.send({ t: "askEnd" }) }] });
+  }
+  rows.sort((x, y) => x.order - y.order || x.n - y.n);
+  const board = $("lvQBoard");
+  const cnt = (c) => rows.filter((r) => r.cls === c || (c === "open" && r.cls === "warn" && r.order <= 1)).length;
+  const openR = rows.find((r) => r.order === 0);
+  board.hidden = !rows.length;
+  board.classList.toggle("dense", rows.length > 4);
+  board.replaceChildren(...[
+    el("div", { class: "t-qb-h" }, el("strong", { text: "Questions" }),
+      el("span", { text: [cnt("open") ? cnt("open") + " open" : "", rows.filter((r) => r.cls === "no").length + " not asked", rows.filter((r) => r.cls === "closed").length + " closed"].filter(Boolean).join(" · ") })),
+    openR && rows.some((r) => r.cls === "no" || r.cls === "closed") ? el("div", { class: "t-qb-note", text: (openR.n ? "Question " + openR.n : "A question") + (openR.cls === "warn" ? " is still on. Close it before you open another." : " is open. End it before you open another.") }) : null,
+    ...rows.map((r) => el("div", { class: "t-qb-row " + r.cls, "data-bid": r.bid || "" },
+      el("div", { class: "t-qb-top" },
+        el("span", { class: "t-qb-chip " + r.cls, text: (r.cls === "open" ? "● " : r.cls === "closed" ? "■ " : r.cls === "warn" ? "▲ " : "○ ") + r.chip }),
+        el("span", { class: "t-qb-info", text: r.info }),
+        ...r.btns.map((x) => el("button", { class: "t-qb-btn " + x.cls, text: x.text, disabled: !!x.disabled, title: x.title || "", onclick: x.onclick }))),
+      el("div", { class: "t-qb-q", title: r.text }, el("strong", { text: (r.n ? "Q" + r.n : "Ask box") }), el("span", { class: "t-qb-kind", text: r.kind ? " · " + r.kind : "" }), " — " + r.text),
+      r.tags ? el("div", { class: "t-qb-tag", text: r.tags }) : null))].filter(Boolean));
+  // over the preview, only the running question's timer controls (End now and Close live on the board)
+  box.replaceChildren(...qs.filter((b) => b.kind !== "gc" && a && a.blockId === b.id && a.pageId === page.id).map((b) =>
+    el("div", { class: "t-qprev-btns t-qrun", "data-bid": b.id, "data-bx": String(b.x || 0), "data-by": String(b.y || 0), "data-bw": String(b.w || 300) }, askBox)));
   lvFitView();
 }
 // the real student page, fed what a student on this page sees right now (nothing is sent from it)
@@ -2349,9 +2399,8 @@ function renderAsk() {
       open && !a.paused ? btn("−30 seconds", () => link.send({ t: "askMore", seconds: -30 })) : null,
       !a.paused ? btn(open ? "+30 seconds" : "Reopen 1 minute", () => link.send({ t: "askMore", seconds: open ? 30 : 60 })) : null,
       open && !a.paused ? btn("+1 minute", () => link.send({ t: "askMore", seconds: 60 })) : null,
-      open && !a.paused ? btn("End now", () => link.send({ t: "askEnd" })) : null,
       hasNext ? btn("Next part (" + (set.i + 2) + " of " + set.parts.length + ")", () => link.send({ t: "askNext" }), "aero-btn-primary") : null,
-      (!open || hasNext) && !a.paused ? btn("Close question", () => link.send({ t: "askClose" }), hasNext ? "" : "aero-btn-primary") : null));
+      hasNext && !a.paused ? btn("Close question", () => link.send({ t: "askClose" })) : null));
 }
 
 // ---------- tabs: Class (running the class), Responses, My notes

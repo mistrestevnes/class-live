@@ -677,3 +677,47 @@ html.teacher .t-answers .fbd-view, .t-tblplot { cursor: zoom-in; }
 .t-bigpop[hidden] { display: none; }
 .t-big-body { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; }
 .t-big-body > * { flex: none; }
+
+/* Control room question board: every question has one status word (Open / Not asked / Closed / Ready / Paused / Time's up) and one action button */
+html.teacher #liveView .t-qboard { flex: none; padding: 8px; display: grid; gap: 6px; }
+html.teacher #liveView .t-qboard[hidden] { display: none; }
+html.teacher .t-qb-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 16px; }
+html.teacher .t-qb-h strong { font-size: 18px; }
+html.teacher .t-qb-h span { color: var(--aero-ink-muted, #B4B4BA); }
+html.teacher .t-qb-note { font-size: 16px; font-weight: 700; color: #FFD27A; }
+html.teacher .t-qb-row { border: 1px solid var(--aero-line-strong, #636366); border-left-width: 6px; border-radius: 6px; padding: 5px 8px; display: grid; gap: 3px; background: rgba(255,255,255,.04); }
+html.teacher .t-qb-row.open { border-color: #43A047; background: rgba(67,160,71,.2); }
+html.teacher .t-qb-row.warn { border-color: #E0A030; background: rgba(224,160,48,.18); }
+html.teacher .t-qb-row.closed { opacity: .72; }
+html.teacher .t-qb-row.no { border-style: dashed; border-left-style: solid; }
+html.teacher .t-qb-top { display: flex; align-items: center; gap: 8px; }
+html.teacher .t-qb-chip { flex: none; min-width: 92px; text-align: center; font-size: 16px; font-weight: 800; padding: 2px 8px; border-radius: 12px; border: 2px solid transparent; white-space: nowrap; }
+html.teacher .t-qb-chip.open { background: #2E7D32; color: #FFFFFF; }
+html.teacher .t-qb-chip.warn { background: #8A5A12; color: #FFFFFF; }
+html.teacher .t-qb-chip.closed { background: #48484A; color: #FFFFFF; }
+html.teacher .t-qb-chip.no { background: transparent; color: var(--aero-ink, #F5F5F7); border-color: #98989F; }
+html.teacher .t-qb-info { flex: 1; min-width: 0; font-size: 16px; font-weight: 700; }
+html.teacher #liveView .t-qb-btn { flex: none; font-size: 16px !important; font-weight: 700; min-height: 30px !important; padding: 2px 10px !important; }
+html.teacher #liveView .t-qb-btn.pri { background: var(--aero-emerald, #0A66D6) !important; color: #FFFFFF !important; border-color: transparent !important; }
+html.teacher #liveView .t-qb-btn.stop { background: #C62828 !important; color: #FFFFFF !important; border: 1px solid #8E1B1B !important; }
+html.teacher #liveView .t-qb-btn:disabled { opacity: .45; }
+html.teacher .t-qb-q { font-size: 15px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+html.teacher .t-qb-tag { font-size: 14px; color: #FFD27A; }
+html.teacher .t-qb-info { white-space: nowrap; font-size: 15px; }
+html.teacher .t-qb-chip { min-width: 0; padding: 2px 10px; }
+html.teacher .t-qboard.dense .t-qb-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; }
+html.teacher .t-qboard.dense .t-qb-top { display: contents; }
+html.teacher .t-qboard.dense .t-qb-chip { order: 0; }
+html.teacher .t-qboard.dense .t-qb-q { order: 1; flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; display: block; }
+html.teacher .t-qboard.dense .t-qb-info { order: 2; flex: none; }
+html.teacher .t-qboard.dense .t-qb-btn { order: 3; }
+html.teacher .t-qboard.dense .t-qb-tag { display: none; }
+html.teacher #liveView .t-qboard { grid-template-columns: minmax(0, 1fr); }
+html.teacher .t-qb-row { min-width: 0; }
+html.teacher .t-qb-top { min-width: 0; }
+html.teacher .t-qboard.dense .t-qb-row.open, html.teacher .t-qboard.dense .t-qb-row.warn { display: grid; padding: 5px 8px; gap: 3px; }
+html.teacher .t-qboard.dense .t-qb-row.open .t-qb-top, html.teacher .t-qboard.dense .t-qb-row.warn .t-qb-top { display: flex; }
+html.teacher .t-qboard.dense .t-qb-row.open .t-qb-q, html.teacher .t-qboard.dense .t-qb-row.warn .t-qb-q { order: 0; }
+html.teacher .t-qboard.dense .t-qb-row.open .t-qb-tag, html.teacher .t-qboard.dense .t-qb-row.warn .t-qb-tag { display: block; }
+html.teacher .t-qboard.dense .t-qb-row:not(.open):not(.warn) .t-qb-kind { display: none; }
+html.teacher .t-qb-info { overflow: hidden; text-overflow: ellipsis; }
