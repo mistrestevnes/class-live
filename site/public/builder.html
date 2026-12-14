@@ -1233,7 +1233,10 @@ function renderTools() {
         if (e.target.checked) l.push(sid);
         if (l.length) b.lock = l; else delete b.lock;
         changed(); renderStage(); renderTools();
-      } }), el("span", { style: "display:inline;margin:0", text: pageStates(page).length > 1 ? "Locked on this page" : "Locked" }))));
+      } }), el("span", { style: "display:inline;margin:0", text: pageStates(page).length > 1 ? "Locked on this page" : "Locked" })),
+      el("label", {}, el("input", { type: "checkbox", checked: !!b.lockQ, onchange: (e) => { if (e.target.checked) b.lockQ = true; else delete b.lockQ; changed(); renderStage(); renderTools(); } }),
+        el("span", { style: "display:inline;margin:0", text: "Locked until a question on this page opens" })),
+      b.lockQ ? el("p", { class: "t-hint", text: "Students see it but can't use it until a question on the page is opened (or appears) in class. In a self-paced lesson the question is open from the start." }) : null));
   }
   const set = (k) => (e) => { b[k] = e.target.value; changed(); refreshPageLabels(); };
   if (isSideText(b) || b.type === "heading" || b.type === "text") {
@@ -1338,6 +1341,10 @@ function renderTools() {
           el("span", { style: "display:inline;margin:0", text: "Limit how many characters students can type" })),
         b.charLimit ? el("input", { type: "number", min: "1", max: "5000", step: "1", value: b.charLimit, style: "width:90px", "aria-label": "Character limit",
           oninput: (e) => { const v = Math.round(Number(e.target.value)); b.charLimit = v >= 1 && v <= 5000 ? v : 250; changed(); if (pvOn) pvRender(); } }) : null),
+      b.kind === "gc" ? null : el("div", { class: "cl-field b-checks" }, el("span", { text: "Opens for each student" }),
+        el("label", {}, el("input", { type: "checkbox", checked: !!b.afterTable, onchange: (e) => { if (e.target.checked) b.afterTable = true; else delete b.afterTable; changed(); if (pvOn) pvRender(); } }),
+          el("span", { style: "display:inline;margin:0", text: "When the student finishes the table on this page" })),
+        el("p", { class: "t-hint", text: "Until then they can read it but not answer. With a trials table, finishing means all trials saved; other tables, every row filled in." })),
       b.kind === "gc" ? null : el("div", { class: "cl-field b-checks" }, el("span", { text: "When it appears" }),
         el("label", {}, el("input", { type: "checkbox", checked: !!b.auto, onchange: (e) => { if (e.target.checked) b.auto = true; else delete b.auto; changed(); if (pvOn) pvRender(); } }),
           el("span", { style: "display:inline;margin:0", text: "By itself when this page opens" })),

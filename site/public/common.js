@@ -584,7 +584,7 @@ function blankOk(accepted, text) {
 }
 function blockShowsIn(b, sid) { return !Array.isArray(b.states) || !b.states.length || b.states.includes(sid); }
 function blockLockedIn(b, sid) { return Array.isArray(b.lock) && b.lock.includes(sid); }
-const stateAttrs = (b) => ({ "data-bs": Array.isArray(b.states) ? b.states.join(",") : "", "data-lk": Array.isArray(b.lock) ? b.lock.join(",") : "" });
+const stateAttrs = (b) => ({ "data-bs": Array.isArray(b.states) ? b.states.join(",") : "", "data-lk": Array.isArray(b.lock) ? b.lock.join(",") : "", "data-lq": b.lockQ ? "1" : "" });
 // Tells each sim on the page which state the page is in: {classlive:"state", state:"closeup"} when the sim has
 // a setting for this state (b.simStates[stateId], a number or a name). Page states and sim states are separate things:
 // a page state with no setting tells the sim nothing.
@@ -621,7 +621,7 @@ function applyStates(root, sid, stepN) {
   for (const n of root.querySelectorAll(".cl-cblock")) {
     const bs = n.dataset.bs, lk = n.dataset.lk;
     n.classList.toggle("cl-nostate", !!bs && !bs.split(",").includes(sid));
-    const locked = !!lk && lk.split(",").includes(sid);
+    const locked = (!!lk && lk.split(",").includes(sid)) || (n.dataset.lq === "1" && window.clQOpen === false); // lockQ: locked until a question on the page opens (student page sets clQOpen)
     n.classList.toggle("cl-locked", locked);
     if (locked) n.setAttribute("inert", ""); else n.removeAttribute("inert");
   }

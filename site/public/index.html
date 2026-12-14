@@ -329,7 +329,8 @@ function answerTrivia(oi, btn) {
 }
 $("trNext").onclick = showTrivia;
 
-function render() {
+function render() { qLockSync(); renderMain(); qLockSync(); }
+function renderMain() {
   $("login").hidden = true;
   const live = state.live && state.pages && state.pages.length;
   const home = !live && !SELF && !PREVIEW; // signed in, no class running: the dashboard
@@ -635,7 +636,22 @@ function fillQBlocks(pg) {
   }
 }
 
+// a sim set to "Locked until a question on this page opens" (lockQ): inert until a question on the page this student is on is open or showing
+function qLockSync() {
+  const pg = state.live && state.pages && state.pages[page];
+  if (!pg || PREVIEW) { window.clQOpen = undefined; return; }
+  const a = state.ask, st = state.staged, qids = (pg.blocks || []).filter((x) => x && x.type === "question").map((x) => x.id);
+  const open = !!((a && a.pageId === pg.id) || (st && st.pageId === pg.id) || qids.some((q) => ((state.blockAns || {})[q] || []).length));
+  window.clQOpen = open;
+  const sid = stateOfPage(pg, (state.stateOf || {})[pg.id]);
+  for (const n of $("pageBox").querySelectorAll('.cl-cblock[data-lq="1"]')) {
+    const lk = n.dataset.lk, locked = (!!lk && lk.split(",").includes(sid)) || !open;
+    n.classList.toggle("cl-locked", locked);
+    if (locked) n.setAttribute("inert", ""); else n.removeAttribute("inert");
+  }
+}
 function applyCover() {
+  qLockSync();
   const live = !!state.live;
   const a = live ? state.ask : null;
   const sh = live ? state.show : null;
@@ -762,10 +778,30 @@ function tickAsk() {
   $("askSubmit").disabled = false;
   $("askSubmit").textContent = done ? "Change my answer" : "Submit";
   $("askNote").textContent = done ? (a.part < a.parts ? "Submitted. Wait for the next part." : "Submitted.") : "";
+  if (tableGate(a)) { // the teacher set this question to open when the student finishes the table: read only until then
+    for (const b of $("askOpts").children) b.disabled = true;
+    $("askText").disabled = true; if (askInl) askInl.disabled = true;
+    $("askFbd").style.pointerEvents = "none"; $("askSubmit").disabled = true;
+    $("askNote").textContent = "Finish your data table to answer this question.";
+  }
+}
+// a question with "Opens when the student finishes the table above" (afterTable): true while this student's tables on its page are unfinished
+function dtDone(b) {
+  const d = dtData(b);
+  if (b.entry === "trials") return !!d.done;
+  const used = d.rows.filter((r) => r.some((c) => c !== ""));
+  return used.length > 0 && used.every((r) => r.every((c) => c !== ""));
+}
+function tableGate(a) {
+  if (PREVIEW || !a || !a.blockId) return false;
+  const pg = (state.pages || []).find((p) => p.id === a.pageId), q = pg && (pg.blocks || []).find((x) => x.id === a.blockId);
+  if (!q || !q.afterTable) return false;
+  const sid = stateOfPage(pg, (state.stateOf || {})[pg.id]);
+  return (pg.blocks || []).some((b) => b && b.type === "table" && b.id && blockShowsIn(b, sid) && !dtDone(b));
 }
 function pickAskOption(v) {
   const a = state.ask;
-  if (!a || !askId || a.endsAt <= serverNow()) return;
+  if (!a || !askId || a.endsAt <= serverNow() || tableGate(a)) return;
   $("askText").value = v;
   if (anyPics(a.options)) { // pictures: choosing only marks the letter; Submit sends it
     if (a.done) askEditing = true;
@@ -1438,6 +1474,7 @@ function dtSaveTrial(id, r) {
   dtRender();
 }
 function dtRender() {
+  if (askId && state.ask) tickAsk(); // a question that waits for the table may now open
   const list = dtTables();
   if (list.some((b) => b.entry === "trials")) dtSendTrials(false, null);
   for (const id of Object.keys(dtWin)) if (!list.some((b) => b.id === id)) dtClose(id); // the page changed: its graphs go
