@@ -1799,7 +1799,7 @@ export class Classroom extends DurableObject {
         const now = Date.now();
         this.live.gc = { id: rid(8), prompt, blockId: String(msg.blockId || "").slice(0, 16), startedAt: now, writeSec, chatSec, voteSec: 60, finalSec: writeSec, phase: "write", writeEndsAt: now + writeSec * 1000, chatEndsAt: 0, phaseEndsAt: 0, vote: {}, final: {}, vote2: {}, forder: {},
           groups, alias: this.gcAliases(Object.keys(groups)), resp: {}, order: {}, msgs: [], muted: {}, conf: [], intro,
-          ...(wv ? { mode: "wv", voteSec: Math.max(30, Math.min(Number(msg.voteSec) || 120, 1800)), up: {} } : {}),
+          ...(wv ? { mode: "wv", voteSec: Math.max(30, Math.min(Number(msg.voteSec) || 120, 1800)), up: {}, ...(msg.revise ? { revise: true, reviseSec: Math.max(30, Math.min(Number(msg.reviseSec) || 120, 1800)), final: {} } : {}) } : {}),
           ...(peer ? { mode: "peer", reviewSec, reviseSec, rev: {}, assign: {}, final: {}, ...(msg.explainer ? { explainer: true } : {}) } : {}) };
         if (ts) {
           // teacher/students: a plain timed chat. Each group has one student acting as the teacher (picked at random); everyone is shown by login name.
@@ -2033,7 +2033,8 @@ export class Classroom extends DurableObject {
     if (g.mode === "wv") {
       // write/vote: when the writing time ends each group's responses are numbered in a mixed order (nobody's name shown) and the group votes
       if (g.phase === "write") { this.gcStartChat(); g.phase = "vote"; g.chatEndsAt = 0; g.phaseEndsAt = now + g.voteSec * 1000; }
-      else if (g.phase === "vote") { g.phase = "result"; g.phaseEndsAt = 0; }
+      else if (g.phase === "vote" && g.revise) { g.phase = "revise"; g.phaseEndsAt = now + g.reviseSec * 1000; }
+      else if (g.phase === "vote" || g.phase === "revise") { g.phase = "result"; g.phaseEndsAt = 0; }
       else if (g.phase === "result") this.gcFinish();
       return;
     }
@@ -2067,7 +2068,7 @@ export class Classroom extends DurableObject {
   }
   async saveGcFinal(msg, stu) {
     const g = this.gcStudent(stu, msg);
-    if (!g || (g.mode === "peer" ? g.phase !== "revise" : g.phase !== "final") || !g.groups[stu.name] || Date.now() > g.phaseEndsAt + 5000) return;
+    if (!g || (g.mode === "peer" || g.mode === "wv" ? g.phase !== "revise" : g.phase !== "final") || !g.groups[stu.name] || Date.now() > g.phaseEndsAt + 5000) return;
     (g.final ||= {})[stu.name] = { text: String(msg.text || "").slice(0, 2000), at: Date.now(), done: !!msg.submit };
     await this.ctx.storage.put("live", this.live);
     this.broadcast({ teachersOnly: true });
@@ -2158,11 +2159,12 @@ export class Classroom extends DurableObject {
     }
     if (g.mode === "wv") {
       const n = g.groups[stu.name], ph = g.phase, own = g.resp[stu.name], mem = Object.keys(g.groups).filter((c) => g.groups[c] === n);
-      const out = { id: g.id, mode: "wv", intro: ph === "write" ? g.intro || "" : "", phase: ph, prompt: g.prompt, endsAt: this.gcEnd(g), alias: "", size: mem.length, muted: false, mine: { text: own ? own.text : "", done: !!(own && own.done) } };
+      const out = { id: g.id, mode: "wv", intro: ph === "write" ? g.intro || "" : "", phase: ph, prompt: g.prompt, endsAt: this.gcEnd(g), alias: "", size: mem.length, muted: false, mine: { text: own ? own.text : "", done: !!(own && own.done) }, ...(g.revise ? { revise: true } : {}) };
+      if (g.revise && (ph === "revise" || ph === "result")) { const fv = (g.final || {})[stu.name]; out.orig = own ? own.text : ""; out.mine = { text: fv ? fv.text : out.orig, done: !!(fv && fv.done) }; }
       if (ph !== "write") {
         const ord = (g.order || {})[n] || [], mineUp = new Set((g.up || {})[stu.name] || []);
         out.resp = ord.map((c, i) => ({ n: i + 1, text: g.resp[c].text, mine: c === stu.name, up: mineUp.has(c),
-          ...(ph === "result" ? { votes: mem.filter((v) => ((g.up || {})[v] || []).includes(c)).length } : {}) }));
+          ...(ph === "result" || ph === "revise" ? { votes: mem.filter((v) => ((g.up || {})[v] || []).includes(c)).length } : {}) }));
       }
       return out;
     }

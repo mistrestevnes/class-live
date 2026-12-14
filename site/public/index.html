@@ -1179,7 +1179,7 @@ function gcPlace(phase) {
 function gcSendDraft(submit) {
   clearTimeout(gcSaveTimer);
   const pg = state.gc, peer = !!(pg && pg.mode === "peer");
-  const kind = peer ? (pg.phase === "review" ? "gcRev" : pg.phase === "revise" ? "gcFinal" : "gcResp") : (pg && pg.phase === "final" ? "gcFinal" : "gcResp");
+  const kind = pg && pg.mode === "wv" && pg.phase === "revise" ? "gcFinal" : peer ? (pg.phase === "review" ? "gcRev" : pg.phase === "revise" ? "gcFinal" : "gcResp") : (pg && pg.phase === "final" ? "gcFinal" : "gcResp");
   link.send({ t: submit ? (kind === "gcResp" ? "gcSubmit" : kind + "Submit") : kind, text: $("gcText").value });
   gcDirty = false;
 }
@@ -1196,7 +1196,7 @@ function gcClock() {
   const g = state.gc; if (!g) return;
   if (g.mode === "ts" && g.turn && serverNow() >= g.tEnds) { g.turn = false; g.endsAt = g.chatEnds; gcMsgKey = ""; renderGc(); }
   const left = Math.max(0, Math.ceil((g.endsAt - serverNow()) / 1000));
-  const lab = g.mode === "wv" ? { write: "Writing ", vote: "Voting " }[g.phase] || "" : g.mode === "ts" ? (g.turn ? "Teacher answers " : "Replies ") : (g.explainer ? { write: "Answering ", review: "Asking ", revise: "Replying " } : { write: "Writing ", chat: "Talking ", review: "Reviewing ", revise: "Revising " })[g.phase] || "";
+  const lab = g.mode === "wv" ? { write: "Writing ", vote: "Voting ", revise: "Revising " }[g.phase] || "" : g.mode === "ts" ? (g.turn ? "Teacher answers " : "Replies ") : (g.explainer ? { write: "Answering ", review: "Asking ", revise: "Replying " } : { write: "Writing ", chat: "Talking ", review: "Reviewing ", revise: "Revising " })[g.phase] || "";
   $("gcTime").textContent = g.phase === "result" ? "" : lab + clock(left);
 }
 function renderGc() {
@@ -1291,7 +1291,7 @@ function renderGcWv(g) {
   const ph = g.phase, ta = $("gcText"), ref = $("gcRef");
   $("gcMe").textContent = "Nobody's name is shown. Your teacher sees who wrote what.";
   $("gcConfBtn").hidden = true; $("gcConfBox").hidden = true; $("gcTitle").hidden = false;
-  $("gcTitle").textContent = { write: "Your response", vote: "Vote", result: "Result" }[ph] || "Write/vote";
+  $("gcTitle").textContent = { write: "Your response", vote: "Vote", revise: "Revise your response", result: "Result" }[ph] || "Write/vote";
   gcPlace("wv");
   if (ph === "write") {
     $("gcWrite").hidden = false; $("gcChat").hidden = true;
@@ -1304,10 +1304,23 @@ function renderGcWv(g) {
     $("gcNote").textContent = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "When time is up, your response is shared with your group. Nobody sees your name.";
     return;
   }
+  if (ph === "revise") {
+    $("gcWrite").hidden = false; $("gcChat").hidden = true;
+    if (gcSeen !== ph) { gcSeen = ph; ta.value = g.mine.text || ""; gcDirty = false; }
+    if (g.mine.text && !ta.value && !gcDirty && document.activeElement !== ta) ta.value = g.mine.text;
+    const mineR = (g.resp || []).find((r) => r.mine), nv = mineR ? mineR.votes || 0 : 0;
+    $("gcPrompt").textContent = g.prompt;
+    ref.replaceChildren(el("div", { class: "cl-gc-card cl-gc-intro" }, el("div", { style: "white-space:pre-wrap", text: "Go back over your response and change it if you want to. " + (mineR ? "Your response got " + nv + " upvote" + (nv === 1 ? "" : "s") + ". " : "") + "Press Submit to hand it in as your final answer." })),
+      ...(g.resp || []).filter((r) => !r.mine).map((r) => el("div", { class: "cl-gc-card" }, el("div", { class: "cl-gc-num", text: "Response " + r.n + " · " + (r.votes || 0) + " upvote" + (r.votes === 1 ? "" : "s") }), el("div", { style: "white-space:pre-wrap", text: r.text }))));
+    ta.hidden = false; $("gcSubmit").hidden = false;
+    $("gcSubmit").textContent = g.mine.done && !gcDirty ? "Final answer submitted ✓" : "Submit as my final answer";
+    $("gcNote").textContent = g.mine.done && !gcDirty ? "Saved. You can still change it until time is up." : "When time is up, what you have written here is your final answer.";
+    return;
+  }
   gcSeen = ph;
   $("gcWrite").hidden = true; $("gcChat").hidden = false;
   $("gcPrompt2").textContent = g.prompt;
-  const rk = JSON.stringify([ph, g.resp]);
+  const rk = JSON.stringify([ph, g.resp, g.mine]);
   if (rk === gcRespKey) return;
   gcRespKey = rk;
   const res = ph === "result", rs = g.resp || [];
@@ -1316,6 +1329,7 @@ function renderGcWv(g) {
       el("div", { class: "cl-gc-num", text: "Response " + r.n + (r.mine ? " (yours)" : "") + (res ? " · " + (r.votes || 0) + " upvote" + (r.votes === 1 ? "" : "s") : "") }), el("div", { text: r.text }),
       !res && !r.mine ? el("button", { class: r.up ? "aero-btn-primary" : "", text: r.up ? "Upvoted ✓ (press to take back)" : "Upvote", onclick: () => { link.send({ t: "gcUp", n: r.n, on: !r.up }); r.up = !r.up; gcRespKey = ""; renderGc(); } }) : null))
       : [el("div", { class: "aero-muted", text: "Nobody in your group shared a response." })]),
+    ...(res && g.revise ? [el("div", { class: "cl-gc-card" }, el("div", { class: "cl-gc-num", text: "Your final answer" }), el("div", { style: "white-space:pre-wrap", text: g.mine.text || "(nothing)" }))] : []),
     ...(res ? [el("div", { class: "aero-muted", text: "Your teacher will close this." })] : []));
 }
 // peer review: write your response, then read a classmate's response and write comments, then read the comments about yours and revise it. Nobody sees any names.

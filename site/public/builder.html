@@ -1318,7 +1318,9 @@ function renderTools() {
         el("div", { class: "t-row" },
           ...[["writeMin", 2, "Writing minutes", 0.5, 30, 0.5], ["voteMin", 2, "Voting minutes", 0.5, 30, 0.5], ["groupSize", 4, "Students per group", 2, 40, 1]].map(([k, d, lab, mn, mx, st]) =>
             el("input", { type: "number", min: String(mn), max: String(mx), step: String(st), value: b[k] || d, style: "width:80px", "aria-label": lab,
-              oninput: (e) => { b[k] = Math.max(mn, Math.min(mx, Number(e.target.value) || d)); changed(); } })))) : null,
+              oninput: (e) => { b[k] = Math.max(mn, Math.min(mx, Number(e.target.value) || d)); changed(); } })),
+          el("label", {}, el("input", { type: "checkbox", checked: !!b.revise, onchange: (e) => { if (e.target.checked) b.revise = true; else delete b.revise; changed(); renderStage(); renderTools(); } }), el("span", { text: " After voting, students revise and submit a final answer" })),
+          b.revise ? el("label", {}, el("span", { text: "Revising minutes " }), el("input", { type: "number", min: "0.5", max: "30", step: "0.5", value: b.reviseMin || 2, style: "width:80px", "aria-label": "Revising minutes", oninput: (e) => { b.reviseMin = Math.max(0.5, Math.min(30, Number(e.target.value) || 2)); changed(); } })) : null)) : null,
       b.kind === "gc" && b.mode === "ts" ? el("div", { class: "cl-field" }, el("span", { text: "Reply time after the teacher answers (minutes)" }),
         el("input", { type: "number", min: "1", max: "60", step: "0.5", value: b.chatMin || 5, style: "width:80px", "aria-label": "Chat minutes",
           oninput: (e) => { b.chatMin = Math.max(1, Math.min(60, Number(e.target.value) || 5)); changed(); } })) : null,
