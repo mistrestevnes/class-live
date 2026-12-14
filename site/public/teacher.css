@@ -660,3 +660,8 @@ html.teacher #liveView #lvAnswers .t-answers li .t-fb button { height: 1.4em; li
 html.teacher #liveView #lvAnswers .t-ask-prompt { line-height: 1.25; }
 html.teacher #liveView #lvAnswers > .t-row button { height: 1.5em; min-height: 0; padding: 0 8px; font-size: 16px; }
 html.teacher #liveView #lvAnswers .t-answers li .t-fb .t-fbbtn { min-width: 8.5em; }
+
+/* Responses popup scrolls vertically (wheel, touch, scrollbar) when answers do not fit */
+html.teacher #liveView #lvRespTab:not([hidden]) #lvAnswers { overflow-x: hidden; overflow-y: scroll; overscroll-behavior: contain; touch-action: pan-y; padding-right: 70px; }
+html.teacher #liveView #lvAnswers .t-toomany { display: none; }
+html.teacher #liveView #respClose { right: 34px; }
