@@ -629,3 +629,7 @@ html.teacher #liveView #lvAnswers .t-answers { display: block; }
 html.teacher #liveView #lvAnswers .t-answers li { margin-bottom: 5px; }
 html.teacher #liveView #lvAnswers .t-answers .t-ans-body { min-height: 0; }
 html.teacher #liveView #lvAnswers .t-answers .t-fb-wait { display: none; }
+/* Responses popup pages: Back / Next pinned to the bottom so it never moves between pages */
+html.teacher #liveView #lvRespTab:not([hidden]) #lvAnswers { display: flex; flex-direction: column; }
+html.teacher #liveView #lvAnswers .t-answers { flex: none; }
+html.teacher #liveView #lvAnswers .t-pager { margin-top: auto !important; flex: none; }

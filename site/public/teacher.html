@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=74">
-<link rel="stylesheet" href="teacher.css?v=53">
+<link rel="stylesheet" href="teacher.css?v=54">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -2723,16 +2723,36 @@ function renderAnswers() {
   box.style.minHeight = "";
   fitResp();
 }
-// the Responses tab never scrolls: when the answers are taller than the pane, they shrink (zoom) until they fit
+// the Responses tab never scrolls and never shrinks text: answers are split into pages that fill the popup at full size, with Back / Next
+let respPage = 0, respQid = null;
 function fitResp() {
   const pane = $("lvAnswers"), ul = pane && pane.querySelector(".t-answers");
   if (!ul || $("lvRespTab").hidden || !pane.clientHeight) return;
-  const over = () => pane.scrollHeight > pane.clientHeight + 1;
-  ul.style.zoom = "";
-  if (!over()) return;
-  let lo = 0.4, hi = 1; // biggest zoom that fits
-  for (let k = 0; k < 7; k++) { const m = (lo + hi) / 2; ul.style.zoom = m.toFixed(3); if (over()) hi = m; else lo = m; }
-  ul.style.zoom = lo.toFixed(3);
+  const old = pane.querySelector(".t-pager"); if (old) old.remove();
+  const qk = (pane.querySelector(".t-ask-prompt") || {}).textContent;
+  if (qk !== respQid) { respQid = qk; respPage = 0; }
+  const lis = [...ul.children];
+  ul.style.zoom = ""; lis.forEach((li) => (li.style.display = ""));
+  const cs = getComputedStyle(pane);
+  let used = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 44; // 44 = the pager row
+  for (const c of pane.children) if (c !== ul) used += c.offsetHeight + 8;
+  const avail = pane.clientHeight - used;
+  const pages = []; let cur = [], h = 0;
+  for (const li of lis) {
+    const lh = li.offsetHeight + 5;
+    if (cur.length && h + lh > avail) { pages.push(cur); cur = []; h = 0; }
+    cur.push(li); h += lh;
+  }
+  if (cur.length) pages.push(cur);
+  if (pages.length <= 1) { if (pages.length && h > avail + 44) { /* one huge answer: shrink only that */ } return; }
+  respPage = Math.max(0, Math.min(respPage, pages.length - 1));
+  lis.forEach((li) => (li.style.display = "none"));
+  pages[respPage].forEach((li) => (li.style.display = ""));
+  const go = (d) => { respPage = Math.max(0, Math.min(pages.length - 1, respPage + d)); fitResp(); };
+  pane.append(el("div", { class: "t-pager t-row", style: "justify-content:center;gap:12px;margin-top:6px" },
+    el("button", { text: "◀ Back", disabled: respPage === 0, onclick: () => go(-1) }),
+    el("span", { class: "t-who-count", text: "Answers " + (lis.indexOf(pages[respPage][0]) + 1) + "–" + (lis.indexOf(pages[respPage][pages[respPage].length - 1]) + 1) + " of " + lis.length + " · page " + (respPage + 1) + " of " + pages.length }),
+    el("button", { text: "Next ▶", class: "aero-btn-primary", disabled: respPage === pages.length - 1, onclick: () => go(1) })));
 }
 window.addEventListener("resize", () => fitResp());
 $("respClose").onclick = () => setTab("nav");
