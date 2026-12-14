@@ -501,6 +501,7 @@ function placeAsk() {
     slot.hidden = false;
     box.classList.add("cl-inline");
     box.hidden = !!state.show;
+    if (askEvWait(bi.a)) { slot.hidden = true; box.hidden = true; }
   } else {
     if (box.parentElement !== askHome) askHome.append(box);
     box.classList.remove("cl-inline", "qb", "qi"); box.style.removeProperty("--qfs");
@@ -612,6 +613,7 @@ function fillQBlocks(pg) {
       continue;
     }
     slot.style.opacity = "";
+    if (stagedId === id && blockEvWait(pg, (pg.blocks || []).find((x) => x.id === id))) { slot._sk = null; slot.hidden = true; slot.replaceChildren(); continue; }
     if (stagedId === id) {
       const b = (pg.blocks || []).find((x) => x.id === id);
       const key = JSON.stringify([b.prompt, b.kind, b.options, b.fbd, b.qsize, b.qbold, b.qital]);
@@ -660,7 +662,7 @@ function applyCover() {
   const bi = blockAskInfo();
   if (bi && bi.reachable && a.id !== askId && page !== bi.idx) { page = bi.idx; reportPage(); setTimeout(render, 0); } // just opened: go to its page
   const inlineQ = !!(bi && bi.reachable && page === bi.idx);
-  const askUp = !!a && !askMin && !inlineQ;
+  const askUp = !!a && !askMin && !inlineQ && !askEvWait(a);
   const want = paused || askUp || !!sh;
   // a 3-second countdown before the sim stops (not on the first load, and not when a student steps back to a question)
   if (!want) { coverOn = false; cdUntil = 0; skipCd = false; }
@@ -799,6 +801,21 @@ function tableGate(a) {
   const sid = stateOfPage(pg, (state.stateOf || {})[pg.id]);
   return (pg.blocks || []).some((b) => b && b.type === "table" && b.id && blockShowsIn(b, sid) && !dtDone(b));
 }
+// a question with "Appears for each student when the sim reports <event>" (afterEvent): hidden until this student's sim on its page has said so
+function evSeen(pgId, ev) {
+  if ((simEvents[pgId] || {})[ev]) return true;
+  try { return !!localStorage.getItem("clev:" + (state.sessionId || "") + ":" + pgId + ":" + ev); } catch { return false; }
+}
+function blockEvWait(pg, b) {
+  if (PREVIEW || !pg || !b || !b.afterEvent) return false;
+  if (((state.blockAns || {})[b.id] || []).length) return false; // already answered: it stays
+  return !evSeen(pg.id, b.afterEvent);
+}
+function askEvWait(a) {
+  if (!a || !a.blockId || a.done || a.mine) return false;
+  const pg = (state.pages || []).find((p) => p.id === a.pageId);
+  return blockEvWait(pg, pg && (pg.blocks || []).find((x) => x.id === a.blockId));
+}
 function pickAskOption(v) {
   const a = state.ask;
   if (!a || !askId || a.endsAt <= serverNow() || tableGate(a)) return;
@@ -880,6 +897,10 @@ window.addEventListener("message", (e) => {
   if (name === "ready") { for (const k of [...cmdSent]) if (k.startsWith(pg.id + ".")) cmdSent.delete(k); }
   else {
     (simEvents[pg.id] ||= {})[name.slice(0, 40)] = true;
+    if ((pg.blocks || []).some((b) => b && b.type === "question" && b.afterEvent === name.slice(0, 40))) {
+      try { localStorage.setItem("clev:" + (state.sessionId || "") + ":" + pg.id + ":" + name.slice(0, 40), "1"); } catch {}
+      applyCover(); renderQ(); // a question waiting for this event appears
+    }
     if (!PREVIEW && state.live) link.send({ t: "simEv", pageId: pg.id, name: name.slice(0, 40) }); // for the teacher's progress table
     // a sim's wrong answers and finished questions are kept per student, for the teacher's Progress tab
     if (!PREVIEW && (name === "wrong-answer" || name === "question-done") && d.data && typeof d.data === "object") {
