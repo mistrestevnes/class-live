@@ -1233,7 +1233,10 @@ function renderTools() {
         if (e.target.checked) l.push(sid);
         if (l.length) b.lock = l; else delete b.lock;
         changed(); renderStage(); renderTools();
-      } }), el("span", { style: "display:inline;margin:0", text: pageStates(page).length > 1 ? "Locked on this page" : "Locked" }))));
+      } }), el("span", { style: "display:inline;margin:0", text: pageStates(page).length > 1 ? "Locked on this page" : "Locked" })),
+      el("label", {}, el("input", { type: "checkbox", checked: !!b.lockQ, onchange: (e) => { if (e.target.checked) b.lockQ = true; else delete b.lockQ; changed(); renderStage(); renderTools(); } }),
+        el("span", { style: "display:inline;margin:0", text: "Locked until a question on this page opens" })),
+      b.lockQ ? el("p", { class: "t-hint", text: "Students see it but can't use it until a question on the page is opened (or appears) in class. In a self-paced lesson the question is open from the start." }) : null));
   }
   const set = (k) => (e) => { b[k] = e.target.value; changed(); refreshPageLabels(); };
   if (isSideText(b) || b.type === "heading" || b.type === "text") {
