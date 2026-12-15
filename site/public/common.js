@@ -833,10 +833,13 @@ function pageSimMsg(page, b, sid) {
   return /^\d+$/.test(word) ? { classlive: "state", n: +word } : word ? { classlive: "state", state: word } : null;
 }
 // the states a sim lists in its head: <meta name="classlive-states" content="ball,both,closeup">
+const declaredDone = new Set(); // urls whose sim has been read (so "lists no states" can be told from "not read yet")
 const declaredStates = new Map(); // url -> [names] (empty when the sim lists none or can't be read)
+const declaredWait = new Map(); // url -> callbacks waiting for the sim to be read (a second asker used to be dropped)
 function loadDeclared(url, then) {
-  if (!url || declaredStates.has(url)) return;
-  declaredStates.set(url, []);
+  if (!url) return;
+  if (declaredStates.has(url)) { if (then && !declaredDone.has(url)) declaredWait.get(url).push(then); return; }
+  declaredStates.set(url, []); declaredWait.set(url, then ? [then] : []);
   fetch(url, { cache: "no-cache" }).then((r) => (r.ok ? r.text() : "")).then((html) => {
     const m = /<meta[^>]+name=["']classlive-states["'][^>]*>/i.exec(html) || [""];
     const c = /content=["']([^"']*)["']/i.exec(m[0]);
@@ -845,9 +848,10 @@ function loadDeclared(url, then) {
     const ev = /<script[^>]*id=["']classlive-events["'][^>]*>([\s\S]*?)<\/script>/i.exec(html);
     if (ev) { try { const j = JSON.parse(ev[1]), st = j && j.states; const names = Array.isArray(st) ? st.map((x) => (x && typeof x === "object" ? x.name || x.id || x.label : x)) : st && typeof st === "object" ? Object.keys(st) : [];
       for (const n of names) { const w = String(n == null ? "" : n).trim(); if (w && !w.includes(",") && !list.includes(w)) list.push(w); } } catch {} }
-    declaredStates.set(url, list);
-    if (list.length && then) then();
-  }).catch(() => {});
+    declaredStates.set(url, list); declaredDone.add(url);
+    const ws = declaredWait.get(url) || []; declaredWait.delete(url);
+    for (const w of ws) { try { if (list.length || w.always) w(); } catch {} }
+  }).catch(() => { declaredDone.add(url); declaredWait.delete(url); });
 }
 // a sim block's states: the list typed in the builder, or the one the sim gives
 function simList(b) {

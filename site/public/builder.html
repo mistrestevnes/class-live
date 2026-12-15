@@ -218,7 +218,7 @@
   <div id="bPreviewHold"></div>
 </div>
 
-<script src="common.js?v=72"></script>
+<script src="common.js?v=73"></script>
 <script src="fbd.js?v=4"></script>
 <script src="rte.js?v=1"></script>
 <script>
@@ -1503,10 +1503,13 @@ function simShowsField(b) {
         renderTools();
       } })));
   };
-  fill(); showDeclared();
-  loadDeclared(b.url, () => { showDeclared(); fill(); renderTools(); });
+  const none = el("p", { class: "t-hint", style: "color:#FFB4A8", hidden: true, text: "This copy of the sim lists no states, so there are no state buttons. If you uploaded a newer version, pick it under Uploaded sim above (an upload makes a separate sim; Replace this sim's file updates this one). Or type the states below." });
+  const note = () => { none.hidden = !(b.url && declaredDone.has(b.url) && !(declaredStates.get(b.url) || []).length && !String(b.simList || "").trim()); };
+  fill(); showDeclared(); note();
+  const cb = () => { showDeclared(); fill(); note(); renderTools(); }; cb.always = true;
+  loadDeclared(b.url, cb);
   return el("div", { class: "cl-field" }, el("span", { text: "Sim states" }),
-    input,
+    input, none,
     el("p", { class: "t-hint", text: "Sims that list their states fill this in by themselves. Otherwise list them, separated by commas, or give a number. Click one below to choose what the sim shows on this page (click it again to clear)." }),
     row);
 }
