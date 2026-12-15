@@ -1624,6 +1624,19 @@ export class Classroom extends DurableObject {
         if (!this.live.simTrig[item.qid]) { this.live.simTrig[item.qid] = Date.now(); await this.ctx.storage.put("live", this.live); }
         break;
       }
+      // a command the teacher pressed for a sim (from the sim's classlive-events "commands" list): kept as a short numbered list so every student's page sends it to its sim once
+      case "simCmd": {
+        if (!this.live) return;
+        const sim = String(msg.sim || ""), cname = String(msg.name || "");
+        if (!/^[a-z0-9]{1,24}$/.test(sim) || !/^[A-Za-z][\w-]{0,40}$/.test(cname)) return;
+        const e = (await this.simIndex()).find((x) => x.id === sim);
+        if (!e || !(e.commands || []).some((c) => c.name === cname && c.listed)) return;
+        const sc = this.live.simCmd || { n: 0, list: [] };
+        sc.n++; sc.list = [...sc.list, { n: sc.n, sim, name: cname }].slice(-20);
+        this.live.simCmd = sc;
+        await this.ctx.storage.put("live", this.live);
+        break;
+      }
       // pause: covers every student's screen and asks sims that know how to freeze
       case "pause": {
         if (!this.live) return;
@@ -3848,6 +3861,7 @@ export class Classroom extends DurableObject {
       stepOf: this.stepMap(),
       staged: this.live.staged || null,
       simTrig: this.live.simTrig || {}, // sim questions the teacher has opened (qid -> time)
+      simCmd: this.live.simCmd || null, // sim commands the teacher pressed: { n, list: [{ n, sim, name }] }
     };
   }
 

@@ -225,6 +225,21 @@ function showMode(mode) {
   s.textContent = { live: "Connected", polling: "Connected", connecting: "Connecting…", offline: "Reconnecting…" }[mode];
 }
 
+// commands the teacher pressed for a sim: each goes once, in order, to this page's copy of that sim (a student who joins later does not replay old ones)
+let simCmdSeen = -1, simCmdSess = null;
+function simCmdApply(s) {
+  if (!s.live) { simCmdSeen = -1; return; }
+  const sc = s.simCmd;
+  if (s.sessionId !== simCmdSess) { simCmdSess = s.sessionId; simCmdSeen = -1; }
+  if (simCmdSeen < 0) { simCmdSeen = sc ? sc.n : 0; return; }
+  if (!sc) return;
+  for (const c of sc.list) {
+    if (c.n <= simCmdSeen) continue;
+    simCmdSeen = c.n;
+    for (const f of document.querySelectorAll(".cl-sim iframe")) if (f._clBlock && f._clBlock.url === "/sim/" + c.sim) { try { f.contentWindow.postMessage({ classliveCommand: c.name }, "*"); } catch {} }
+  }
+}
+
 function apply(s) {
   if (stoken && s.signedIn === false) return signOut(); // code removed or signed out by the teacher
   if (!SELF && s.indiv && stoken) { enterIndividual(s.indiv); return; }
@@ -233,6 +248,7 @@ function apply(s) {
   state = s;
   if (typeof s.now === "number") clockSkew = s.now - Date.now();
   if (s.simTrig && !SELF) for (const [qid, at] of Object.entries(s.simTrig)) for (const f of document.querySelectorAll(".cl-sim iframe")) { try { f.contentWindow.postMessage({ classlive: "simTrigger", qid, at, now: s.now }, "*"); } catch {} } // the teacher opened a sim question
+  if (!SELF) simCmdApply(s);
   applyCover();
   renderSp();
   renderQ();

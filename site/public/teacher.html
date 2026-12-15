@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=76">
-<link rel="stylesheet" href="teacher.css?v=61">
+<link rel="stylesheet" href="teacher.css?v=62">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -413,6 +413,7 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
       <div class="aero-panel" id="lvPage"></div>
       <div class="t-mtabs" id="lvMTabs"><button class="t-mtab" id="mtabV" role="tab">Student view</button><button class="t-mtab" id="mtabQ" role="tab">Questions <span class="t-mbadge" id="mtabBadge"></span></button><span class="cl-grow"></span><div class="t-topbar" id="lvTopBar"></div></div>
       <div class="aero-panel t-qboard" id="lvQBoard"></div>
+      <div class="t-simcmd" id="lvSimCmd" hidden></div>
       <div class="t-viewwrap" id="lvViewWrap"><div class="aero-panel t-sview" id="lvView" hidden></div><div class="t-qbar" id="lvQBar"></div></div>
       <div class="aero-panel t-ask" id="lvAsk" hidden></div>
       <div class="aero-panel t-ctl" id="lvCtl" hidden>
@@ -1569,6 +1570,7 @@ function renderLive() {
   $("lvRelock").textContent = "Re-lock page " + (live.unlocked + 1);
   renderAsk();
   renderSimTrig();
+  renderSimCmd(lesson, live);
   $("lvPause").setAttribute("aria-pressed", live.paused ? "true" : "false");
   $("lvPause").textContent = live.paused ? "Resume students" : "Pause students";
 }
@@ -1847,6 +1849,32 @@ function renderSimTrig() {
     title: x.name + ", question " + x.n + ": " + x.text,
     text: x.at ? "Opened: " + x.name + " question " + x.n : "Open " + x.name + " question " + x.n + (x.wait ? " (" + x.wait + " s wait)" : ""),
     onclick: () => link.send({ t: "simTrigger", sim: x.sim, qid: x.qid }) })));
+}
+// buttons for the commands of the sims open on the selected page: pressing one goes to every student's copy of that sim and to the copy in the preview
+function renderSimCmd(lesson, live) {
+  const box = $("lvSimCmd");
+  const pg = lesson.pages[Math.min(lvSelected, lesson.pages.length - 1)], items = [];
+  if (pg) {
+    const sid = stateOfPage(pg, (live.states || {})[pg.id]);
+    for (const b of pg.blocks || []) {
+      if (b.type !== "sim" || !blockShowsIn(b, sid)) continue;
+      const id = simIdOf(b.url), e = id && (simsCache || []).find((x) => x.id === id);
+      if (!e || items.some((x) => x.id === id)) continue;
+      const cmds = (e.commands || []).filter((c) => c.listed);
+      if (cmds.length) items.push({ id, name: e.name || "Sim", cmds });
+    }
+  }
+  if (!simsCache && !navSimsAsked) { navSimsAsked = true; loadSims().then(() => { if (simsCache) renderSimCmd(lesson, live); }); }
+  const key = JSON.stringify(items);
+  if (box._key === key) return;
+  box._key = key;
+  box.hidden = !items.length;
+  box.replaceChildren(...items.flatMap((it) => [el("span", { class: "t-hint", text: it.name + ":" }), ...it.cmds.map((c) => el("button", { class: "t-small", text: c.name, title: c.says || c.name, onclick: () => sendSimCmd(it.id, c.name) }))]));
+}
+function sendSimCmd(sim, name) {
+  link.send({ t: "simCmd", sim, name });
+  let doc = null; try { doc = lvFrame && lvFrame.contentDocument; } catch {}
+  if (doc) for (const f of doc.querySelectorAll(".cl-sim iframe")) if (f._clBlock && f._clBlock.url === "/sim/" + sim) { try { f.contentWindow.postMessage({ classliveCommand: name }, "*"); } catch {} }
 }
 $("lvPause").onclick = () => { if (tstate && tstate.live) link.send({ t: "pause", on: !tstate.live.paused }); };
 let askDraft = null;  // { prompt } while writing a question

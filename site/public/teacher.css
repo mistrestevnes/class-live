@@ -734,3 +734,6 @@ html.teacher #liveView .t-mtabs #lvNavBar button { font-size: 18px; min-height: 
 html.teacher #liveView #lvTabs { display: none; }
 html.teacher #liveView .t-navpane { border-radius: 10px; }
 html.teacher #liveView .t-nvtrash { display: none !important; }
+/* sim command buttons under the tabs of the Control room */
+html.teacher #lvSimCmd { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; }
+html.teacher #lvSimCmd[hidden] { display: none; }
