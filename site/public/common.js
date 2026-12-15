@@ -841,6 +841,10 @@ function loadDeclared(url, then) {
     const m = /<meta[^>]+name=["']classlive-states["'][^>]*>/i.exec(html) || [""];
     const c = /content=["']([^"']*)["']/i.exec(m[0]);
     const list = c ? c[1].split(",").map((w) => w.trim()).filter(Boolean) : [];
+    // also the "states" in the sim's classlive-events block: ["a","b"], [{name,label}] or {a:"text"}
+    const ev = /<script[^>]*id=["']classlive-events["'][^>]*>([\s\S]*?)<\/script>/i.exec(html);
+    if (ev) { try { const j = JSON.parse(ev[1]), st = j && j.states; const names = Array.isArray(st) ? st.map((x) => (x && typeof x === "object" ? x.name || x.id || x.label : x)) : st && typeof st === "object" ? Object.keys(st) : [];
+      for (const n of names) { const w = String(n == null ? "" : n).trim(); if (w && !w.includes(",") && !list.includes(w)) list.push(w); } } catch {} }
     declaredStates.set(url, list);
     if (list.length && then) then();
   }).catch(() => {});
