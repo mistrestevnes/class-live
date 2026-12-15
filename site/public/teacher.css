@@ -730,3 +730,7 @@ html.teacher #liveView .t-qb-ex #lvAnswers { left: auto !important; top: auto !i
 html.teacher #liveView .t-qb-acts { display: inline-flex; gap: 8px; margin-left: 14px; }
 html.teacher #liveView .t-qb-acts button { font-size: 18px; min-height: 34px; padding: 3px 14px; }
 html.teacher #liveView .t-mtabs #lvNavBar button { font-size: 18px; min-height: 34px; padding: 3px 14px; }
+/* no Navigation / Responses tabs over the thumbnails, and no trash icons on them (answers live under each question on the Questions tab) */
+html.teacher #liveView #lvTabs { display: none; }
+html.teacher #liveView .t-navpane { border-radius: 10px; }
+html.teacher #liveView .t-nvtrash { display: none !important; }
