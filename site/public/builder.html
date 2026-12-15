@@ -71,7 +71,13 @@
   .b-pal { display: flex; flex-direction: column; gap: 4px; }
   .b-pal button, html.teacher .b-pal .t-pal { font-size: 14px !important; padding: 3px 8px !important; min-height: 0 !important; text-align: left; }
   #winTools.b-adding { width: auto; }
-  #winTools { right: 36px; top: 96px; width: 290px; }
+  #winTools { right: 16px; top: 70px; width: 290px; max-height: calc(100vh - 86px); }
+  #winTools .b-win-head { cursor: default; }
+  #winToolsMin { display: none; }
+  #winTools .b-win-body { overflow-y: scroll; scrollbar-width: auto; scrollbar-color: #8a8f98 #1c1d20; }
+  #winTools .b-win-body::-webkit-scrollbar { width: 14px; }
+  #winTools .b-win-body::-webkit-scrollbar-track { background: #1c1d20; }
+  #winTools .b-win-body::-webkit-scrollbar-thumb { background: #8a8f98; border-radius: 7px; border: 2px solid #1c1d20; }
   .b-win .t-pages { margin-bottom: 8px; }
   .b-win .t-pages button { padding: 4px 8px; font-size: 14px; }
   .b-win .t-pages button .t-num { width: 24px; height: 24px; font-size: 14px; }
@@ -312,8 +318,7 @@ function fitCanvas() {
   const w = $("winTools");
   $("bCanvas").style.setProperty("--padR", (w.hidden ? 12 : w.offsetWidth + 30) + "px"); // the page uses all the room left of the tools window
 }
-makeWin($("winTools"), fitCanvas);
-makeResizable($("winTools"), { minW: 240, minH: 160, onResize: fitCanvas });
+// the Add / question panel is docked on the right: no dragging, minimizing or resizing
 
 // ---------------------------------------------------------------- the pages window
 // A lesson is one screen; its pages are steps that each show some of the lesson's elements.
