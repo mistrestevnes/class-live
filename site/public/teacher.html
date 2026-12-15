@@ -1851,6 +1851,7 @@ function renderSimTrig() {
     onclick: () => link.send({ t: "simTrigger", sim: x.sim, qid: x.qid }) })));
 }
 // buttons for the commands of the sims open on the selected page: pressing one goes to every student's copy of that sim and to the copy in the preview
+let simCmdAll = false; // true: show every command of the sim, not just the current state's
 function renderSimCmd(lesson, live) {
   const box = $("lvSimCmd");
   const pg = lesson.pages[Math.min(lvSelected, lesson.pages.length - 1)], items = [];
@@ -1860,16 +1861,26 @@ function renderSimCmd(lesson, live) {
       if (b.type !== "sim" || !blockShowsIn(b, sid)) continue;
       const id = simIdOf(b.url), e = id && (simsCache || []).find((x) => x.id === id);
       if (!e || items.some((x) => x.id === id)) continue;
-      const cmds = (e.commands || []).filter((c) => c.listed);
-      if (cmds.length) items.push({ id, name: e.name || "Sim", cmds });
+      loadDeclared(b.url, () => renderSimCmd(lesson, live));
+      // the sim state on screen (its name), and the command names that belong to a state: a name whose first part (after any lock-/unlock-) is a state name (tower-up, unlock-scale-drive)
+      const list = simList(b), msg = pageSimMsg(pg, b, sid);
+      const cur = msg ? (msg.state != null ? String(msg.state) : (list[msg.n - 1] || {}).label || "") : "";
+      const names = list.map((x) => x.label.toLowerCase());
+      let cmds = (e.commands || []).filter((c) => c.listed), shown = cmds;
+      if (cur && names.length && !simCmdAll) {
+        const stateOf = (n) => { const w = n.toLowerCase().replace(/^(un)?lock-/, "").split("-")[0]; return names.includes(w) ? [w] : []; };
+        shown = cmds.filter((c) => { const st = stateOf(c.name); return !st.length || st.includes(cur.toLowerCase()); });
+      }
+      if (cmds.length) items.push({ id, name: e.name || "Sim", cmds: shown, more: shown.length < cmds.length, cur: cur && names.length ? cur : "" });
     }
   }
   if (!simsCache && !navSimsAsked) { navSimsAsked = true; loadSims().then(() => { if (simsCache) renderSimCmd(lesson, live); }); }
-  const key = JSON.stringify(items);
+  const key = JSON.stringify(items) + simCmdAll;
   if (box._key === key) return;
   box._key = key;
   box.hidden = !items.length;
-  box.replaceChildren(...items.flatMap((it) => [el("span", { class: "t-hint", text: it.name + ":" }), ...it.cmds.map((c) => el("button", { class: "t-small", text: c.name, title: c.says || c.name, onclick: () => sendSimCmd(it.id, c.name) }))]));
+  const toggle = (it) => it.more || simCmdAll ? [el("button", { class: "t-small", text: simCmdAll ? "This state only" : "All commands", onclick: () => { simCmdAll = !simCmdAll; renderSimCmd(lesson, live); } })] : [];
+  box.replaceChildren(...items.flatMap((it) => [el("span", { class: "t-hint", text: it.name + (it.cur ? " (" + it.cur + ")" : "") + ":" }), ...it.cmds.map((c) => el("button", { class: "t-small", text: c.name, title: c.says || c.name, onclick: () => sendSimCmd(it.id, c.name) })), ...toggle(it)]));
 }
 function sendSimCmd(sim, name) {
   link.send({ t: "simCmd", sim, name });
