@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=76">
-<link rel="stylesheet" href="teacher.css?v=62">
+<link rel="stylesheet" href="teacher.css?v=63">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -425,9 +425,11 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
     <aside class="t-rside" id="lvRSide" hidden>
       <div class="t-tabs" id="lvTabs" role="tablist">
         <button role="tab" id="tabNav" aria-selected="true">Navigation</button>
+        <button role="tab" id="tabStu" aria-selected="false">Students <span class="t-badge" id="stuBadge"></span></button>
         <button role="tab" id="tabResp" aria-selected="false">Responses <span class="t-badge" id="respBadge" hidden></span></button>
       </div>
       <div class="aero-panel t-navpane" id="lvNav"></div>
+      <div class="aero-panel t-stupane" id="lvStuPane" hidden></div>
       <div class="t-resp" id="lvRespTab" hidden>
         <button id="respClose" type="button">Close</button>
         <div class="aero-panel t-ask" id="lvAnswers"></div>
@@ -1456,7 +1458,8 @@ function renderLive() {
   const { live, lesson, presence, tallies } = tstate;
   const inLesson = !!(live && lesson && lesson.pages.length);
   $("lvPlanBox").hidden = !inLesson;
-  $("lvRSide").hidden = !live; // the right sidebar: student responses only
+  $("lvRSide").hidden = !live; // the right sidebar: Navigation and Students tabs
+  renderStuPane();
   $("lvClassTab").classList.toggle("idle", !live);
   document.body.classList.toggle("t-inlesson", inLesson); // the Control room fills the whole page during a lesson
   const started = live ? "Class is live · started " + new Date(live.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
@@ -2490,18 +2493,40 @@ function renderAsk() {
 }
 
 // ---------- tabs: Class (running the class), Responses, My notes
-let lvTab = "nav";
+let lvTab = "nav", rsTab = "nav"; // lvTab: Navigation side or the Responses popup; rsTab: Navigation or Students in the right pane
+// Students tab: who is signed in (this class's block first; names only on a computer with the name file)
+function renderStuPane() {
+  const all = (tstate && tstate.students) || [], live = tstate && tstate.live;
+  const mine = live && live.periodName ? all.filter((x) => x.cls === live.periodName || x.connected) : all.filter((x) => x.connected);
+  const n = mine.filter((x) => x.connected).length;
+  $("stuBadge").textContent = live ? n + "/" + mine.length : "";
+  const box = $("lvStuPane");
+  if (box.hidden) return;
+  const rows = mine.map((x) => ({ ...x, name: lastFirst(names[x.code]) || x.code }));
+  rows.sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  const key = JSON.stringify(rows.map((x) => [x.name, x.connected, x.page, x.away, x.count]));
+  if (box._key === key) return;
+  box._key = key;
+  box.replaceChildren(
+    el("p", { class: "t-roster-n", text: n + " of " + mine.length + " signed in" }),
+    el("ul", {}, ...rows.map((x) => el("li", { class: x.connected ? "on" : "", title: x.code,
+      text: x.name + (x.connected ? " · page " + ((x.page || 0) + 1) : " · not signed in") + (x.away ? " · away" : x.count ? " · ⚑ left page " + x.count + "×" : "") }))));
+}
 function setTab(t) {
   lvTab = t === "resp" ? "resp" : "nav";
   $("lvFoot").hidden = true;
-  $("lvNav").hidden = lvTab !== "nav";
+  $("lvNav").hidden = lvTab !== "nav" || rsTab !== "nav";
+  $("lvStuPane").hidden = lvTab !== "nav" || rsTab !== "stu";
+  $("tabNav").setAttribute("aria-selected", String(rsTab === "nav"));
+  $("tabStu").setAttribute("aria-selected", String(rsTab === "stu"));
+  renderStuPane();
   $("lvRespTab").hidden = lvTab !== "resp";
   setTimeout(fitResp, 0);
-  $("tabNav").setAttribute("aria-selected", String(lvTab === "nav"));
   $("tabResp").setAttribute("aria-selected", String(lvTab === "resp"));
   if (lvTab === "resp") { $("lvAnswers")._key = null; renderAsk(); tblRefresh(); simqRefresh(); }
 }
-$("tabNav").onclick = () => setTab("nav");
+$("tabNav").onclick = () => { rsTab = "nav"; setTab("nav"); };
+$("tabStu").onclick = () => { rsTab = "stu"; setTab("nav"); };
 $("tabResp").onclick = () => { qbOpen = null; $("lvQBar")._key = null; if (sqPage) sideQuestions(sqPage); setTab("resp"); };
 // the Responses tab shows how many students' questions still need a reply
 let badgeN = 0;
