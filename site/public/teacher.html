@@ -411,7 +411,9 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
       <div class="t-timeup" id="lvTimeUp" hidden></div>
       <div class="aero-panel t-prep" id="lvPrep" hidden></div>
       <div class="aero-panel" id="lvPage"></div>
-      <div class="t-viewwrap" id="lvViewWrap"><div class="t-topbar" id="lvTopBar"></div><div class="aero-panel t-sview" id="lvView" hidden></div><div class="t-qbar" id="lvQBar"></div></div>
+      <div class="t-mtabs" id="lvMTabs"><button class="t-mtab" id="mtabQ" role="tab">Questions <span class="t-mbadge" id="mtabBadge"></span></button><button class="t-mtab" id="mtabV" role="tab">Student view</button><span class="cl-grow"></span><div class="t-topbar" id="lvTopBar"></div></div>
+      <div class="aero-panel t-qboard" id="lvQBoard"></div>
+      <div class="t-viewwrap" id="lvViewWrap"><div class="aero-panel t-sview" id="lvView" hidden></div><div class="t-qbar" id="lvQBar"></div></div>
       <div class="aero-panel t-ask" id="lvAsk" hidden></div>
       <div class="aero-panel t-ctl" id="lvCtl" hidden>
         <span class="t-ctl-group" id="lvPollBar"></span>
@@ -420,7 +422,6 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
       </div>
     </div>
     <aside class="t-rside" id="lvRSide" hidden>
-      <div class="aero-panel t-qboard" id="lvQBoard" hidden></div>
       <div class="t-tabs" id="lvTabs" role="tablist">
         <button role="tab" id="tabNav" aria-selected="true">Navigation</button>
         <button role="tab" id="tabResp" aria-selected="false">Responses <span class="t-badge" id="respBadge" hidden></span></button>
@@ -2072,6 +2073,23 @@ function qBlockControls(page) {
 
 // under the preview: a red button for each question of this page state that is not running (the question itself shows, faded, in the preview)
 let sqPage = null;
+// main window tabs: Questions (the board, with answers under the question that is unfolded) and Student view (the preview)
+let mtab = "q"; try { mtab = localStorage.getItem("cl_mtab") === "v" ? "v" : "q"; } catch {}
+let qbOpen = null, qbAuto = null; // the unfolded question (block id); a question that opens unfolds by itself
+function setMTab(t) {
+  mtab = t; try { localStorage.setItem("cl_mtab", t); } catch {}
+  $("lvQBar")._key = null; if (sqPage) sideQuestions(sqPage);
+  setTimeout(lvFitView, 0);
+}
+$("mtabQ").onclick = () => setMTab("q");
+$("mtabV").onclick = () => setMTab("v");
+// the answer list lives under the unfolded question on the board, otherwise in the Responses popup
+function placeAnswers() {
+  const ans = $("lvAnswers"), slot = mtab === "q" && qbOpen ? document.querySelector('#lvQBoard .t-qb-ans[data-bid="' + qbOpen + '"]') : null;
+  document.body.classList.toggle("t-ans-inboard", !!slot);
+  if (slot) { if (ans.parentElement !== slot) slot.append(ans); }
+  else if (ans.parentElement !== $("lvRespTab")) $("respClose").after(ans);
+}
 setInterval(() => { if (sqPage && tstate && tstate.live && tstate.live.ask) sideQuestions(sqPage); }, 1000); // the board changes the moment time runs out
 function sideQuestions(page) {
   const live = tstate && tstate.live, box = $("lvQBar");
@@ -2083,11 +2101,11 @@ function sideQuestions(page) {
   const fullSim = (page.blocks || []).some((x) => x.type === "sim" && x.fullUntilQ && blockShowsIn(x, curSid));
   sqPage = page;
   const sqTimeUp = !!(a && !a.paused && a.endsAt - teacherNow() <= 0), sqDone = Object.values(tstate.askAnswers || {}).filter((v) => v.done).length, sqHere = blockStudents().filter((x) => x.connected).length;
-  const key = JSON.stringify([page.id, curSid, fullSim, !!a, a && a.blockId, !!(a && a.paused), sqTimeUp, sqDone, sqHere, gcLive() && gcLive().phase, stg, gcLive() && gcLive().blockId, (live && live.gcDone || []).length, qs.map((b) => [b.afterTable, b.afterEvent, b.auto]), qs.map((b) => [b.id, b.prompt, b.kind, b.options, b.min, bqOf(b.id).length, b.mode, b.writeMin, b.chatMin, b.reviewMin, b.reviseMin])]);
+  const key = JSON.stringify([mtab, qbOpen, a && a.id, page.id, curSid, fullSim, !!a, a && a.blockId, !!(a && a.paused), sqTimeUp, sqDone, sqHere, gcLive() && gcLive().phase, stg, gcLive() && gcLive().blockId, (live && live.gcDone || []).length, qs.map((b) => [b.afterTable, b.afterEvent, b.auto]), qs.map((b) => [b.id, b.prompt, b.kind, b.options, b.min, bqOf(b.id).length, b.mode, b.writeMin, b.chatMin, b.reviewMin, b.reviseMin])]);
   if (box._key === key) return;
   box._key = key;
   const askBox = $("lvAsk");
-  if (!(a && a.pageId === page.id)) $("lvCtl").before(askBox); // not running here: the panel goes back to its own place
+  if (!a) $("lvCtl").before(askBox); // nothing running: the panel goes back to its own place
   // ---- the board: one row per question, each with one status word and one action button
   const left = a ? (a.paused ? a.endsAt - a.pausedAt : a.endsAt - teacherNow()) : 0;
   const here = blockStudents().filter((x) => x.connected).length;
@@ -2099,7 +2117,7 @@ function sideQuestions(page) {
     const open = () => link.send({ t: "ask", blockId: b.id, pageId: page.id, options: opts, limit: b.kind === "blank" ? 80 : b.kind === "mc" || b.kind === "fbd" ? 0 : b.charLimit || 0, ...(b.kind === "fbd" ? { fbd: b.fbd || { forces: [], boxes: [], arrows: [] } } : {}), parts: [{ prompt: b.prompt || "", seconds: Math.round((Number(b.min) || 3) * 60) }] });
     const typed = !!(b.prompt || "").trim();
     const tags = [b.afterTable ? "each student: after their table" : "", b.afterEvent ? "each student: after sim event " + evLabel(String(b.afterEvent)) : "", b.auto ? "appears by itself" : ""].filter(Boolean).join(" · ");
-    const r = { n, text: typed ? b.prompt : "(No question typed yet)", tags, chip: "Not asked", cls: "no", order: 2, info: "", btns: [], bid: b.id };
+    const r = { n, text: typed ? b.prompt : "(No question typed yet)", tags, chip: "Not asked", cls: "no", order: 2, info: "", btns: [], bid: b.id, last: ids[ids.length - 1] || "", gc: b.kind === "gc" };
     if (b.kind === "gc") {
       const g = gcLive(), mine = !!(g && g.blockId === b.id), done = ((tstate.live.gcDone) || []).some((x) => x.blockId === b.id);
       const peer = b.mode === "peer", ts = b.mode === "ts", wv = b.mode === "wv", pname = b.explainer ? "explainer" : "peer review", why = a ? "Another question is open" : g && !mine ? "Another group chat is running" : "";
@@ -2122,7 +2140,7 @@ function sideQuestions(page) {
     if (a && a.blockId === b.id && a.pageId === page.id) {
       r.order = 0; r.cls = "open"; r.chip = "Open"; r.btns = [];
       if (a.paused) { r.chip = "Paused"; r.cls = "warn"; r.btns.push({ text: "Resume", cls: "pri", onclick: () => link.send({ t: "askPause", on: false }) }); }
-      else if (left > 0) r.btns.push({ text: "End now", cls: "stop", onclick: () => link.send({ t: "askEnd" }) });
+      else if (left > 0) r.btns.push({ text: "End now", cls: "stop", onclick: () => link.send({ t: "askClose" }) });
       else { r.chip = "Time's up"; r.cls = "warn"; r.btns.push({ text: "Close", cls: "pri", onclick: () => link.send({ t: "askClose" }) }); }
       r.info = nDone + " of " + here + " answered";
     } else if (stg === b.id) {
@@ -2143,28 +2161,54 @@ function sideQuestions(page) {
   if (a && !rows.some((r) => r.cls === "open" || r.chip === "Paused" || r.chip === "Time's up")) {
     const paused = !!a.paused, up = !paused && left <= 0;
     rows.push({ n: 0, text: a.prompt || "(question)", tags: a.blockId ? "on another page" : "typed in the Ask box", kind: "", chip: paused ? "Paused" : up ? "Time's up" : "Open", cls: paused || up ? "warn" : "open", order: 0, info: nDone + " of " + here + " answered",
-      btns: [paused ? { text: "Resume", cls: "pri", onclick: () => link.send({ t: "askPause", on: false }) } : up ? { text: "Close", cls: "pri", onclick: () => link.send({ t: "askClose" }) } : { text: "End now", cls: "stop", onclick: () => link.send({ t: "askEnd" }) }] });
+      btns: [paused ? { text: "Resume", cls: "pri", onclick: () => link.send({ t: "askPause", on: false }) } : up ? { text: "Close", cls: "pri", onclick: () => link.send({ t: "askClose" }) } : { text: "End now", cls: "stop", onclick: () => link.send({ t: "askClose" }) }] });
   }
   rows.sort((x, y) => x.order - y.order || x.n - y.n);
+  // a question that just opened unfolds by itself (once: it can be folded again)
+  if (a && a.id !== qbAuto) { qbAuto = a.id; qbOpen = a.blockId && a.pageId === page.id ? a.blockId : "_ask"; }
+  if (qbOpen && !rows.some((r) => (r.bid || "_ask") === qbOpen && r.cls !== "no" && !r.gc)) qbOpen = null;
+  const exR = qbOpen ? rows.find((r) => (r.bid || "_ask") === qbOpen) : null;
+  if (exR) { // the answer list follows the unfolded question
+    if (exR.order === 0) { if (viewQ) { viewQ = null; $("lvAnswers")._key = null; } }
+    else if (exR.last && !(viewQ && viewQ.id === exR.last)) openSaved(exR.last, true);
+  }
   const board = $("lvQBoard");
   const cnt = (c) => rows.filter((r) => r.cls === c || (c === "open" && r.cls === "warn" && r.order <= 1)).length;
   const openR = rows.find((r) => r.order === 0);
-  board.hidden = !rows.length;
-  board.classList.toggle("dense", rows.length > 4);
+  const bd = $("mtabBadge");
+  bd.className = "t-mbadge " + (openR ? openR.cls : "none");
+  bd.textContent = openR ? (openR.n ? "Q" + openR.n + " " : "") + openR.chip.toLowerCase() : rows.length ? "none open" : "";
+  $("mtabQ").setAttribute("aria-selected", String(mtab === "q")); $("mtabV").setAttribute("aria-selected", String(mtab === "v"));
+  $("liveView").classList.toggle("t-mt-q", mtab === "q");
+  // take the answer list and the timer panel out first: rebuilding the board would drop them from the page
+  if (board.contains($("lvAnswers"))) $("respClose").after($("lvAnswers"));
+  if (board.contains(askBox)) $("lvCtl").before(askBox);
   board.replaceChildren(...[
-    el("div", { class: "t-qb-h" }, el("strong", { text: "Questions" }),
-      el("span", { text: [cnt("open") ? cnt("open") + " open" : "", rows.filter((r) => r.cls === "no").length + " not asked", rows.filter((r) => r.cls === "closed").length + " closed"].filter(Boolean).join(" · ") })),
+    el("div", { class: "t-qb-h" }, el("strong", { text: "Questions on this page" }),
+      el("span", { text: rows.length ? [cnt("open") ? cnt("open") + " open" : "", rows.filter((r) => r.cls === "no").length + " not asked", rows.filter((r) => r.cls === "closed").length + " closed"].filter(Boolean).join(" · ") : "No questions on this page" })),
     openR && rows.some((r) => r.cls === "no" || r.cls === "closed") ? el("div", { class: "t-qb-note", text: (openR.n ? "Question " + openR.n : "A question") + (openR.cls === "warn" ? " is still on. Close it before you open another." : " is open. End it before you open another.") }) : null,
-    ...rows.map((r) => el("div", { class: "t-qb-row " + r.cls, "data-bid": r.bid || "" },
-      el("div", { class: "t-qb-top" },
+    ...rows.flatMap((r) => {
+      const id = r.bid || "_ask", ex = qbOpen === id, canEx = r.cls !== "no" && !r.gc;
+      const row = el("div", { class: "t-qb-row " + r.cls + (ex ? " ex" : ""), "data-bid": id },
+        el("button", { class: "t-qb-tog", text: ex ? "▾" : "▸", disabled: !canEx, title: canEx ? (ex ? "Hide answers" : "Show answers") : r.gc ? "Group work: use its own buttons" : "Not asked yet",
+          onclick: () => { qbOpen = ex ? null : id; $("lvQBar")._key = null; sideQuestions(page); } }),
         el("span", { class: "t-qb-chip " + r.cls, text: (r.cls === "open" ? "● " : r.cls === "closed" ? "■ " : r.cls === "warn" ? "▲ " : "○ ") + r.chip }),
+        el("div", { class: "t-qb-q", title: r.text },
+          el("div", { class: "t-qb-t" }, el("strong", { text: r.n ? "Q" + r.n : "Ask box" }), el("span", { class: "t-qb-kind", text: r.kind ? " · " + r.kind : "" }), " — " + r.text),
+          r.tags ? el("div", { class: "t-qb-tag", text: r.tags }) : null),
         el("span", { class: "t-qb-info", text: r.info }),
-        ...r.btns.map((x) => el("button", { class: "t-qb-btn " + x.cls, text: x.text, disabled: !!x.disabled, title: x.title || "", onclick: x.onclick }))),
-      el("div", { class: "t-qb-q", title: r.text }, el("strong", { text: (r.n ? "Q" + r.n : "Ask box") }), el("span", { class: "t-qb-kind", text: r.kind ? " · " + r.kind : "" }), " — " + r.text),
-      r.tags ? el("div", { class: "t-qb-tag", text: r.tags }) : null))].filter(Boolean));
-  // over the preview, only the running question's timer controls (End now and Close live on the board)
-  box.replaceChildren(...qs.filter((b) => b.kind !== "gc" && a && a.blockId === b.id && a.pageId === page.id).map((b) =>
-    el("div", { class: "t-qprev-btns t-qrun", "data-bid": b.id, "data-bx": String(b.x || 0), "data-by": String(b.y || 0), "data-bw": String(b.w || 300) }, askBox)));
+        ...r.btns.map((x) => el("button", { class: "t-qb-btn " + x.cls, text: x.text, disabled: !!x.disabled, title: x.title || "", onclick: x.onclick })));
+      // the open question always keeps its timer panel under it; answers show only when unfolded
+      if (!ex && r.order !== 0) return [row];
+      return [row, el("div", { class: "t-qb-ex" }, r.order === 0 ? el("div", { class: "t-qb-ask" }) : null, ex ? el("div", { class: "t-qb-ans", "data-bid": id }) : null)];
+    })].filter(Boolean));
+  // the running question's timer controls: under it on the board (Questions tab), or over the preview (Student view tab)
+  const askSlot = mtab === "q" ? board.querySelector(".t-qb-ask") : null;
+  if (askSlot && a) askSlot.append(askBox);
+  box.replaceChildren(...(mtab === "v" ? qs.filter((b) => b.kind !== "gc" && a && a.blockId === b.id && a.pageId === page.id).map((b) =>
+    el("div", { class: "t-qprev-btns t-qrun", "data-bid": b.id, "data-bx": String(b.x || 0), "data-by": String(b.y || 0), "data-bw": String(b.w || 300) }, askBox)) : []));
+  if (a && !askSlot && !box.contains(askBox)) $("lvCtl").before(askBox);
+  placeAnswers();
   lvFitView();
 }
 // the real student page, fed what a student on this page sees right now (nothing is sent from it)
@@ -2200,9 +2244,10 @@ function lvFitView() {
   // the preview is exactly the shape of the student page: 1366 x 599
   const h = $("lvView"), w = $("lvViewWrap"), tb = $("lvTopBar"), qb = $("lvQBar");
   const qh = 0;
-  const s = Math.max(0.05, Math.min(w.clientWidth / 1366, (w.clientHeight - tb.offsetHeight - 6 - qh) / 599));
+  const tbIn = w.contains(tb);
+  const s = Math.max(0.05, Math.min(w.clientWidth / 1366, (w.clientHeight - (tbIn ? tb.offsetHeight + 6 : 0) - qh) / 599));
   h.style.width = Math.floor(1366 * s) + "px"; h.style.height = Math.floor(599 * s) + "px";
-  tb.style.width = Math.floor(1366 * s) + "px";
+  if (tbIn) tb.style.width = Math.floor(1366 * s) + "px";
   qb.style.width = Math.floor(1366 * s) + "px";
   lvFrame.style.transform = "scale(" + s + ")";
   lvFrame.style.left = "0px"; lvFrame.style.top = "0px";
@@ -2416,7 +2461,7 @@ function setTab(t) {
   if (lvTab === "resp") { $("lvAnswers")._key = null; renderAsk(); tblRefresh(); simqRefresh(); }
 }
 $("tabNav").onclick = () => setTab("nav");
-$("tabResp").onclick = () => setTab("resp");
+$("tabResp").onclick = () => { qbOpen = null; $("lvQBar")._key = null; if (sqPage) sideQuestions(sqPage); setTab("resp"); };
 // the Responses tab shows how many students' questions still need a reply
 let badgeN = 0;
 function renderBadge() {
@@ -2687,7 +2732,7 @@ function renderAnswers() {
     openSaved(sessQs[0].id, true).finally(() => { box._opening = false; });
   }
   const q = isLive ? a : viewQ && (tstate.qs || []).find((x) => x.id === viewQ.id);
-  const pick = sessQs.length > 1 ? el("div", { class: "t-row", style: "flex-wrap:wrap;gap:6px;margin-bottom:6px" }, el("span", { text: "This class:", style: "font-weight:700" }),
+  const pick = sessQs.length > 1 ? el("div", { class: "t-row t-pickrow", style: "flex-wrap:wrap;gap:6px;margin-bottom:6px" }, el("span", { text: "This class:", style: "font-weight:700" }),
     ...sessQs.map((x, i) => el("button", { class: "t-small", "aria-pressed": String(!!q && q.id === x.id), text: "Q" + (sessQs.length - i) + " " + (plain(x.prompt) || "").slice(0, 18), title: plain(x.prompt) || "", onclick: () => openSaved(x.id, true) }))) : null;
   if (!q) {
     if (box._key !== "none") { box._key = "none"; box.replaceChildren(el("p", { class: "t-hint", text: "Student responses show up here." })); }
@@ -2836,6 +2881,7 @@ document.addEventListener("click", (e) => {
 window.addEventListener("resize", () => fitResp());
 $("respClose").onclick = () => setTab("nav");
 makeResizable($("lvAnswers"), { minW: 420, minH: 260, onResize: () => fitResp() });
+{ const g = [...document.querySelectorAll(".cl-rzgrip")].pop(); if (g) g.classList.add("t-ansgrip"); } // hidden while the answers sit on the Questions tab
 makeResizable($("gcOv"), { minW: 420, minH: 260 });
 
 // ---------- data tables: every student's table and graph (the Responses tab, and Past lessons)
