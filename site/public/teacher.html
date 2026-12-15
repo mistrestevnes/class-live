@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=76">
-<link rel="stylesheet" href="teacher.css?v=59">
+<link rel="stylesheet" href="teacher.css?v=60">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -411,7 +411,7 @@ html.teacher .t-tablog button { font: 700 17px system-ui, sans-serif; padding: 4
       <div class="t-timeup" id="lvTimeUp" hidden></div>
       <div class="aero-panel t-prep" id="lvPrep" hidden></div>
       <div class="aero-panel" id="lvPage"></div>
-      <div class="t-mtabs" id="lvMTabs"><button class="t-mtab" id="mtabQ" role="tab">Questions <span class="t-mbadge" id="mtabBadge"></span></button><button class="t-mtab" id="mtabV" role="tab">Student view</button><span class="cl-grow"></span><div class="t-topbar" id="lvTopBar"></div></div>
+      <div class="t-mtabs" id="lvMTabs"><button class="t-mtab" id="mtabV" role="tab">Student view</button><button class="t-mtab" id="mtabQ" role="tab">Questions <span class="t-mbadge" id="mtabBadge"></span></button><span class="cl-grow"></span><div class="t-topbar" id="lvTopBar"></div></div>
       <div class="aero-panel t-qboard" id="lvQBoard"></div>
       <div class="t-viewwrap" id="lvViewWrap"><div class="aero-panel t-sview" id="lvView" hidden></div><div class="t-qbar" id="lvQBar"></div></div>
       <div class="aero-panel t-ask" id="lvAsk" hidden></div>
@@ -1432,9 +1432,11 @@ function showLive() {
   renderLive();
 }
 
-for (const id of ["lvRelock", "lvUnlock", "lvAskBtn", "lvGcBtn", "lvPause"]) { const b = $(id); b.className = id === "lvUnlock" ? "t-unlock" : ""; (id === "lvAskBtn" || id === "lvGcBtn" || id === "lvPause" ? $("lvTopBar") : $("lvCtlMain")).append(b); }
+// Ask a question and Group chat live on the Questions tab (in the board header, carried along each time the board is rebuilt)
+const lvQActs = el("span", { class: "t-qb-acts" }); $("lvQBoard").append(lvQActs);
+for (const id of ["lvRelock", "lvUnlock", "lvAskBtn", "lvGcBtn", "lvPause"]) { const b = $(id); b.className = id === "lvUnlock" ? "t-unlock" : ""; (id === "lvPause" ? $("lvTopBar") : id === "lvAskBtn" || id === "lvGcBtn" ? lvQActs : $("lvCtlMain")).append(b); }
 // Back and Next (pages and step by step text) sit at the left of the bar above the page, away from the buttons at the right
-{ const nb = $("lvNavBar"); nb.style.cssText = "display:inline-flex;align-items:center;gap:8px;margin-right:auto"; $("lvTopBar").prepend(nb); }
+{ const nb = $("lvNavBar"); nb.style.cssText = "display:inline-flex;align-items:center;gap:8px;margin-left:12px"; $("mtabQ").after(nb); } // Back and Next: left, right after the tabs
 $("lvEdit").onclick = () => { if (tstate && tstate.live && tstate.live.lessonId) location.href = "/builder?id=" + tstate.live.lessonId; };
 $("lvEnd").onclick = endClass;
 $("lvEndLesson").onclick = endLesson;
@@ -2074,7 +2076,7 @@ function qBlockControls(page) {
 // under the preview: a red button for each question of this page state that is not running (the question itself shows, faded, in the preview)
 let sqPage = null;
 // main window tabs: Questions (the board, with answers under the question that is unfolded) and Student view (the preview)
-let mtab = "q"; try { mtab = localStorage.getItem("cl_mtab") === "v" ? "v" : "q"; } catch {}
+let mtab = "v"; try { mtab = localStorage.getItem("cl_mtab") === "q" ? "q" : "v"; } catch {}
 let qbOpen = null, qbAuto = null; // the unfolded question (block id); a question that opens unfolds by itself
 function setMTab(t) {
   mtab = t; try { localStorage.setItem("cl_mtab", t); } catch {}
@@ -2175,17 +2177,17 @@ function sideQuestions(page) {
   const board = $("lvQBoard");
   const cnt = (c) => rows.filter((r) => r.cls === c || (c === "open" && r.cls === "warn" && r.order <= 1)).length;
   const openR = rows.find((r) => r.order === 0);
-  const bd = $("mtabBadge");
-  bd.className = "t-mbadge " + (openR ? openR.cls : "none");
-  bd.textContent = openR ? (openR.n ? "Q" + openR.n + " " : "") + openR.chip.toLowerCase() : rows.length ? "none open" : "";
+  const bd = $("mtabBadge"), badR = openR || rows.find((r) => r.order === 1); // the open question, or one ready and waiting for its timer
+  bd.className = "t-mbadge " + (badR ? badR.cls : "none");
+  bd.textContent = badR ? (badR.n ? "Q" + badR.n + " " : "") + badR.chip.toLowerCase() : rows.length ? "none open" : "";
   $("mtabQ").setAttribute("aria-selected", String(mtab === "q")); $("mtabV").setAttribute("aria-selected", String(mtab === "v"));
   $("liveView").classList.toggle("t-mt-q", mtab === "q");
   // take the answer list and the timer panel out first: rebuilding the board would drop them from the page
   if (board.contains($("lvAnswers"))) $("respClose").after($("lvAnswers"));
   if (board.contains(askBox)) $("lvCtl").before(askBox);
   board.replaceChildren(...[
-    el("div", { class: "t-qb-h" }, el("strong", { text: "Questions on this page" }),
-      el("span", { text: rows.length ? [cnt("open") ? cnt("open") + " open" : "", rows.filter((r) => r.cls === "no").length + " not asked", rows.filter((r) => r.cls === "closed").length + " closed"].filter(Boolean).join(" · ") : "No questions on this page" })),
+    el("div", { class: "t-qb-h" }, el("strong", { text: "Questions on this page" }), lvQActs, el("span", { class: "cl-grow" }),
+      el("span", { text: rows.length ? [rows.filter((r) => r.order === 0).length ? rows.filter((r) => r.order === 0).length + " open" : "", rows.filter((r) => r.order === 1).length ? rows.filter((r) => r.order === 1).length + " ready" : "", rows.filter((r) => r.cls === "no").length + " not asked", rows.filter((r) => r.cls === "closed").length + " closed"].filter(Boolean).join(" · ") : "No questions on this page" })),
     openR && rows.some((r) => r.cls === "no" || r.cls === "closed") ? el("div", { class: "t-qb-note", text: (openR.n ? "Question " + openR.n : "A question") + (openR.cls === "warn" ? " is still on. Close it before you open another." : " is open. End it before you open another.") }) : null,
     ...rows.flatMap((r) => {
       const id = r.bid || "_ask", ex = qbOpen === id, canEx = r.cls !== "no" && !r.gc;

@@ -727,3 +727,6 @@ html.teacher #liveView .t-qb-ex #lvAnswers .t-pickrow, html.teacher #liveView .t
 html.teacher #liveView .t-qb-ex .cl-rzgrip { display: none !important; }
 body.t-ans-inboard .t-ansgrip { display: none !important; }
 html.teacher #liveView .t-qb-ex #lvAnswers { left: auto !important; top: auto !important; width: auto !important; height: auto !important; min-height: 0 !important; }
+html.teacher #liveView .t-qb-acts { display: inline-flex; gap: 8px; margin-left: 14px; }
+html.teacher #liveView .t-qb-acts button { font-size: 18px; min-height: 34px; padding: 3px 14px; }
+html.teacher #liveView .t-mtabs #lvNavBar button { font-size: 18px; min-height: 34px; padding: 3px 14px; }
