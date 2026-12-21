@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Live · Teacher</title>
 <link rel="stylesheet" href="app.css?v=76">
-<link rel="stylesheet" href="teacher.css?v=63">
+<link rel="stylesheet" href="teacher.css?v=64">
 <link rel="stylesheet" href="aerolab.css?v=9">
 <link rel="stylesheet" href="fonts.css?v=1">
 <style>
@@ -1855,6 +1855,9 @@ function renderSimTrig() {
 }
 // buttons for the commands of the sims open on the selected page: pressing one goes to every student's copy of that sim and to the copy in the preview
 let simCmdAll = false; // true: show every command of the sim, not just the current state's
+let simCmdEdit = ""; // id of the sim whose buttons are being picked
+// the commands the teacher picked for a sim (saved on this computer); when any are picked, only those show as buttons
+const simPicks = (id) => { try { const a = JSON.parse(store("cl_simpick_" + id) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
 function renderSimCmd(lesson, live) {
   const box = $("lvSimCmd");
   const pg = lesson.pages[Math.min(lvSelected, lesson.pages.length - 1)], items = [];
@@ -1874,16 +1877,27 @@ function renderSimCmd(lesson, live) {
         const stateOf = (n) => { const w = n.toLowerCase().replace(/^(un)?lock-/, "").split("-")[0]; return names.includes(w) ? [w] : []; };
         shown = cmds.filter((c) => { const st = stateOf(c.name); return !st.length || st.includes(cur.toLowerCase()); });
       }
-      if (cmds.length) items.push({ id, name: e.name || "Sim", cmds: shown, more: shown.length < cmds.length, cur: cur && names.length ? cur : "" });
+      const picks = simPicks(id).filter((n) => cmds.some((c) => c.name === n));
+      const editing = simCmdEdit === id;
+      if (editing) shown = cmds; else if (picks.length) shown = cmds.filter((c) => picks.includes(c.name));
+      if (cmds.length) items.push({ id, name: e.name || "Sim", cmds: shown, more: !editing && !picks.length && shown.length < cmds.length, cur: !editing && !picks.length && cur && names.length ? cur : "", picks: editing ? picks : null, picked: picks.length > 0, editing });
     }
   }
   if (!simsCache && !navSimsAsked) { navSimsAsked = true; loadSims().then(() => { if (simsCache) renderSimCmd(lesson, live); }); }
-  const key = JSON.stringify(items) + simCmdAll;
+  const key = JSON.stringify(items) + simCmdAll + simCmdEdit;
   if (box._key === key) return;
   box._key = key;
   box.hidden = !items.length;
-  const toggle = (it) => it.more || simCmdAll ? [el("button", { class: "t-small", text: simCmdAll ? "This state only" : "All commands", onclick: () => { simCmdAll = !simCmdAll; renderSimCmd(lesson, live); } })] : [];
-  box.replaceChildren(...items.flatMap((it) => [el("span", { class: "t-hint", text: it.name + (it.cur ? " (" + it.cur + ")" : "") + ":" }), ...it.cmds.map((c) => el("button", { class: "t-small", text: c.name, title: c.says || c.name, onclick: () => sendSimCmd(it.id, c.name) })), ...toggle(it)]));
+  const toggle = (it) => it.picked || it.editing ? [] : it.more || simCmdAll ? [el("button", { class: "t-small", text: simCmdAll ? "This state only" : "All commands", onclick: () => { simCmdAll = !simCmdAll; renderSimCmd(lesson, live); } })] : [];
+  const pickBtn = (it) => it.editing
+    ? [el("button", { class: "t-small", text: "Done", onclick: () => { simCmdEdit = ""; renderSimCmd(lesson, live); } }), el("button", { class: "t-small", text: "Clear picks", onclick: () => { store("cl_simpick_" + it.id, null); renderSimCmd(lesson, live); } })]
+    : [el("button", { class: "t-small", text: "Pick buttons", title: "Choose which commands show as buttons for this sim", onclick: () => { simCmdEdit = it.id; renderSimCmd(lesson, live); } })];
+  const flip = (it, n) => { const a = simPicks(it.id), i = a.indexOf(n); if (i >= 0) a.splice(i, 1); else a.push(n); store("cl_simpick_" + it.id, a.length ? JSON.stringify(a) : null); renderSimCmd(lesson, live); };
+  box.replaceChildren(...items.flatMap((it) => [el("span", { class: "t-hint", text: it.name + (it.cur ? " (" + it.cur + ")" : "") + (it.editing ? " (tick the buttons to show)" : "") + ":" }),
+    ...it.cmds.map((c) => it.editing
+      ? el("button", { class: "t-small" + (it.picks.includes(c.name) ? " t-cmdon" : ""), text: (it.picks.includes(c.name) ? "\u2713 " : "") + c.name, title: c.says || c.name, onclick: () => flip(it, c.name) })
+      : el("button", { class: "t-small", text: c.name, title: c.says || c.name, onclick: () => sendSimCmd(it.id, c.name) })),
+    ...toggle(it), ...pickBtn(it)]));
 }
 function sendSimCmd(sim, name) {
   link.send({ t: "simCmd", sim, name });

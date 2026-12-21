@@ -745,3 +745,5 @@ html.teacher #liveView .t-nvtrash { display: none !important; }
 /* sim command buttons under the tabs of the Control room */
 html.teacher #lvSimCmd { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; }
 html.teacher #lvSimCmd[hidden] { display: none; }
+
+html.teacher #lvSimCmd .t-cmdon { background: #2f6fed; border-color: #2f6fed; color: #fff; }
